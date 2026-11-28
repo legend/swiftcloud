@@ -1,0 +1,134 @@
+// The first launch's welcome card: who made the app, what it needs from the browser, the
+// risk under SoundCloud's terms, and (Windows and Linux) where the menus are. Only Continue
+// closes it; with "Don't show this again" ticked, the default, it doesn't come back
+// (src/main.rs keeps that in the prefs).
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+import { LinkText } from "widgets.slint";
+import { Sheet } from "overlays.slint";
+
+export component WelcomeSheet inherits Sheet {
+    /// The drawn menu bar's tip: Windows and Linux (macOS's menus are the system's).
+    in property <bool> alt-tip;
+    in-out property <bool> dont-show-again: true;
+    callback continue();
+    callback profile();
+    card-width: 440px;
+    // An acknowledgement, not a sheet to click away: only Continue answers.
+    close => { }
+
+    VerticalLayout {
+        spacing: Theme.space-xs;
+        HorizontalLayout {
+            alignment: center;
+            spacing: Theme.space-m;
+            Image {
+                source: @image-url("../packaging/linux/swiftcloud.png");
+                width: 52px;
+                height: 52px;
+            }
+            UText {
+                text: "SwiftCloud";
+                style: Theme.page-title;
+                vertical-alignment: center;
+            }
+        }
+        UText {
+            text: "For those who want a native experience";
+            style: Theme.callout;
+            color: Theme.secondary;
+            horizontal-alignment: center;
+        }
+    }
+    Rectangle {
+        height: 1px;
+        background: Theme.separator;
+    }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 5px;
+        UText { text: "Made with"; style: Theme.body-semibold; vertical-alignment: center; }
+        VerticalLayout { alignment: center; Icon { name: "heart.fill"; size: 13; color: Theme.system-red; } }
+        UText { text: "by"; style: Theme.body-semibold; vertical-alignment: center; }
+        VerticalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("../assets/github-mark.svg");
+                colorize: Theme.label;
+                width: 14px;
+                height: 14px;
+            }
+        }
+        LinkText {
+            text: "legend";
+            style: Theme.body-semibold;
+            color: Theme.link;
+            accessible-role: button;
+            accessible-label: "legend on GitHub";
+            clicked => { root.profile(); }
+        }
+    }
+    UText {
+        text: "Thank you for choosing to install SwiftCloud! Please note that this application is still in active development, so occasional issues are likely.";
+        style: Theme.body;
+        wrap: word-wrap;
+    }
+    UText {
+        text: "SwiftCloud requires your browser's SoundCloud auth cookie alongside an OAuth2 token, which is linked to one of my apps by default. Zero data is retained, but if you are not comfortable with this, SwiftCloud is probably not for you.";
+        style: Theme.body;
+        wrap: word-wrap;
+    }
+    StyledText {
+        text: @markdown("While nothing *should* happen, using SwiftCloud does technically break SoundCloud's ToS, which risks an account ban. Using SwiftCloud is at your own risk.");
+        default-font-family: Look.family(Theme.body.family, Theme.body.tabular);
+        default-font-size: Theme.body.size;
+        default-color: Theme.label;
+    }
+    if root.alt-tip : UText {
+        text: "Tip: Hold Alt to see more menu options";
+        style: Theme.caption;
+        color: Theme.secondary;
+        horizontal-alignment: center;
+    }
+    Rectangle {
+        height: 22px;
+        accessible-role: checkbox;
+        accessible-checked: root.dont-show-again;
+        accessible-label: "Don't show this again";
+        accessible-action-default => { root.dont-show-again = !root.dont-show-again; }
+        HorizontalLayout {
+            alignment: start;
+            spacing: 8px;
+            VerticalLayout {
+                alignment: center;
+                Icon {
+                    name: root.dont-show-again ? "checkmark.square.fill" : "square";
+                    size: 15;
+                    color: root.dont-show-again ? Theme.accent : Theme.tertiary;
+                }
+            }
+            UText { text: "Don't show this again"; style: Theme.body; vertical-alignment: center; }
+        }
+        TouchArea { clicked => { root.dont-show-again = !root.dont-show-again; } }
+    }
+    Rectangle {
+        height: 38px;
+        border-radius: Theme.radius-m;
+        background: continue-ta.pressed ? Theme.accent.darker(0.1) : Theme.accent;
+        accessible-role: button;
+        accessible-label: "Continue";
+        accessible-action-default => { root.continue(); }
+        UText {
+            text: "Continue";
+            style: Theme.body-semibold;
+            color: white;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        continue-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.continue(); }
+        }
+    }
+}

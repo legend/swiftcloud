@@ -1,0 +1,17 @@
+[package]
+name = "swiftcloud-dpapi"
+description = "Windows DPAPI CryptUnprotectData, the one unsafe call the engine needs (browser cookie import)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Windows only; elsewhere the crate has no dependencies and `unprotect` reports that.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+# Not `[lints] workspace = true`: the workspace forbids unsafe code, and this crate exists
+# so that swiftcloud-core can keep forbidding it. The only unsafe block is documented below.
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"

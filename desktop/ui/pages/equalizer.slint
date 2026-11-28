@@ -1,0 +1,389 @@
+// Equalizer (NativeCloud/Features/EqualizerView.swift): on/off, preset chips, the
+// response graph with draggable band points, the selected band's sliders, preamp and
+// actions. The Rust side computes the curve (swiftcloud_core::eq) and applies every change
+// to the player.
+import { Theme, Look } from "../look.slint";
+import { UText } from "../text.slint";
+import { Icon } from "../icon.slint";
+import { GlassButton } from "../glass.slint";
+import { TabChips, Switch, AccentSlider } from "../widgets.slint";
+import { TipTouch } from "../tooltip.slint";
+import { Pages } from "data.slint";
+import { ContextMenu } from "../context-menu.slint";
+import { PageScroll, Gutter, LibHeader } from "parts.slint";
+
+component Knob inherits HorizontalLayout {
+    in property <string> title;
+    in property <float> value;
+    in property <string> text;
+    callback changed(float);
+    spacing: Theme.space-m;
+    UText {
+        width: Theme.pages-eq-label-width;
+        text: root.title;
+        style: Theme.callout;
+    }
+    VerticalLayout {
+        alignment: center;
+        AccentSlider {
+            label: root.title;
+            value: root.value;
+            changed(v) => { root.changed(v); }
+        }
+    }
+    UText {
+        width: Theme.pages-eq-value-width;
+        text: root.text;
+        style: Theme.row-duration;
+        color: Theme.secondary;
+        horizontal-alignment: right;
+    }
+}
+
+/// Frequency-response graph (EQCurveEditor): ±18 dB shown, log frequency axis.
+component CurveEditor inherits Rectangle {
+    property <int> dragging: -1;
+    height: Theme.pages-eq-curve-height;
+    border-radius: Theme.radius-l;
+    background: Theme.label.with-alpha(0.04);
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: "Equalizer curve";
+    opacity: Pages.eq.enabled ? 1 : 0.55;
+    // Double-click adds a band there; a click elsewhere clears the selection.
+    TouchArea {
+        clicked => { Pages.eq-select(-1); }
+        double-clicked => {
+            Pages.action("eq-add-at:" + (self.mouse-x / root.width) + ":" + (self.mouse-y / root.height));
+        }
+    }
+    for l in Pages.eq.hz-lines : Rectangle {
+        x: l.at * root.width;
+        width: 1px;
+        background: Theme.label.with-alpha(0.08);
+    }
+    for l in Pages.eq.hz-lines : UText {
+        x: max(0px, min(root.width - self.width, l.at * root.width - self.width / 2));
+        y: root.height - 15px;
+        width: self.preferred-width;
+        height: 13px;
+        text: l.label;
+        style: Theme.caption;
+        color: Theme.tertiary;
+    }
+    for l in Pages.eq.db-lines : Rectangle {
+        y: l.at * root.height;
+        height: l.zero ? 1.2px : 1px;
+        background: Theme.label.with-alpha(l.zero ? 0.2 : 0.08);
+    }
+    for l in Pages.eq.db-lines : UText {
+        x: 22px - self.width / 2;
+        y: l.at * root.height - 8px - self.height / 2;
+        width: self.preferred-width;
+        height: 13px;
+        text: l.label;
+        style: Theme.caption;
+        color: Theme.tertiary;
+    }
+    // Preamp: a dashed line with its value.
+    if Pages.eq.preamp-y >= 0 : Rectangle {
+        y: Pages.eq.preamp-y * root.height;
+        height: 1px;
+        for i in 200 : Rectangle {
+            x: i * 9px;
+            width: 5px;
+            background: Theme.secondary.with-alpha(0.7);
+        }
+    }
+    if Pages.eq.preamp-y >= 0 : UText {
+        x: root.width - self.width - 8px;
+        y: Pages.eq.preamp-y * root.height + 2px;
+        width: self.preferred-width;
+        height: 13px;
+        text: "Preamp " + Pages.eq.preamp;
+        style: Theme.caption-medium;
+        color: Theme.secondary;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 1000;
+        viewbox-height: 300;
+        fit: fill;
+        commands: Pages.eq.fill;
+        fill: @linear-gradient(180deg, Theme.accent.with-alpha(0.35) 0%, Theme.accent.with-alpha(0.04) 100%);
+        stroke-width: 0;
+    }
+    if Pages.eq.solo != "" : Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 1000;
+        viewbox-height: 300;
+        fit: fill;
+        commands: Pages.eq.solo;
+        stroke: Theme.accent.with-alpha(0.45);
+        stroke-width: 1.5px;
+        fill: transparent;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 1000;
+        viewbox-height: 300;
+        fit: fill;
+        commands: Pages.eq.curve;
+        stroke: Theme.accent;
+        stroke-width: 2.5px;
+        fill: transparent;
+    }
+    for b[i] in Pages.eq.bands : Rectangle {
+        property <bool> selected: i == Pages.eq.selected;
+        property <length> d: selected ? 18px : 15px;
+        x: b.x01 * root.width - self.d / 2;
+        y: b.y01 * root.height - self.d / 2;
+        width: self.d;
+        height: self.d;
+        border-radius: self.d / 2;
+        background: selected ? Theme.accent : Theme.content-background;
+        border-width: 2.5px;
+        border-color: Theme.accent;
+        accessible-role: button;
+        accessible-label: "Band: " + b.kind + " " + b.frequency + " " + b.gain;
+        drop-shadow-blur: 3px;
+        drop-shadow-offset-y: 1px;
+        drop-shadow-color: #0000004d;
+        TipTouch {
+            tip: b.kind + " · " + b.frequency + " · " + b.gain;
+            x: -8px;
+            y: -8px;
+            width: parent.width + 16px;
+            height: parent.height + 16px;
+            mouse-cursor: move;
+            // The point goes to the pointer (DragGesture's location: no grab offset), read
+            // in the graph's own frame so the point's own motion doesn't feed back.
+            function drag() {
+                Pages.eq-point(i,
+                    (self.absolute-position.x + self.mouse-x - root.absolute-position.x) / root.width,
+                    (self.absolute-position.y + self.mouse-y - root.absolute-position.y) / root.height);
+            }
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down {
+                    root.dragging = i;
+                    if Pages.eq.selected != i {
+                        Pages.eq-select(i);
+                    }
+                    self.drag();
+                } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                    root.dragging = -1;
+                }
+            }
+            moved => {
+                if self.pressed && root.dragging == i {
+                    self.drag();
+                }
+            }
+        }
+    }
+    if root.dragging >= 0 && root.dragging < Pages.eq.bands.length : Rectangle {
+        property <length> px: Pages.eq.bands[root.dragging].x01 * root.width;
+        property <length> py: Pages.eq.bands[root.dragging].y01 * root.height;
+        width: tip.preferred-width + 14px;
+        height: 19px;
+        x: max(60px, min(root.width - 60px, self.px)) - self.width / 2;
+        y: max(12px, self.py - 24px) - self.height / 2;
+        border-radius: self.height / 2;
+        background: Look.glass-fill;
+        tip := UText {
+            x: 7px;
+            text: Pages.eq.bands[root.dragging].frequency + "  " + Pages.eq.bands[root.dragging].gain;
+            style: Theme.caption-semibold;
+        }
+    }
+}
+
+export component EqualizerPage inherits PageScroll {
+    spacing: Theme.space-l;
+    Gutter {
+        list: false;
+        LibHeader {
+            title: "Equalizer";
+            subtitle: Pages.eq.status;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    spacing: Theme.space-s;
+                    UText {
+                        text: Pages.eq.enabled ? "On" : "Off";
+                        style: Theme.callout-medium;
+                    }
+                    Switch {
+                        on: Pages.eq.enabled;
+                        toggled => { Pages.action("eq-toggle"); }
+                    }
+                }
+            }
+        }
+    }
+    Gutter {
+        list: false;
+        // A saved preset's menu: Rename…, Update with Current Sound, Delete.
+        property <int> menu-preset;
+        preset-menu := ContextMenu {
+            kind: "preset";
+            index: menu-preset;
+        }
+        TabChips {
+            chips: Pages.eq.presets;
+            picked(i) => { Pages.chip(i); }
+            secondary(i, x, y) => {
+                if Pages.eq.presets[i].custom {
+                    menu-preset = i;
+                    preset-menu.open(x - preset-menu.absolute-position.x, y - preset-menu.absolute-position.y);
+                }
+            }
+        }
+    }
+    Gutter {
+        list: false;
+        CurveEditor { }
+    }
+    // Inspector: the selected band, or a hint.
+    if Pages.eq.selected >= 0 && Pages.eq.selected < Pages.eq.bands.length : Gutter {
+        list: false;
+        Rectangle {
+            border-radius: Theme.radius-m;
+            background: Theme.label.with-alpha(0.04);
+            height: box.preferred-height;
+            box := VerticalLayout {
+                padding: Theme.space-m;
+                spacing: Theme.space-m;
+                HorizontalLayout {
+                    TabChips {
+                        chips: Pages.eq.kinds;
+                        picked(i) => { Pages.eq-kind(i); }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    GlassButton {
+                        icon: "minus.circle";
+                        label: "Remove Band";
+                        clicked => { Pages.action("eq-remove-band"); }
+                    }
+                }
+                Knob {
+                    title: "Frequency";
+                    value: Pages.eq.bands[Pages.eq.selected].f01;
+                    text: Pages.eq.bands[Pages.eq.selected].frequency;
+                    changed(v) => { Pages.eq-band(Pages.eq.selected, 0, v); }
+                }
+                Knob {
+                    title: "Gain";
+                    value: Pages.eq.bands[Pages.eq.selected].g01;
+                    text: Pages.eq.bands[Pages.eq.selected].gain;
+                    changed(v) => { Pages.eq-band(Pages.eq.selected, 1, v); }
+                }
+                Knob {
+                    title: Pages.eq.bands[Pages.eq.selected].q-label;
+                    value: Pages.eq.bands[Pages.eq.selected].q01;
+                    text: Pages.eq.bands[Pages.eq.selected].q;
+                    changed(v) => { Pages.eq-band(Pages.eq.selected, 2, v); }
+                }
+            }
+        }
+    }
+    if Pages.eq.selected < 0 || Pages.eq.selected >= Pages.eq.bands.length : Gutter {
+        list: false;
+        UText {
+            text: Pages.eq.bands.length == 0
+                ? "Double-click the graph to add a band, or pick a preset."
+                : "Drag a point to shape the sound. Click a point to fine-tune it, double-click the graph to add one.";
+            style: Theme.callout;
+            color: Theme.secondary;
+            wrap: word-wrap;
+        }
+    }
+    // Band sliders: every band's gain at a glance (the graph's points as faders).
+    if Pages.eq.bands.length > 0 : Gutter {
+        list: false;
+        VerticalLayout {
+            spacing: Theme.space-s;
+            for b[i] in Pages.eq.bands : Knob {
+                title: b.kind + " " + b.frequency;
+                value: b.g01;
+                text: b.gain;
+                changed(v) => { Pages.eq-band(i, 1, v); }
+            }
+        }
+    }
+    Gutter {
+        list: false;
+        HorizontalLayout {
+            spacing: Theme.space-m;
+            UText {
+                width: Theme.pages-eq-label-width;
+                text: "Preamp";
+                style: Theme.callout-medium;
+            }
+            VerticalLayout {
+                alignment: center;
+                AccentSlider {
+                    label: "Preamp";
+                    value: Pages.eq.preamp01;
+                    changed(v) => { Pages.eq-preamp(v); }
+                }
+            }
+            UText {
+                width: 64px;
+                text: Pages.eq.preamp;
+                style: Theme.row-duration;
+                color: Theme.secondary;
+                horizontal-alignment: right;
+            }
+            GlassButton {
+                label: "Auto";
+                tooltip: "Set just enough headroom that boosts can't clip";
+                clicked => { Pages.action("eq-auto"); }
+            }
+        }
+    }
+    Gutter {
+        list: false;
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            GlassButton {
+                icon: "plus";
+                label: "Add Band";
+                enabled: Pages.eq.can-add;
+                clicked => { Pages.action("eq-add"); }
+            }
+            GlassButton {
+                icon: "arrow.counterclockwise";
+                label: "Flatten";
+                clicked => { Pages.action("eq-flatten"); }
+            }
+            if Pages.eq.edited : GlassButton {
+                label: "Revert";
+                clicked => { Pages.action("eq-revert"); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            if Pages.eq.update-name != "" : GlassButton {
+                label: "Update “" + Pages.eq.update-name + "”";
+                clicked => { Pages.action("eq-update"); }
+            }
+            GlassButton {
+                icon: "square.and.arrow.down";
+                label: "Save as Preset…";
+                prominent: true;
+                clicked => { Pages.action("eq-save"); }
+            }
+        }
+    }
+    Gutter {
+        list: false;
+        UText {
+            text: "The equalizer applies live to streams of any length, downloads and local files. DRM-protected tracks play without it: their audio is decrypted by the operating system, out of the app's reach.";
+            style: Theme.caption;
+            color: Theme.secondary;
+            wrap: word-wrap;
+        }
+    }
+}

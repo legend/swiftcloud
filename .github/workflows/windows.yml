@@ -1,0 +1,99 @@
+# Windows CI for the Rust side: the engine (engine/) and the Slint desktop app (desktop/),
+# built with the MSVC toolchain on windows-latest. Nothing talks to SoundCloud: the tests are
+# offline and the desktop build needs no token.
+#
+# ffmpeg is not installed here, so the tests that make their audio with it (the offline HLS
+# fixtures, the codec round trips) print "skipping" instead of running; the Linux jobs run them.
+# What this job proves: both crates build and lint clean with the Windows-only code paths
+# (%APPDATA% / %LOCALAPPDATA% folders, file URLs, the loopback-TCP sign-in hand-over, Explorer's
+# "show in folder", the media-key session in desktop/src/smtc.rs, the DPAPI call of the browser
+# cookie import in engine/crates/swiftcloud-dpapi), every test that doesn't need ffmpeg passes, and the
+# installer script compiles (uploaded as an artifact).
+name: Windows
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  engine:
+    runs-on: windows-latest
+    steps:
+      # Source files are checked out as they are, not with CRLF line endings.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine -> target
+      - name: Format
+        working-directory: engine
+        run: cargo fmt --all --check
+      - name: Build
+        working-directory: engine
+        run: cargo build --locked --all-targets
+      - name: Test
+        working-directory: engine
+        run: cargo test --locked
+      - name: Clippy
+        working-directory: engine
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+  desktop:
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop -> target
+      - name: Format
+        working-directory: desktop
+        run: cargo fmt --check
+      - name: Build
+        working-directory: desktop
+        run: cargo build --locked
+      - name: Test
+        working-directory: desktop
+        run: cargo test --locked
+      - name: Clippy
+        working-directory: desktop
+        run: cargo clippy --locked --all-targets -- -D warnings
+      - name: Build release
+        working-directory: desktop
+        run: cargo build --locked --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swiftcloud-windows
+          path: |
+            desktop/target/release/swiftcloud.exe
+            desktop/packaging/windows/register-url-scheme.ps1
+          if-no-files-found: error
+      # The per-user installer (NSIS): Start menu entry, swiftcloud:// URL scheme, uninstaller.
+      - name: Install NSIS
+        run: choco install nsis --no-progress -y
+      - name: Build the installer
+        run: scripts/package-windows.ps1
+      # The ARM64 one, cross-compiled: the runner image already carries the VS "C++ ARM64 build
+      # tools" and LLVM (clang-cl, which ring's arm64 assembly needs).
+      - name: Add the ARM64 target
+        run: rustup target add aarch64-pc-windows-msvc
+      - name: Build the ARM64 installer
+        run: scripts/package-windows.ps1 -Arch arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swiftcloud-windows-installer
+          path: build/windows/SwiftCloud-*-setup.exe
+          if-no-files-found: error

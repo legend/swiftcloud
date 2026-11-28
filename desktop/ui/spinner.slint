@@ -1,0 +1,31 @@
+// Indeterminate progress, shared by the pages' states and the glass buttons (which can't
+// import widgets.slint: it imports them).
+import { Theme } from "look.slint";
+
+/// macOS's indeterminate spinner: 12 spokes whose opacity runs round the clock.
+export component Spinner inherits Rectangle {
+    in property <length> size: 20px;
+    in property <color> tint: Theme.label;
+    width: size;
+    height: size;
+    // A timer, not animation-tick(): that redraws every display frame (60–120 Hz) for a
+    // picture that changes 12 times a second, and the window's CPU renderer repaints the
+    // artwork around it each time (~70% of a core while the startup sync ran).
+    property <int> step: 0;
+    Timer {
+        running: root.visible;
+        interval: 83ms;
+        triggered => { root.step = mod(root.step + 1, 12); }
+    }
+    for k in 12 : Rectangle {
+        property <angle> a: k * 30deg;
+        property <length> r: root.size * 0.33;
+        x: root.size / 2 + r * sin(a) - self.width / 2;
+        y: root.size / 2 - r * cos(a) - self.height / 2;
+        width: root.size * 0.14;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.tint;
+        opacity: 0.12 + 0.6 * mod(k - root.step + 12, 12) / 11;
+    }
+}

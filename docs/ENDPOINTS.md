@@ -1,0 +1,116 @@
+# SoundCloud API — Verified Surface (reverse-engineered 2026-10-19)
+
+Everything below was extracted from the production web-app JS bundles (`recon/bundles/`) and
+**verified live with HTTP calls** using the user's real account (`recon/*.json` hold raw responses).
+Do NOT guess endpoints or shapes — use this document. Raw registry: `recon/bundles/`, method map in this file.
+
+## Hosts & constants
+
+| thing | value |
+|---|---|
+| api-v2 base | `https://api-v2.soundcloud.com/` |
+| api-auth base | `https://api-auth.soundcloud.com/` |
+| secure (auth UI + token) | `https://secure.soundcloud.com/` |
+| web proxy | `https://soundcloud.com/` (`/-/code-exchange`, `/-/refresh-token`) |
+| media resolve | `https://api-v2.soundcloud.com/media/<urn>/<uuid>/stream/hls` → signed `https://playback.media-streaming.soundcloud.cloud/.../playlist.m3u8` |
+| waveform JSON | `https://wave.sndcdn.com/<key>.json` |
+| artwork/avatar | `https://i1.sndcdn.com/artworks-...-large.jpg` (also `t500x500`, `t120x120`, `badge`, `-t500x500`) |
+| visuals | `https://visuals-queue.soundcloud.com/visuals` (skip in v1) |
+| current `client_id` | `QhVEWrrJKvW4uSU5u5EoI0FTXYUGzy5k` (rotates; app must fetch from `soundcloud.com` HTML/JS if 401/403 on client_id) |
+| `app_version` | `1792400581` (send as query param, cosmetic) |
+| common params | `client_id`, `app_version`, `app_locale=en`, `linked_partitioning=1` (paging) |
+
+## Auth (verified)
+
+- **Session token**: `Authorization: Bearer <token>` header on all api-v2 calls (verified
+  2026-11: the same token answers 401 under `Authorization: OAuth …`, 200 under Bearer).
+- **Where the token lives in a browser** (verified 2026-11): the `oauth_token` cookie is now
+  a site-only JWT (~1 day) that api-v2 accepts as a Bearer while it lasts; the long-lived
+  classic `2-…` token is the `_soundcloud_session` cookie on `api-auth.soundcloud.com`,
+  base64-wrapped — prefer it, fall back to the JWT, and let `/me` decide which is signed in
+  (an anonymous session is `2-…` shaped too). Every browser profile is its own candidate
+  (people keep one account per profile): the app probes each with a handler-free `/me` and
+  picks by account — a renewal or switch only ever adopts the account it is for.
+- **Login (native)**: PKCE at `GET https://secure.soundcloud.com/oauth/authorize?client_id=…&response_type=code&code_challenge=<S256>&code_challenge_method=S256&redirect_uri=…&scope=non-expiring`
+  → exchange `POST https://secure.soundcloud.com/oauth/token` (`grant_type=authorization_code`,
+  later `grant_type=refresh_token`) with `includeCredentials`. Response: `access_token, refresh_token, expires_in, scope`.
+- **Keepalive / remint**: `GET https://api-auth.soundcloud.com/oauth/session?client_id=…` with the
+  session cookies → `{"session":true}`. On API 401: try `refresh_token` grant; if unknown, re-login quietly.
+- **Cookie import**: Chrome-family browsers (Chrome/Brave/Edge) expose cookies over CDP
+  (`Storage.getCookies`); Firefox via `cookies.sqlite`; the ones that matter: `oauth_token`,
+  `sc_session`, `_soundcloud_session` (api-auth), `connectId`. Verified working: the Brave CDP pull
+  in this repo's `recon/sc_cookies.json`.
+- Anonymous browsing (logged out) works for public endpoints with just `client_id`.
+
+## Response conventions
+
+- Every object has `kind` (`track|playlist|user|system-playlist|…`) and numeric `id`.
+- Paged lists: `{"collection": [...], "next_href": "…full URL with cursor…"}` when
+  `linked_partitioning=1`; `next_href` may be absent on last page. **Max page sizes observed:
+  `me/track_likes/ids` → 200, hydrated likes → 100, tracks batch → 50 ids.**
+- Timestamps ISO-8601 UTC. Durations in **ms**. URNs look like `soundcloud:tracks:1615092312`.
+- `track.media.transcodings[]`: `{url, format: {protocol: "hls"|"progressive", mime_type}, quality: "sq"|"hq", preset}`.
+  Resolve a transcoding by GET-ing its `url` (`+client_id`): returns `{"url": "<signed CDN url>"}`.
+  Free accounts: mostly `hls` (aac 256k / opus / mp3 presets). AVPlayer plays the m3u8 natively.
+- `track.waveform_url` → JSON `{width:1800, height:140, samples:[1800 ints]}` (monophonic peaks;
+  normalize by max at render time).
+
+## Verified endpoints (all tested against the live API)
+
+### Me / library
+- `GET /me?client_id=` — full profile. Fields incl. `id, username, avatar_url, permalink_url, country_code, consumer_subscription, likes_count, playlist_count, track_count, followings_count, followers_count`.
+- `GET /me/track_likes/ids?limit=200` → `{collection:[trackIds…]}` + `next_href` (cursor `offset=<ISOts>,urn`). **~0.2 s/page.**
+- `GET /users/<id>/track_likes?limit=100` → hydrated `{created_at, kind, track}` + `next_href`. **~0.7 s/100.**
+- `GET /users/<id>/likes?limit=` — all likes (tracks+playlists mixed).
+- `GET /me/playlist_likes/ids`, `GET /users/<id>/playlist_likes?limit=`
+- `GET /me/play-history/tracks?limit=`, **`POST /me/play-history {"track_urn": "<track urn>"}`** (verified 2026-11 from a
+  page capture; the body is just the urn — no context, no timestamp — and it answers 204; works with the session as Bearer).
+- `GET /me/track_reposts/ids`, `PUT|DELETE /me/track_reposts/<id>` (repost/unrepost), `POST /me/track_reposts/<id>/caption`.
+- `GET /users/<id>/playlists?limit=` — user's playlists (hydrated, `tracks` embedded, count via `track_count`).
+- `GET /playlists/<id>` — playlist detail (tracks hydrated).
+- `GET /me/library/all` — unified library feed (likes/reposts/playlists entries with `type`).
+- `GET /me/play-history/tracks?limit=`, `POST /me/play-history` (body `{urn, context, timestamp}`), `GET /me/play-history/contexts`.
+- `GET /me/followings/ids`, `PUT|DELETE /me/followings/<id>`, `GET /users/<id>/followings|followers?limit=`.
+- `GET /me/shortcuts/track-likes|own-tracks|followings` — sidebar shortcuts.
+
+### Tracks / playlists / users
+- `GET /tracks/<id>` ; **batch**: `GET /tracks?ids=1,2,3` (≤50) ; `GET /tracks/<urn>` (urn form works).
+- `GET /users/<id>` ; `GET /users/<id>/tracks|albums|toptracks|spotlight|comments?limit=`.
+- `GET /playlists/<id>`, `POST /playlists` (create), `PUT|DELETE /playlists/<id>`.
+- `GET /tracks/<id>/related?limit=` → related sounds (audio radio). Also `tracks/<id>/albums|playlists`.
+- `GET /tracks/<id>/comments?threaded=0&limit=`, `POST /tracks/<id>/comments {body,timestamp}`.
+- `GET /visuals?urn=<soundcloud:tracks:ID>` — hero visuals (optional).
+
+### GraphQL (`POST https://graph.soundcloud.com/graphql`, header `Apollographql-Client-Name: v2`, session as Bearer) — verified 2026-11
+- **Comment likes** — read: `userInteractions(parentUrn: <track urn>, interactionTypeUrn: "sc:interactiontype:reaction", targetUrns: [<comment urns>]) { interactionCounts { count interactionTypeValueUrn } targetUrn userInteraction }`.
+  Write: `upsertInteraction(input: {parentUrn, interactionTypeUrn, interactionTypeValueUrn: "sc:interactiontypevalue:like", targetUrn})` / `removeInteraction(input: …)`.
+  **DataDome blocks the writes from an app** (403, captcha page) — they pass with a browser's `datadome` cookie
+  plus that browser's exact User-Agent and `Origin/Referer: https://soundcloud.com` (`browser::gate_pass`).
+  api-v2 `POST tracks/<id>/comments` stays blocked even then (captcha); comments/replies post through the official API.
+- **Followings who liked a track** ("X, Y and 27.5K others like this track") — soundcloud.com's own query
+  (`TrackLikersClient`, lifted from its bundle, verified live 2026-11): `query RelatedTrackLikers($allTracksInput: AllTracksInput!)
+  { allTracks(allTracksInput: $allTracksInput) { relatedLikers { users { urn username avatarUrl permalinkUrl } } } }`
+  with `allTracksInput: {trackKeys: [{urn: <track urn>}]}` — one call, the site's order, ~4 users, works with the plain
+  session (`Catalog::related_likers`). **The earlier claim that no such endpoint exists was wrong** — it is a GraphQL field,
+  not an api-v2 one, which is why the REST probes missed it.
+- `trackLikers(trackUrn: ID!, first, after)` (GraphQL) and api-v2 `tracks/<id>/likers` are the same *whole* likers list:
+  newest first, 200/page max, cursor-only. A deleted liker is a null entry plus an error in the same answer.
+
+### Discovery / search
+- `GET /search?q=` (all), `GET /search/<category>?q=&limit=&offset=` where category ∈ `tracks|users|playlists|albums|artists`.
+- `GET /search/queries?q=` (suggestions), `GET /search/suggest/tags`.
+- `GET /charts?kind=trending&genre=soundcloud%3Agenres%3Aall-music&limit=` (+ `/charts/selections`).
+- `GET /featured_tracks/top/All%20genres?limit=` — front page picks.
+- `GET /mixed-selections`, `GET /system-playlists/<urn>` (editorial sets), `GET /announcements`, `GET /stream?limit=` (feed: `track-repost`/`track-like`/`playlist-like`/`user-follow` items), `GET /stream/notifications`.
+- `GET /resolve?url=<permalink>` — any URL → object.
+- `GET /users/<id>/relatedartists`.
+
+## Player queue semantics (from web app)
+The web client keeps its own queue; "next up" is client-side. Queue source sets are just
+collections (likes list, playlist tracks, search results, related). Our app owns the queue natively.
+
+## Rate limits & throttling notes
+- No explicit 429 observed; ids paging is ~0.2 s/200. **Strategy: hydrate ≤50 ids per `/tracks?ids=` call,
+  run pages concurrently (max 3), persist everything — never refetch what's cached.**
+- `client_id` rotation: if you start getting 401 with `client_id` errors, scrape a fresh one from
+  `https://soundcloud.com/` HTML (`__sc_env` / bundle js).

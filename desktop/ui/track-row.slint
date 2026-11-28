@@ -1,0 +1,425 @@
+// Track list row (NativeCloud/Design/TrackList.swift TrackRow): pick box, number,
+// artwork, title / artist, plays, heart, duration, "⋯". HStack spacing 12, padding
+// 10 x 5, hover background; plays hide when the list is narrower than 720 pt.
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+import { PickBox } from "page-header.slint";
+import { Pill } from "widgets.slint";
+import { TipTouch } from "tooltip.slint";
+
+export struct TrackItem {
+    number: string,
+    title: string,
+    artist: string,
+    verified: bool,
+    plays: string,
+    duration: string,
+    artwork: image,
+    has-artwork: bool,
+    liked: bool,
+    reposted: bool,
+    downloaded: bool,
+    picked: bool,
+    current: bool,
+    playing: bool,
+    snippet: bool,
+    unavailable: bool,
+    /// The row is selected (click, Shift-click, ↑ / ↓): highlighted like a List selection.
+    selected: bool,
+}
+
+/// SoundCloud's verified check (Components.swift VerifiedBadge): a filled circle with a
+/// white check, drawn from the same 16-unit geometry.
+export component VerifiedBadge inherits Rectangle {
+    in property <length> size: 15px;
+    /// "Verified" on hover. Off where the badge sits inside a clickable row or card: the
+    /// area that shows the tip would take that click.
+    in property <bool> tip: true;
+    width: size;
+    height: size;
+    Rectangle {
+        x: parent.width / 16;
+        y: parent.width / 16;
+        width: parent.width * 14 / 16;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.verified-blue;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 16;
+        viewbox-height: 16;
+        fill: white;
+        commands: "M 11.97 4.7 L 13.03 5.76 L 6.5 12.291 L 2.97 8.761 L 4.03 7.7 L 6.5 10.17 Z";
+    }
+    if root.tip : TipTouch { tip: "Verified"; }
+}
+
+/// Artwork tile (Artwork.swift): image clipped to the rounded rect, placeholder glyph
+/// while missing, and the 1 pt primary-8 % stroke centred on the edge.
+export component Artwork inherits Rectangle {
+    in property <image> source;
+    in property <bool> has-source;
+    in property <length> radius: Theme.radius-xs;
+    /// Placeholder glyph while there is no image, and its colours.
+    in property <string> symbol: "music.note";
+    in property <color> placeholder-fill: Theme.placeholder-fill;
+    in property <color> placeholder-ink: Theme.tertiary;
+    /// Artwork.content draws the glyph from 40 pt up only; the 14 pt comment avatars are
+    /// a bare fill.
+    in property <bool> glyph: true;
+    /// 1 is full strength; less dims the whole artwork (a taken-down track's). Not an
+    /// `opacity` on the component: with children, the Skia renderer draws that through a
+    /// layer as big as the page's visible area, once per artwork, every frame.
+    in property <float> dim: 1;
+    // Drop shadows (cards, heroes) follow the rounded shape.
+    border-radius: radius;
+    Rectangle {
+        border-radius: radius;
+        clip: true;
+        background: root.placeholder-fill.transparentize(1 - root.dim);
+        if has-source && root.dim >= 1 : Image {
+            width: 100%;
+            height: 100%;
+            source: root.source;
+            image-fit: cover;
+        }
+        if has-source && root.dim < 1 : Image {
+            width: 100%;
+            height: 100%;
+            source: root.source;
+            image-fit: cover;
+            opacity: root.dim;
+        }
+        if !has-source && root.glyph : Icon {
+            width: 100%;
+            height: 100%;
+            name: root.symbol;
+            size: max(13, root.width / 1px * Theme.artwork-placeholder-glyph-factor);
+            color: root.placeholder-ink.transparentize(1 - root.dim);
+        }
+    }
+    Rectangle {
+        x: -0.5px;
+        y: -0.5px;
+        width: root.width + 1px;
+        height: root.height + 1px;
+        border-radius: radius + 0.5px;
+        border-width: 1px;
+        border-color: Theme.label.with-alpha(0.068 * root.dim);
+    }
+    @children
+}
+
+/// Small heart (Components.swift HeartButton): frame = size + 14.
+export component HeartButton inherits Rectangle {
+    in property <bool> liked;
+    in property <float> size: 13;
+    callback toggled();
+    /// Right-click, in the button's own coordinates (the row's context menu).
+    callback secondary(length, length);
+    /// The pointer is on the heart. It takes the hover from the row's own area, so a row
+    /// that shows the heart on hover counts this as hovering too.
+    out property <bool> has-hover: touch.has-hover;
+    width: size * 1px + 14px;
+    height: size * 1px + 14px;
+    Icon {
+        width: 100%;
+        height: 100%;
+        name: liked ? "heart.fill" : "heart";
+        size: root.size;
+        weight: "medium";
+        color: liked ? Theme.accent : Theme.secondary;
+    }
+    touch := TipTouch {
+        tip: root.liked ? "Unlike" : "Like";
+        clicked => { root.toggled(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                root.secondary(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+}
+
+export component TrackRow inherits Rectangle {
+    in property <TrackItem> track;
+    /// The cover, when the list looks it up per visible row (`Pages.cover`) rather than
+    /// carrying one image per track in its model.
+    in property <image> cover;
+    in property <bool> show-picks: true;
+    in property <bool> compact: false;
+    in property <length> number-width: 26px;
+    callback play();
+    callback toggle-like();
+    callback toggle-pick();
+    callback menu();
+    /// A click on the row's body: Shift / ⌘ (Ctrl) extend or toggle the selection.
+    callback select(bool, bool);
+    /// Right-click anywhere on the row, at the pointer (row coordinates).
+    callback context-menu(length, length);
+    /// Drag to reorder (own playlists): the pointer moved 4 pt with the button down on the
+    /// row's body (its y within the row) / moved (window x, y) / was released (true) or the
+    /// drag was cancelled (false). The buttons on the row keep their own clicks.
+    callback drag-started(length);
+    callback drag-moved(length, length);
+    callback drag-ended(bool);
+    in property <bool> draggable: false;
+    /// This row is the one being dragged: dimmed where it was (its ghost follows the pointer).
+    in property <bool> dragged: false;
+    /// The artist name is a link to their profile (UserName with an action).
+    callback open-artist();
+    height: Theme.track-list-row-height;
+    opacity: root.dragged ? 0.35 : 1;
+    // The controls on the row (cover, pick box, heart, ⋯) have areas of their own that take
+    // the hover from `touch`: the row stays hovered while the pointer is on any of them.
+    property <bool> hovering: touch.has-hover || artist-touch.has-hover || art-touch.has-hover
+        || pick.has-hover || heart.has-hover || more-touch.has-hover;
+    property <bool> dragging;
+    property <length> pad: Theme.track-list-row-padding-x;
+    property <length> gap: Theme.track-list-row-spacing;
+
+    // "Downloaded" on the mark in the title line: the row's own area shows it while the
+    // pointer is over the mark, so the mark needs no area of its own to take clicks.
+    property <bool> over-downloaded: track.downloaded
+        && touch.mouse-x >= dl-slot.absolute-position.x - touch.absolute-position.x
+        && touch.mouse-x < dl-slot.absolute-position.x - touch.absolute-position.x + dl-slot.width
+        && touch.mouse-y >= dl-slot.absolute-position.y - touch.absolute-position.y
+        && touch.mouse-y < dl-slot.absolute-position.y - touch.absolute-position.y + dl-slot.height;
+    touch := TipTouch {
+        tip: root.over-downloaded ? "Downloaded" : "";
+        double-clicked => { root.play(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                root.context-menu(self.mouse-x, self.mouse-y);
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                if root.dragging {
+                    root.dragging = false;
+                    root.drag-ended(true);
+                } else {
+                    root.select(e.modifiers.shift, e.modifiers.control);
+                }
+            }
+            if e.kind == PointerEventKind.cancel && root.dragging {
+                root.dragging = false;
+                root.drag-ended(false);
+            }
+        }
+        moved => {
+            if root.draggable && self.pressed {
+                if !root.dragging && abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 4px {
+                    root.dragging = true;
+                    root.drag-started(self.pressed-y);
+                }
+                if root.dragging {
+                    root.drag-moved(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        border-radius: Theme.track-list-row-hover-radius;
+        background: track.selected ? Theme.accent-soft : hovering ? Theme.hover-fill : transparent;
+    }
+
+    pick := PickBox {
+        visible: show-picks;
+        x: pad;
+        y: (parent.height - self.height) / 2;
+        state: track.picked ? 1 : 0;
+        toggled => { root.toggle-pick(); }
+        secondary(x, y) => { root.context-menu(self.x + x, self.y + y); }
+    }
+    property <length> number-x: show-picks ? pick.x + pick.width + gap : pad;
+
+    // Leading column: the number, or the playing indicator for the current track.
+    if !track.current : UText {
+        x: number-x;
+        width: number-width;
+        height: root.height;
+        text: track.number;
+        style: Theme.row-number;
+        color: Theme.tertiary;
+        horizontal-alignment: right;
+    }
+    if track.current : Icon {
+        x: number-x + number-width - self.width;
+        width: self.preferred-width;
+        height: root.height;
+        name: track.playing ? "waveform" : "speaker.fill";
+        size: track.playing ? 13 : 11;
+        weight: track.playing ? "semibold" : "regular";
+        color: Theme.accent;
+    }
+
+    art := Artwork {
+        x: number-x + number-width + gap;
+        y: Theme.track-list-row-padding-y;
+        width: Theme.track-list-artwork;
+        height: Theme.track-list-artwork;
+        source: root.cover.width > 0 ? root.cover : track.artwork;
+        has-source: root.cover.width > 0 || track.has-artwork;
+        Rectangle {
+            visible: hovering;
+            background: Theme.artwork-overlay;
+            Icon {
+                width: 100%;
+                height: 100%;
+                name: track.current && track.playing ? "pause.fill" : "play.fill";
+                size: 13;
+                weight: "bold";
+                color: white;
+            }
+            art-touch := TouchArea {
+                clicked => { root.play(); }
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                        root.context-menu(art.x + self.mouse-x, art.y + self.mouse-y);
+                    }
+                }
+            }
+        }
+    }
+
+    // Trailing columns, right to left: ⋯ (22), duration (46), heart (27), plays (64).
+    property <length> right-edge: root.width - pad;
+    more := Rectangle {
+        x: right-edge - Theme.track-list-ellipsis-frame;
+        y: (root.height - self.height) / 2;
+        width: Theme.track-list-ellipsis-frame;
+        height: Theme.track-list-ellipsis-frame;
+        opacity: hovering ? 1 : 0;
+        Icon {
+            width: 100%;
+            height: 100%;
+            name: "ellipsis";
+            size: 13;
+            weight: "semibold";
+            color: Theme.secondary;
+        }
+        more-touch := TouchArea {
+            clicked => { root.menu(); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                    root.context-menu(more.x + self.mouse-x, more.y + self.mouse-y);
+                }
+            }
+        }
+    }
+    duration := UText {
+        x: more.x - gap - Theme.track-list-duration-width;
+        width: Theme.track-list-duration-width;
+        height: root.height;
+        text: track.duration;
+        style: Theme.row-duration;
+        color: Theme.secondary;
+        horizontal-alignment: right;
+    }
+    heart := HeartButton {
+        x: duration.x - gap - self.width;
+        y: (root.height - self.height) / 2;
+        liked: track.liked;
+        opacity: track.liked || hovering ? 1 : 0;
+        toggled => { root.toggle-like(); }
+        secondary(x, y) => { root.context-menu(self.x + x, self.y + y); }
+    }
+    plays := Rectangle {
+        visible: !compact && track.plays != "";
+        x: heart.x - gap - Theme.track-list-plays-width;
+        width: Theme.track-list-plays-width;
+        plays-text := UText {
+            x: parent.width - self.width;
+            width: self.preferred-width;
+            height: root.height;
+            text: track.plays;
+            style: Theme.row-plays;
+            color: Theme.tertiary;
+            horizontal-alignment: right;
+        }
+        Icon {
+            x: plays-text.x - 7px - self.width;
+            width: self.preferred-width;
+            height: root.height;
+            name: "play.fill";
+            size: 10;
+            color: Theme.tertiary;
+        }
+    }
+
+    // Title / artist block between the artwork and the trailing columns.
+    property <length> text-x: art.x + art.width + gap;
+    property <length> text-max: (compact || track.plays == "" ? heart.x : plays.x) - Theme.space-s - text-x;
+    Rectangle {
+        x: text-x;
+        width: text-max;
+        opacity: track.unavailable ? 0.45 : 1;
+        // VStack(spacing: 2) centred in the 38 pt content height.
+        property <length> block-y: (root.height - Theme.row-title.line-height - Theme.track-list-title-artist-spacing - Theme.row-artist.line-height) / 2;
+        title := UText {
+            x: 0;
+            y: parent.block-y;
+            width: min(self.preferred-width, parent.width - (track.snippet ? preview.width + Theme.track-list-title-badge-spacing : 0px) - (track.downloaded ? 18px : 0px));
+            height: Theme.row-title.line-height;
+            text: track.title;
+            style: track.current ? Theme.row-title-current : Theme.row-title;
+            color: track.current ? Theme.accent : Theme.label;
+        }
+        // The title line is an HStack (spacing 6): title, PREVIEW pill, downloaded mark.
+        preview := Pill {
+            visible: track.snippet;
+            x: title.width + Theme.track-list-title-badge-spacing;
+            y: title.y + (title.height - self.height) / 2;
+            text: "PREVIEW";
+            tint: Theme.accent;
+        }
+        dl-slot := Rectangle {
+            visible: false;
+            x: title.width + Theme.track-list-title-badge-spacing + (track.snippet ? preview.width + Theme.track-list-title-badge-spacing : 0px);
+            y: title.y;
+            width: track.downloaded ? 12px : 0px;
+            height: title.height;
+        }
+        if track.downloaded : Icon {
+            x: dl-slot.x;
+            y: title.y;
+            width: self.preferred-width;
+            height: title.height;
+            name: "arrow.down.circle.fill";
+            size: 10;
+            color: Theme.secondary;
+        }
+        artist := UText {
+            x: 0;
+            y: parent.block-y + Theme.row-title.line-height + Theme.track-list-title-artist-spacing;
+            width: min(self.preferred-width, parent.width - (track.verified ? 18px : 0px));
+            height: Theme.row-artist.line-height;
+            text: track.unavailable ? track.artist + " · Unavailable" : track.artist;
+            style: Theme.row-artist;
+            color: Theme.secondary;
+        }
+        artist-touch := TouchArea {
+            x: artist.x;
+            y: artist.y;
+            width: artist.width;
+            height: artist.height;
+            mouse-cursor: pointer;
+            clicked => { root.open-artist(); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                    root.context-menu(text-x + self.x + self.mouse-x, self.y + self.mouse-y);
+                }
+            }
+        }
+        if track.verified : VerifiedBadge {
+            tip: false;
+            // UserName: HStack spacing max(3, 12 x 0.28); badge = round(12 x 1.15).
+            x: artist.width + 3.36px;
+            y: artist.y + (artist.height - self.height) / 2;
+            size: 14px;
+        }
+    }
+}

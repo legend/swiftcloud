@@ -1,0 +1,126 @@
+# Linux CI for the Rust side: the engine (engine/) and the Slint desktop app (desktop/).
+# The Mac app builds with Xcode locally and has no job here. Nothing in CI talks to
+# SoundCloud: the tests are offline and the desktop builds need no token.
+name: Linux
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Build deps of cpal (ALSA), Skia's font backend and winit (X11 / Wayland keyboard).
+  APT_DEPS: pkg-config libasound2-dev libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev
+
+jobs:
+  engine:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $APT_DEPS
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: engine -> target
+      - name: Format
+        working-directory: engine
+        run: cargo fmt --all --check
+      - name: Build
+        working-directory: engine
+        run: cargo build --locked --all-targets
+      - name: Test
+        working-directory: engine
+        run: cargo test --locked
+      - name: Clippy
+        working-directory: engine
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+  desktop:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $APT_DEPS
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop -> target
+      - name: Format
+        working-directory: desktop
+        run: cargo fmt --check
+      - name: Build
+        working-directory: desktop
+        run: cargo build --locked
+      - name: Test
+        working-directory: desktop
+        run: cargo test --locked
+      - name: Clippy
+        working-directory: desktop
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+  package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install system packages
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends $APT_DEPS
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop -> target
+      - name: Build release and package
+        run: scripts/package-linux.sh
+      - name: Check the package
+        run: |
+          sudo apt-get install -y --no-install-recommends desktop-file-utils
+          desktop-file-validate desktop/packaging/linux/swiftcloud.desktop
+          grep -q '^MimeType=x-scheme-handler/swiftcloud;' desktop/packaging/linux/swiftcloud.desktop
+          dpkg-deb --info build/linux/*.deb && dpkg-deb --contents build/linux/*.deb
+          tar -tzf build/linux/*.tar.gz
+      # The ARM64 packages, cross-compiled from x64: Ubuntu's arm64 system libraries come from
+      # the ports archive through multiarch, the cross gcc links them, and Skia ships an arm64
+      # prebuilt. The AppImage tool would have to run emulated, so arm64 gets .deb and tarball.
+      - name: Add the ARM64 target
+        run: rustup target add aarch64-unknown-linux-gnu
+      - name: Install the ARM64 system packages
+        run: |
+          sudo dpkg --add-architecture arm64
+          # The other sources serve this runner's chips only; pin them, so arm64 comes
+          # from Ubuntu's ports archive alone.
+          sudo sed -i -E '/^\s*deb /{ /arch=/! s/^deb /deb [arch=amd64,i386] / }' /etc/apt/sources.list
+          for f in /etc/apt/sources.list.d/*.list; do [ -e "$f" ] && sudo sed -i -E '/^\s*deb /{ /arch=/! s/^deb /deb [arch=amd64,i386] / }' "$f"; done
+          # Ubuntu 24.04 keeps its own sources in deb822 files (ubuntu.sources): each stanza gets
+          # the same pin, or apt asks security.ubuntu.com for arm64 indexes it doesn't serve (404).
+          for f in /etc/apt/sources.list.d/*.sources; do if [ -e "$f" ] && ! grep -q '^Architectures:' "$f"; then sudo sed -i '/^Types:/a Architectures: amd64 i386' "$f"; fi; done
+          # -updates and -security too: libc6 is a same-version-multiarch package, and the
+          # runner's amd64 libc6 comes from -updates, so a base-only arm64 index can't pair.
+          echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports $(lsb_release -cs) main universe" | sudo tee /etc/apt/sources.list.d/arm64.list
+          echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports $(lsb_release -cs)-updates main universe" | sudo tee -a /etc/apt/sources.list.d/arm64.list
+          echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports $(lsb_release -cs)-security main universe" | sudo tee -a /etc/apt/sources.list.d/arm64.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross libasound2-dev:arm64 libfontconfig1-dev:arm64 libfreetype-dev:arm64 libxkbcommon-dev:arm64 libwayland-dev:arm64
+      - name: Build the ARM64 packages
+        run: |
+          TARGET=aarch64-unknown-linux-gnu \
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+          CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc \
+          AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar \
+          PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig \
+          scripts/package-linux.sh --no-appimage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: swiftcloud-linux
+          path: |
+            build/linux/*.deb
+            build/linux/*.tar.gz
+            build/linux/*.AppImage
+          if-no-files-found: error

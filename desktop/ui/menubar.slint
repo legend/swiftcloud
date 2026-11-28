@@ -1,0 +1,179 @@
+// The app's menus drawn in the window (Windows and Linux). The MenuBar of app.slint is
+// the Mac app's (NativeCloudApp.swift's AppCommands): native on macOS, and on Windows /
+// Linux realized through muda — which never shows a bar there and never fires its
+// shortcuts. So where the native one can't, this row does its work: the titles, each
+// opening the same commands as a MenuCard, and the keys answered in app.slint's
+// FocusScope. Lives at the window's top, above the toolbar, in its look.
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { MenuCard } from "widgets.slint";
+import { Pages } from "pages/data.slint";
+
+/// One menu: its title in the row, its entries in a card under it. `activated` answers
+/// the picked entry's index; `-` entries answer never.
+component AppMenu inherits Rectangle {
+    in property <string> title;
+    in property <[string]> entries;
+    /// Checked entries (the two Playback toggles), -1 none.
+    in property <int> checked: -1;
+    in property <int> checked-2: -1;
+    callback activated(int);
+    width: title-text.preferred-width + 20px;
+    height: 40px;
+    property <bool> open: popup.is-open;
+    changed open => {
+        Pages.app-menu-open = root.open;
+        Pages.menu-open = root.open;
+    }
+    Rectangle {
+        x: 4px;
+        y: 5px;
+        width: parent.width - 8px;
+        height: parent.height - 10px;
+        border-radius: 6px;
+        background: root.open ? Look.toggle-fill
+            : title-ta.has-hover ? Theme.hover-fill : transparent;
+        animate background { duration: 60ms; }
+    }
+    title-text := UText {
+        x: 10px;
+        height: parent.height;
+        text: root.title;
+        style: Theme.body;
+        color: Theme.label;
+        vertical-alignment: center;
+    }
+    title-ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        y: root.height + 5px;
+        MenuCard {
+            entries: root.entries;
+            checked: root.checked;
+            checked-2: root.checked-2;
+            activated(i) => { root.activated(i); }
+        }
+    }
+}
+
+/// File · View · Playback · Go · Account · Help, as the native menu bar holds them.
+export component AppMenuBar inherits Rectangle {
+    /// The row is in: the titles appear only once the slide settled (and leave the moment
+    /// the slide back starts), so they never ride the moving row.
+    in property <bool> settled;
+    /// The window state the titles read (app.slint mirrors the MenuBar's bindings).
+    in property <bool> sidebar-hidden;
+    in property <bool> now-present;
+    in property <bool> playing;
+    in property <bool> shuffle;
+    in property <bool> muted;
+    in property <int> repeat; // 0 off, 1 all, 2 one
+    in property <bool> eq-enabled;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <bool> signed-in;
+    /// A picked entry: its command and, for the Go menu's pages, the page key.
+    callback activated(string, string);
+    height: 40px;
+
+    // The entries, in the MenuBar's words and order (app.slint).
+    property <[string]> file-entries: ["New Playlist…", "Add Music Folder…", "-", "Settings…", "Check for Updates…"];
+    property <[string]> view-entries: [
+        root.sidebar-hidden ? "Show Sidebar" : "Hide Sidebar",
+        "-",
+        Pages.show-now-playing ? "Hide Now Playing" : "Show Now Playing",
+        Pages.show-queue ? "Hide Queue" : "Show Queue",
+    ];
+    property <[string]> playback-entries: [
+        root.playing ? "Pause" : "Play",
+        "Next",
+        "Previous",
+        "Skip Forward 10 Seconds",
+        "Skip Back 10 Seconds",
+        "-",
+        root.shuffle ? "Turn Shuffle Off" : "Turn Shuffle On",
+        "Repeat: " + (root.repeat == 1 ? "All" : root.repeat == 2 ? "One" : "Off"),
+        "Autoplay Similar Tracks",
+        "Equalizer",
+        "Equalizer Settings…",
+        "-",
+        "Like Current Track",
+        "Go to Current Track",
+        "-",
+        "Volume Up",
+        "Volume Down",
+        root.muted ? "Unmute" : "Mute",
+    ];
+    property <[string]> go-entries: ["Home", "Feed", "Charts", "Liked Tracks", "Playlists", "History", "Downloads", "-", "Search"];
+    // What each entry does: the MenuBar's activated bodies, by index (a `-` never answers).
+    property <[string]> file-keys: ["new-playlist", "add-folder", "-", "settings", "check-updates"];
+    property <[string]> view-keys: ["sidebar", "-", "now-playing", "queue"];
+    property <[string]> playback-keys: [
+        "play", "next", "previous", "skip-f", "skip-b", "-", "shuffle", "repeat",
+        "autoplay", "eq", "eq-settings", "-", "like", "go-current", "-", "vol-up", "vol-down", "mute",
+    ];
+    property <[string]> go-keys: [
+        "go", "go", "go", "go", "go", "go", "go", "-", "search",
+    ];
+    property <[string]> account-entries: [
+        "Sync Library Now",
+        "Check for Unavailable Tracks",
+        "-",
+        "Renew Session from Browser…",
+        root.signed-in ? "Switch or Add Account…" : "Sign In…",
+        "-",
+        "Account Settings…",
+        "Sign Out…",
+    ];
+    property <[string]> account-keys: [
+        "sync-now", "check-now", "-", "renew-session", root.signed-in ? "switch-account" : "sign-in", "-",
+        "account-settings", "sign-out-ask",
+    ];
+    property <[string]> help-entries: [
+        "What's New in SwiftCloud", "Keyboard Shortcuts", "-", "Report a Problem…", "Show Log File", "-", "About SwiftCloud",
+    ];
+    property <[string]> help-keys: ["whats-new", "shortcuts", "-", "report-problem", "show-log", "-", "about"];
+    property <[string]> go-args: [
+        "home", "feed", "charts", "likes", "playlists", "history", "downloads", "-", "",
+    ];
+
+    HorizontalLayout {
+        visible: root.settled;
+        padding-left: 8px;
+        spacing: 1px;
+        AppMenu {
+            title: "File";
+            entries: root.file-entries;
+            activated(i) => { root.activated(root.file-keys[i], ""); }
+        }
+        AppMenu {
+            title: "View";
+            entries: root.view-entries;
+            activated(i) => { root.activated(root.view-keys[i], ""); }
+        }
+        AppMenu {
+            title: "Playback";
+            entries: root.playback-entries;
+            checked: Pages.autoplay ? 8 : -1;
+            checked-2: root.eq-enabled ? 9 : -1;
+            activated(i) => { root.activated(root.playback-keys[i], ""); }
+        }
+        AppMenu {
+            title: "Go";
+            entries: root.go-entries;
+            activated(i) => { root.activated(root.go-keys[i], root.go-args[i]); }
+        }
+        AppMenu {
+            title: "Account";
+            entries: root.account-entries;
+            activated(i) => { root.activated(root.account-keys[i], ""); }
+        }
+        AppMenu {
+            title: "Help";
+            entries: root.help-entries;
+            activated(i) => { root.activated(root.help-keys[i], ""); }
+        }
+    }
+}

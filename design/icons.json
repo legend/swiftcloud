@@ -1,0 +1,2001 @@
+{
+ "about": "Every SF Symbol the app uses (systemName / systemImage / symbol literals in NativeCloud/), the sizes and weights each is drawn at, and the closest Lucide icon for the shipped (non-Apple) build. Refresh `uses` with design/tools/scan_icons.py; render parity PNGs with scripts/tools/sfsymbols.swift (build/sf-symbols/, never commit).",
+ "license": {
+  "sfSymbols": "Apple SF Symbols license: Apple platforms only. Rendered PNGs stay in build/ (gitignored), never committed or shipped.",
+  "lucide": "ISC (design/icons/lucide/LICENSE), lucide-static 1.61.0"
+ },
+ "lucide": {
+  "package": "lucide-static",
+  "version": "1.61.0",
+  "viewBox": 24,
+  "defaultStrokeWidth": 2,
+  "linecap": "round",
+  "linejoin": "round"
+ },
+ "strokeForWeight": {
+  "black": 4.45,
+  "bold": 3.04,
+  "heavy": 3.73,
+  "light": 1.36,
+  "medium": 2.17,
+  "regular": 1.65,
+  "semibold": 2.5,
+  "thin": 0.77,
+  "ultraLight": 0.48
+ },
+ "lucideBoxPerPoint": {
+  "black": 1.131,
+  "bold": 1.183,
+  "heavy": 1.157,
+  "light": 1.234,
+  "medium": 1.217,
+  "regular": 1.234,
+  "semibold": 1.2,
+  "thin": 1.251,
+  "ultraLight": 1.26
+ },
+ "howToSize": "A Lucide icon standing in for an SF Symbol drawn at point size P and weight W: render the 24-unit SVG in a box of P * lucideBoxPerPoint[W] points, stroke-width strokeForWeight[W] (viewBox units). Calibrated on 'plus' (equal arm extent and stroke/extent ratio), scripts/tools/sfsymbols.swift --calibrate. Symbols with \"fill\": true are SF .fill variants: fill the Lucide path with currentColor (\"knocked-out\" details noted per symbol). \"scale\": \"large\" renders = source-list sidebar icons (row font size with the large symbol scale, about 1.29x medium).",
+ "notSymbols": [
+  "127.0.0.1",
+  "charts.genre",
+  "charts.kind",
+  "com.microsoft.edgemac",
+  "db.sqlite",
+  "likes.sort",
+  "org.mozilla.firefox",
+  "player.autoplay",
+  "player.session",
+  "player.volume",
+  "search.recent",
+  "soundcloud.com"
+ ],
+ "symbols": {
+  "arrow.2.squarepath": {
+   "lucide": "repeat-2",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "repost toggle (glass)"
+    }
+   ],
+   "note": "Repost",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:227",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:318",
+    "../NativeCloud/NativeCloud/Features/FeedView.swift:69",
+    "../NativeCloud/NativeCloud/Features/FeedView.swift:142",
+    "../NativeCloud/NativeCloud/Features/ProfileView.swift:102",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:45",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:93",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:94",
+    "../NativeCloud/NativeCloud/Player/NowPlayingView.swift:107",
+    "desktop/ui/now-playing.slint:296",
+    "desktop/ui/pages/discover.slint:241",
+    "desktop/ui/pages/discover.slint:352"
+   ]
+  },
+  "arrow.clockwise": {
+   "lucide": "rotate-cw",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "Liked Tracks header sync button (glass, large)"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/FeedView.swift:43",
+    "../NativeCloud/NativeCloud/Features/HomeView.swift:58",
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:286",
+    "../NativeCloud/NativeCloud/Features/LikesView.swift:82",
+    "../NativeCloud/NativeCloud/Features/UnavailableView.swift:38",
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:177",
+    "desktop/ui/toolbar.slint:154"
+   ]
+  },
+  "arrow.clockwise.circle": {
+   "lucide": "refresh-cw",
+   "match": "approx",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "note": "Lucide has no rotate-in-circle; refresh-cw is the nearest",
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:245",
+    "desktop/ui/pages/library.slint:189"
+   ]
+  },
+  "arrow.counterclockwise": {
+   "lucide": "rotate-ccw",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/EqualizerView.swift:162"
+   ]
+  },
+  "arrow.down.circle": {
+   "lucide": "circle-arrow-down",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "Liked Tracks header download button (glass, large)"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:229",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:338",
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:91",
+    "../NativeCloud/NativeCloud/Features/LikesView.swift:87",
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:188",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:45"
+   ]
+  },
+  "arrow.down.circle.fill": {
+   "lucide": "circle-arrow-down",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 10,
+     "weight": "regular",
+     "use": "track row downloaded badge (caption)"
+    }
+   ],
+   "note": "filled disc with knocked-out arrow in SF",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:189",
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:175",
+    "desktop/ui/track-row.slint:391"
+   ]
+  },
+  "arrow.left.arrow.right.circle": {
+   "lucide": "arrow-right-left",
+   "match": "approx",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "note": "no circled variant in Lucide",
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:172",
+    "desktop/ui/overlays.slint:884"
+   ]
+  },
+  "arrow.up.left.and.arrow.down.right": {
+   "lucide": "maximize-2",
+   "match": "exact",
+   "strokeWidth": 2.5,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "semibold",
+     "use": "player bar Now Playing button"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:38",
+    "desktop/ui/player-bar.slint:615"
+   ]
+  },
+  "arrow.up.right": {
+   "lucide": "arrow-up-right",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:225",
+    "../NativeCloud/NativeCloud/Features/SignInView.swift:180",
+    "desktop/ui/overlays.slint:530",
+    "desktop/ui/overlays.slint:803"
+   ]
+  },
+  "arrowshape.turn.up.left.fill": {
+   "lucide": "reply",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:247",
+    "desktop/ui/pages/detail.slint:242"
+   ]
+  },
+  "backward.fill": {
+   "lucide": "rewind",
+   "match": "close",
+   "strokeWidth": 2.5,
+   "fill": true,
+   "renders": [
+    {
+     "size": 14,
+     "weight": "semibold",
+     "use": "player bar transport"
+    }
+   ],
+   "note": "SF backward.fill is two filled triangles; Lucide rewind matches when filled",
+   "uses": [
+    "../NativeCloud/NativeCloud/App/NativeCloudApp.swift:94",
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:125",
+    "desktop/ui/now-playing.slint:387",
+    "desktop/ui/player-bar.slint:512"
+   ]
+  },
+  "chart.line.uptrend.xyaxis": {
+   "lucide": "chart-line",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:36"
+   ]
+  },
+  "checkmark": {
+   "lucide": "check",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/ProfileView.swift:174",
+    "desktop/ui/widgets.slint:458"
+   ]
+  },
+  "checkmark.circle": {
+   "lucide": "circle-check",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/UnavailableView.swift:46"
+   ]
+  },
+  "checkmark.circle.fill": {
+   "lucide": "circle-check",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "toast success (accent)"
+    }
+   ],
+   "note": "SF: filled disc, check knocked out",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Components.swift:501",
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:167",
+    "desktop/ui/overlays.slint:914"
+   ]
+  },
+  "checkmark.seal.fill": {
+   "lucide": "badge-check",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/SignInView.swift:163",
+    "desktop/ui/overlays.slint:497"
+   ]
+  },
+  "checkmark.square.fill": {
+   "lucide": "square-check",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 15,
+     "weight": "regular",
+     "use": "PickBox on (accent)"
+    }
+   ],
+   "note": "SF: filled square, check knocked out",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackPicks.swift:37"
+   ]
+  },
+  "chevron.down": {
+   "lucide": "chevron-down",
+   "match": "exact",
+   "strokeWidth": 2.5,
+   "fill": false,
+   "renders": [
+    {
+     "size": 10,
+     "weight": "semibold",
+     "use": "sidebar Playlists header (caption2)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:56",
+    "../NativeCloud/NativeCloud/Player/NowPlayingView.swift:49",
+    "desktop/ui/now-playing.slint:141",
+    "desktop/ui/widgets.slint:496"
+   ]
+  },
+  "chevron.left": {
+   "lucide": "chevron-left",
+   "match": "exact",
+   "strokeWidth": 2.5,
+   "renders": [
+    {
+     "size": 10,
+     "weight": "semibold",
+     "use": "toolbar back (nearest render scales to 13; mirrors chevron.right)"
+    }
+   ],
+   "uses": [
+    "desktop/ui/toolbar.slint:118"
+   ]
+  },
+  "chevron.right": {
+   "lucide": "chevron-right",
+   "match": "exact",
+   "strokeWidth": 2.5,
+   "fill": false,
+   "renders": [
+    {
+     "size": 10,
+     "weight": "semibold",
+     "use": "sidebar Playlists header (caption2)"
+    },
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:236",
+    "../NativeCloud/NativeCloud/Features/SignInView.swift:62",
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:56",
+    "desktop/ui/overlays.slint:614",
+    "desktop/ui/overlays.slint:814",
+    "desktop/ui/toolbar.slint:118"
+   ]
+  },
+  "clock.arrow.circlepath": {
+   "lucide": "history",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:48",
+    "../NativeCloud/NativeCloud/Features/SearchView.swift:160",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:43"
+   ]
+  },
+  "doc.on.doc": {
+   "lucide": "copy",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:364"
+   ]
+  },
+  "dot.radiowaves.left.and.right": {
+   "lucide": "radio",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "note": "Start Station",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:309",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:95"
+   ]
+  },
+  "ellipsis": {
+   "lucide": "ellipsis",
+   "match": "exact",
+   "strokeWidth": 2.5,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "semibold",
+     "use": "track row more menu (hover)"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "MoreMenu glass button"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Components.swift:397",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:222",
+    "../NativeCloud/NativeCloud/Features/FeedView.swift:148",
+    "../NativeCloud/NativeCloud/Features/UnavailableView.swift:175",
+    "desktop/ui/track-row.slint:299",
+    "desktop/ui/pages/discover.slint:250",
+    "desktop/ui/pages/library.slint:424"
+   ]
+  },
+  "ellipsis.circle": {
+   "lucide": "circle-ellipsis",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Player/NowPlayingView.swift:116",
+    "desktop/ui/now-playing.slint:312"
+   ]
+  },
+  "exclamationmark.circle.fill": {
+   "lucide": "circle-alert",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "toast error (red)"
+    }
+   ],
+   "note": "SF: filled disc, ! knocked out",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Components.swift:501"
+   ]
+  },
+  "exclamationmark.triangle": {
+   "lucide": "triangle-alert",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    },
+    {
+     "size": 12,
+     "weight": "regular",
+     "use": "likes error label (callout)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Components.swift:94",
+    "../NativeCloud/NativeCloud/App/SettingsView.swift:117",
+    "../NativeCloud/NativeCloud/Features/LikesView.swift:110",
+    "../NativeCloud/NativeCloud/Features/ProfileView.swift:98",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:44",
+    "desktop/ui/app.slint:470",
+    "desktop/ui/overlays.slint:982",
+    "desktop/ui/pages/discover.slint:127",
+    "desktop/ui/pages/parts.slint:117"
+   ]
+  },
+  "exclamationmark.triangle.fill": {
+   "lucide": "triangle-alert",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "note": "SF fill knocks the ! out; fill the triangle and redraw the ! in the background colour",
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:114",
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:174",
+    "../NativeCloud/NativeCloud/Features/SignInView.swift:103",
+    "../NativeCloud/NativeCloud/Features/SignInView.swift:196",
+    "desktop/ui/overlays.slint:484",
+    "desktop/ui/overlays.slint:746"
+   ]
+  },
+  "externaldrive.badge.exclamationmark": {
+   "lucide": "hard-drive",
+   "match": "approx",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "note": "no alert badge variant in Lucide; overlay circle-alert if needed",
+   "uses": [
+    "../NativeCloud/NativeCloud/App/NativeCloudApp.swift:42",
+    "../NativeCloud/NativeCloud/App/SettingsView.swift:122",
+    "desktop/ui/overlays.slint:1136"
+   ]
+  },
+  "folder": {
+   "lucide": "folder",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:362",
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:283"
+   ]
+  },
+  "folder.badge.plus": {
+   "lucide": "folder-plus",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:288"
+   ]
+  },
+  "forward.fill": {
+   "lucide": "fast-forward",
+   "match": "close",
+   "strokeWidth": 2.5,
+   "fill": true,
+   "renders": [
+    {
+     "size": 14,
+     "weight": "semibold",
+     "use": "player bar transport"
+    }
+   ],
+   "note": "as backward.fill",
+   "uses": [
+    "../NativeCloud/NativeCloud/App/NativeCloudApp.swift:93",
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:148",
+    "desktop/ui/now-playing.slint:414",
+    "desktop/ui/player-bar.slint:540"
+   ]
+  },
+  "gearshape": {
+   "lucide": "settings",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:175"
+   ]
+  },
+  "globe": {
+   "lucide": "globe",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:195",
+    "../NativeCloud/NativeCloud/Features/SignInView.swift:209",
+    "desktop/ui/overlays.slint:610"
+   ]
+  },
+  "heart": {
+   "lucide": "heart",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    },
+    {
+     "size": 13,
+     "weight": "medium",
+     "use": "track row heart (HeartButton)"
+    },
+    {
+     "size": 14,
+     "weight": "medium",
+     "use": "player bar heart"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:221",
+    "../NativeCloud/NativeCloud/Design/Components.swift:435",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:316",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:320",
+    "../NativeCloud/NativeCloud/App/NativeCloudApp.swift:98",
+    "../NativeCloud/NativeCloud/Features/LikesView.swift:43",
+    "../NativeCloud/NativeCloud/Features/LikesView.swift:49",
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:184",
+    "../NativeCloud/NativeCloud/Features/ProfileView.swift:103",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:91",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:338",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:39",
+    "desktop/ui/pages/detail.slint:207"
+   ]
+  },
+  "heart.fill": {
+   "lucide": "heart",
+   "match": "exact",
+   "strokeWidth": 2.17,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "medium",
+     "use": "track row heart, liked"
+    },
+    {
+     "size": 14,
+     "weight": "medium",
+     "use": "player bar heart, liked"
+    }
+   ],
+   "note": "fill with currentColor",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Components.swift:435",
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:142",
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:184",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:44",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:91",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:338"
+   ]
+  },
+  "heart.slash": {
+   "lucide": "heart-off",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:221",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:316",
+    "../NativeCloud/NativeCloud/App/NativeCloudApp.swift:98"
+   ]
+  },
+  "house": {
+   "lucide": "house",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:34"
+   ]
+  },
+  "internaldrive": {
+   "lucide": "hard-drive",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/App/SettingsView.swift:8",
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:275",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:46"
+   ]
+  },
+  "line.3.horizontal.decrease": {
+   "lucide": "list-filter",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "filter field icon (secondary)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/LikesView.swift:136",
+    "desktop/ui/page-header.slint:102"
+   ]
+  },
+  "link": {
+   "lucide": "link",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:104",
+    "../NativeCloud/NativeCloud/Design/Cards.swift:234",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:358",
+    "../NativeCloud/NativeCloud/Features/ProfileView.swift:183"
+   ]
+  },
+  "list.bullet": {
+   "lucide": "list",
+   "match": "exact",
+   "strokeWidth": 2.5,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "semibold",
+     "use": "player bar queue button"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Player/NowPlayingView.swift:65",
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:30",
+    "desktop/ui/now-playing.slint:174",
+    "desktop/ui/player-bar.slint:599"
+   ]
+  },
+  "lock": {
+   "lucide": "lock",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:195"
+   ]
+  },
+  "lock.fill": {
+   "lucide": "lock",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:141"
+   ]
+  },
+  "magnifyingglass": {
+   "lucide": "search",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "sidebar search field (AppKit)"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/SearchView.swift:44",
+    "../NativeCloud/NativeCloud/Features/SearchView.swift:88",
+    "../NativeCloud/NativeCloud/Navigation/RootView.swift:31",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:37",
+    "desktop/ui/sidebar.slint:282",
+    "desktop/ui/sidebar.slint:348"
+   ]
+  },
+  "minus.circle": {
+   "lucide": "circle-minus",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:343",
+    "../NativeCloud/NativeCloud/Features/EqualizerView.swift:122",
+    "../NativeCloud/NativeCloud/Player/NowPlayingView.swift:202"
+   ]
+  },
+  "minus.circle.fill": {
+   "lucide": "circle-minus",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:179",
+    "desktop/ui/overlays.slint:895"
+   ]
+  },
+  "minus.square.fill": {
+   "lucide": "square-minus",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 15,
+     "weight": "regular",
+     "use": "PickBox mixed (accent)"
+    }
+   ],
+   "note": "SF: filled square, minus knocked out",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackPicks.swift:37"
+   ]
+  },
+  "music.note": {
+   "lucide": "music",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "player bar empty artwork (tertiary)"
+    },
+    {
+     "size": 13.4,
+     "weight": "light",
+     "use": "artwork placeholder at 48pt"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Artwork.swift:88",
+    "../NativeCloud/NativeCloud/Design/Components.swift:312",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:353",
+    "../NativeCloud/NativeCloud/Player/NowPlayingView.swift:147",
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:102",
+    "desktop/ui/now-playing.slint:187",
+    "desktop/ui/player-bar.slint:480",
+    "desktop/ui/track-row.slint:67"
+   ]
+  },
+  "music.note.list": {
+   "lucide": "list-music",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:18",
+    "../NativeCloud/NativeCloud/Features/FeedView.swift:174",
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:43",
+    "../NativeCloud/NativeCloud/Features/ProfileView.swift:134",
+    "../NativeCloud/NativeCloud/Features/SearchView.swift:137",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:40",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:48",
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:116"
+   ]
+  },
+  "paperplane.fill": {
+   "lucide": "send",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:267"
+   ]
+  },
+  "pause.circle": {
+   "lucide": "circle-pause",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:236",
+    "desktop/ui/pages/library.slint:176"
+   ]
+  },
+  "pause.circle.fill": {
+   "lucide": "circle-pause",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:175"
+   ]
+  },
+  "pause.fill": {
+   "lucide": "pause",
+   "match": "exact",
+   "strokeWidth": 3.04,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "bold",
+     "use": "row artwork hover pause"
+    },
+    {
+     "size": 13.6,
+     "weight": "bold",
+     "use": "player bar play/pause (34*0.4)"
+    }
+   ],
+   "note": "fill with currentColor",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Components.swift:370",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:171",
+    "../NativeCloud/NativeCloud/App/NativeCloudApp.swift:92",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:405",
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:134"
+   ]
+  },
+  "pencil": {
+   "lucide": "pencil",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/EqualizerView.swift:98",
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:194"
+   ]
+  },
+  "person": {
+   "lucide": "user",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:232",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:355",
+    "../NativeCloud/NativeCloud/Features/SearchView.swift:131"
+   ]
+  },
+  "person.2": {
+   "lucide": "users",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    },
+    {
+     "size": 10,
+     "weight": "regular",
+     "use": "account footer (caption2)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:13",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:42",
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:161",
+    "desktop/ui/sidebar.slint:427"
+   ]
+  },
+  "person.badge.minus": {
+   "lucide": "user-minus",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:101"
+   ]
+  },
+  "person.badge.plus": {
+   "lucide": "user-plus",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "Follow button"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:101",
+    "../NativeCloud/NativeCloud/Design/Components.swift:395",
+    "../NativeCloud/NativeCloud/Features/ProfileView.swift:177"
+   ]
+  },
+  "person.crop.circle": {
+   "lucide": "circle-user",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/App/SettingsView.swift:6",
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:97",
+    "../NativeCloud/NativeCloud/Navigation/RootView.swift:116",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:38",
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:170",
+    "desktop/ui/overlays.slint:824"
+   ]
+  },
+  "person.crop.circle.badge.plus": {
+   "lucide": "user-round-plus",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "Sign In button"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:35",
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:42",
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:172",
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:186",
+    "desktop/ui/overlays.slint:930",
+    "desktop/ui/sidebar.slint:568"
+   ]
+  },
+  "person.crop.rectangle.stack": {
+   "lucide": "contact",
+   "match": "approx",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "note": "Account…",
+   "uses": [
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:171"
+   ]
+  },
+  "person.fill": {
+   "lucide": "user",
+   "match": "exact",
+   "strokeWidth": 1.36,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13.4,
+     "weight": "light",
+     "use": "artwork placeholder at 48pt (side*0.28, light)"
+    },
+    {
+     "size": 5.04,
+     "weight": "light",
+     "use": "avatar placeholder 18pt (not drawn below 40pt)"
+    }
+   ],
+   "note": "placeholder glyph is drawn only when side >= 40",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:83",
+    "../NativeCloud/NativeCloud/Design/Components.swift:229",
+    "../NativeCloud/NativeCloud/Design/Components.swift:312",
+    "../NativeCloud/NativeCloud/App/SettingsView.swift:22",
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:157",
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:210",
+    "../NativeCloud/NativeCloud/Features/EqualizerView.swift:84",
+    "../NativeCloud/NativeCloud/Features/FeedView.swift:65",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:35",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:257",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:320",
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:21",
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:152",
+    "../NativeCloud/NativeCloud/Player/Waveform.swift:179",
+    "desktop/ui/overlays.slint:776",
+    "desktop/ui/overlays.slint:864",
+    "desktop/ui/overlays.slint:1013",
+    "desktop/ui/sidebar.slint:55",
+    "desktop/ui/widgets.slint:105",
+    "desktop/ui/pages/detail.slint:160",
+    "desktop/ui/pages/detail.slint:257",
+    "desktop/ui/pages/discover.slint:338",
+    "desktop/ui/pages/parts.slint:1021"
+   ]
+  },
+  "play.circle": {
+   "lucide": "circle-play",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/App/SettingsView.swift:7",
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:239",
+    "desktop/ui/pages/library.slint:183"
+   ]
+  },
+  "play.fill": {
+   "lucide": "play",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "header Play button label (glass, large)"
+    },
+    {
+     "size": 13,
+     "weight": "bold",
+     "use": "row artwork hover play"
+    },
+    {
+     "size": 13.6,
+     "weight": "bold",
+     "use": "player bar play/pause (34*0.4)"
+    },
+    {
+     "size": 10,
+     "weight": "regular",
+     "use": "row plays count (caption)"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "note": "fill with currentColor",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:214",
+    "../NativeCloud/NativeCloud/Design/Components.swift:370",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:171",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:202",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:304",
+    "../NativeCloud/NativeCloud/App/NativeCloudApp.swift:92",
+    "../NativeCloud/NativeCloud/Features/ChartsView.swift:40",
+    "../NativeCloud/NativeCloud/Features/FeedView.swift:153",
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:57",
+    "../NativeCloud/NativeCloud/Features/LikesView.swift:92",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:43",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:405",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:419",
+    "../NativeCloud/NativeCloud/Features/UnavailableView.swift:153",
+    "../NativeCloud/NativeCloud/Player/NowPlayingView.swift:201",
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:134",
+    "desktop/ui/track-row.slint:347",
+    "desktop/ui/pages/discover.slint:271",
+    "desktop/ui/pages/parts.slint:721"
+   ]
+  },
+  "plus": {
+   "lucide": "plus",
+   "match": "exact",
+   "strokeWidth": 2.5,
+   "fill": false,
+   "renders": [
+    {
+     "size": 11,
+     "weight": "semibold",
+     "use": "sidebar Playlists header"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:325",
+    "../NativeCloud/NativeCloud/Design/TrackPicks.swift:81",
+    "../NativeCloud/NativeCloud/Design/TrackPicks.swift:96",
+    "../NativeCloud/NativeCloud/Features/EqualizerView.swift:158",
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:33",
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:68",
+    "desktop/ui/sidebar.slint:149",
+    "desktop/ui/pages/library.slint:43"
+   ]
+  },
+  "questionmark": {
+   "lucide": "circle-question-mark",
+   "match": "approx",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "note": "Lucide has no bare question mark glyph",
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/UnavailableView.swift:136"
+   ]
+  },
+  "questionmark.circle": {
+   "lucide": "circle-question-mark",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/SignInView.swift:84",
+    "desktop/ui/overlays.slint:430"
+   ]
+  },
+  "rectangle.portrait.and.arrow.right": {
+   "lucide": "log-out",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/AccountView.swift:42",
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:180"
+   ]
+  },
+  "rectangle.stack": {
+   "lucide": "layers",
+   "match": "approx",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    }
+   ],
+   "note": "SF: stacked cards (Feed); Lucide layers reads as stacked sheets. Alternative: gallery-vertical-end.",
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/FeedView.swift:11",
+    "../NativeCloud/NativeCloud/Features/FeedView.swift:18",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:35"
+   ]
+  },
+  "repeat": {
+   "lucide": "repeat",
+   "match": "exact",
+   "strokeWidth": 2.5,
+   "fill": false,
+   "renders": [
+    {
+     "size": 14,
+     "weight": "semibold",
+     "use": "player bar transport"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:149"
+   ]
+  },
+  "repeat.1": {
+   "lucide": "repeat-1",
+   "match": "exact",
+   "strokeWidth": 2.5,
+   "fill": false,
+   "renders": [
+    {
+     "size": 14,
+     "weight": "semibold",
+     "use": "player bar transport (repeat one)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:149"
+   ]
+  },
+  "shuffle": {
+   "lucide": "shuffle",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "header Shuffle button label (glassProminent, large)"
+    },
+    {
+     "size": 14,
+     "weight": "semibold",
+     "use": "player bar transport"
+    },
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:215",
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:103",
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:291",
+    "../NativeCloud/NativeCloud/Features/LikesView.swift:97",
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:175",
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:123",
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:123",
+    "desktop/ui/now-playing.slint:380",
+    "desktop/ui/player-bar.slint:504"
+   ]
+  },
+  "slider.vertical.3": {
+   "lucide": "sliders-vertical",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    },
+    {
+     "size": 13,
+     "weight": "semibold",
+     "use": "player bar equalizer button"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:47",
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:33",
+    "desktop/ui/player-bar.slint:607"
+   ]
+  },
+  "speaker.fill": {
+   "lucide": "volume",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 11,
+     "weight": "regular",
+     "use": "track row current (paused) indicator"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:256"
+   ]
+  },
+  "speaker.slash.fill": {
+   "lucide": "volume-x",
+   "match": "close",
+   "strokeWidth": 2.5,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "semibold",
+     "use": "player bar mute"
+    }
+   ],
+   "note": "SF slash vs Lucide x",
+   "uses": [
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:242"
+   ]
+  },
+  "speaker.wave.1.fill": {
+   "lucide": "volume-1",
+   "match": "exact",
+   "strokeWidth": 2.5,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "semibold",
+     "use": "player bar volume"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:243"
+   ]
+  },
+  "speaker.wave.2.fill": {
+   "lucide": "volume-2",
+   "match": "exact",
+   "strokeWidth": 2.5,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "semibold",
+     "use": "player bar volume"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:244"
+   ]
+  },
+  "speaker.wave.3.fill": {
+   "lucide": "volume-2",
+   "match": "approx",
+   "strokeWidth": 2.5,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "semibold",
+     "use": "player bar volume"
+    }
+   ],
+   "note": "Lucide has no three-wave speaker; volume-2 is the loudest",
+   "uses": [
+    "../NativeCloud/NativeCloud/Player/PlayerBar.swift:245"
+   ]
+  },
+  "square": {
+   "lucide": "square",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 15,
+     "weight": "regular",
+     "use": "PickBox off (tertiary)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackPicks.swift:37"
+   ]
+  },
+  "square.and.arrow.down": {
+   "lucide": "download",
+   "match": "approx",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "note": "SF tray+arrow; Lucide download is the same idea",
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/EqualizerView.swift:99",
+    "../NativeCloud/NativeCloud/Features/EqualizerView.swift:172"
+   ]
+  },
+  "square.stack": {
+   "lucide": "square-stack",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (medium size)"
+    },
+    {
+     "size": 15,
+     "weight": "regular",
+     "scale": "large",
+     "use": "sidebar row (large size)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:18",
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:43",
+    "../NativeCloud/NativeCloud/Features/ProfileView.swift:134",
+    "../NativeCloud/NativeCloud/Navigation/Router.swift:41"
+   ]
+  },
+  "system:airplay": {
+   "system": true,
+   "lucide": "airplay",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "note": "AVRoutePickerView in the player bar (22x22 frame), drawn by AVKit"
+  },
+  "system:popup-chevrons": {
+   "system": true,
+   "lucide": "chevrons-up-down",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "note": "NSPopUpButton chevrons on the Sort picker"
+  },
+  "system:search-clear": {
+   "system": true,
+   "lucide": "circle-x",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "note": "NSSearchField clear button"
+  },
+  "text.badge.plus": {
+   "lucide": "list-plus",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "note": "Add to Playlist",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:324"
+   ]
+  },
+  "text.bubble.fill": {
+   "lucide": "message-square-text",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/FeedView.swift:154",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:46",
+    "desktop/ui/pages/discover.slint:276"
+   ]
+  },
+  "text.line.first.and.arrowtriangle.forward": {
+   "lucide": "list-start",
+   "match": "approx",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "note": "Play Next",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:216",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:306"
+   ]
+  },
+  "text.line.last.and.arrowtriangle.forward": {
+   "lucide": "list-end",
+   "match": "approx",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "note": "Add to Queue",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/Cards.swift:217",
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:307"
+   ]
+  },
+  "trash": {
+   "lucide": "trash-2",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "menu item"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:336",
+    "../NativeCloud/NativeCloud/Features/EqualizerView.swift:101",
+    "../NativeCloud/NativeCloud/Features/PlaylistViews.swift:206",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:368",
+    "../NativeCloud/NativeCloud/Features/UnavailableView.swift:25"
+   ]
+  },
+  "waveform": {
+   "lucide": "audio-waveform",
+   "match": "close",
+   "strokeWidth": 2.5,
+   "fill": false,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "semibold",
+     "use": "track row now-playing indicator (variableColor animation)"
+    }
+   ],
+   "note": "SF animates bars; Lucide is static",
+   "uses": [
+    "../NativeCloud/NativeCloud/Design/TrackList.swift:251",
+    "../NativeCloud/NativeCloud/Features/ProfileView.swift:101"
+   ]
+  },
+  "wifi.slash": {
+   "lucide": "wifi-off",
+   "match": "exact",
+   "strokeWidth": 1.65,
+   "fill": false,
+   "renders": [
+    {
+     "size": 10,
+     "weight": "regular",
+     "use": "account footer offline label (caption)"
+    }
+   ],
+   "uses": [
+    "../NativeCloud/NativeCloud/Navigation/Sidebar.swift:138",
+    "desktop/ui/sidebar.slint:385",
+    "desktop/ui/sidebar.slint:554"
+   ]
+  },
+  "xmark.circle.fill": {
+   "lucide": "circle-x",
+   "match": "close",
+   "strokeWidth": 1.65,
+   "fill": true,
+   "renders": [
+    {
+     "size": 13,
+     "weight": "regular",
+     "use": "filter field clear (tertiary)"
+    }
+   ],
+   "note": "SF: filled disc, x knocked out",
+   "uses": [
+    "../NativeCloud/NativeCloud/Features/LibraryViews.swift:250",
+    "../NativeCloud/NativeCloud/Features/LikesView.swift:140",
+    "../NativeCloud/NativeCloud/Features/TrackPage.swift:249",
+    "desktop/ui/pages/library.slint:196"
+   ]
+  }
+ }
+}

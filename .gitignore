@@ -1,0 +1,18 @@
+# Build output (the parity assets in build/sf-symbols and build/fixtures ARE committed)
+build/*
+!build/sf-symbols/
+!build/fixtures/
+engine/target/
+desktop/target/
+
+# Live session token and API captures (the CLI's live checks). Never commit.
+recon
+
+# Reference screenshots show the user's library; regenerate with design/tools/measure-all.sh
+design/measurements/*.png
+
+.DS_Store
+__pycache__/
+
+# The real-library fixture stays local (user data); the synthetic one is committed.
+build/fixtures/

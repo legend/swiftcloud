@@ -1,0 +1,55 @@
+# SwiftCloud engine (Rust port of CoreKit). Add new crates under crates/ — the glob
+# picks them up (e.g. the Slint desktop shell, crates/swiftcloud).
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+rust-version = "1.85"
+license = "UNLICENSED"
+publish = false
+
+# Shared dependency versions: member crates use `dep = { workspace = true }`.
+[workspace.dependencies]
+aes = "0.8"
+ctr = "0.9"
+widevine = "0.1"
+swiftcloud-core = { path = "crates/swiftcloud-core" }
+swiftcloud-dpapi = { path = "crates/swiftcloud-dpapi" }
+ureq = { version = "2.12", default-features = false, features = ["tls", "gzip"] }
+# The locked browsers hand their cookies over their own debug protocol (a loopback
+# websocket): handshake only, no TLS needed on 127.0.0.1.
+tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+url = "2"
+# Codecs and containers: AAC and MP3 take the engine's own packet paths (HLS, MP4, MP3 files);
+# the rest decode through symphonia's readers (local files, `decoded`). Opus is below.
+symphonia = { version = "0.5.4", default-features = false, features = ["aac", "mp3", "flac", "vorbis", "pcm", "alac", "ogg", "wav", "aiff", "isomp4"] }
+# AAC that symphonia's decoder can't do (it is AAC-LC, mono or stereo only): HE-AAC (SBR, PS),
+# more than two channels, Main/LTP. Pure Rust without dependencies, and with the SIMD feature off
+# (`default-features = false`) its kernels are plain safe code. Only those streams use it
+# (`aac_ext`); ordinary AAC-LC keeps symphonia's decoder, bit for bit.
+rusty_aac = { version = "1.1.2", default-features = false }
+# Opus: pure Rust (no libopus, no C toolchain), RFC 8251 conformant. See `decoded::OpusStream`.
+opus-decoder = "0.1.1"
+cpal = "0.15"
+rubato = "0.16"
+rtrb = "0.3"
+# SHA-256 + system randomness for the OAuth PKCE pair (already in the tree via rustls).
+ring = "0.17"
+# The app cache (same SQLite file as the Mac app); bundled: no system libsqlite3 needed.
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.dev.package."*"]
+# Decoding in debug builds is otherwise slow enough to underrun the output.
+opt-level = 2

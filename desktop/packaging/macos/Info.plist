@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key>
+	<string>SwiftCloud</string>
+	<key>CFBundleDisplayName</key>
+	<string>SwiftCloud</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.swiftcloud.SwiftCloud</string>
+	<key>CFBundleExecutable</key>
+	<string>swiftcloud</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<!-- bundle.sh fills the two versions in from desktop/Cargo.toml. -->
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<!-- Resources/SwiftCloud.icns, made from linux/swiftcloud.svg by packaging/make-icons.py. -->
+	<key>CFBundleIconFile</key>
+	<string>SwiftCloud</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.music</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<key>NSPrincipalClass</key>
+	<string>NSApplication</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<!-- Deliberately absent: NSAppleEventsUsageDescription. The app sends no Apple events to
+	     other apps: the folder chooser is `osascript -e 'choose folder'` (a standard addition
+	     that runs inside osascript) and Reveal in Finder is `open -R`. The one Apple event it
+	     handles is the incoming GURL below. The browser sign-in import needs two things from
+	     macOS: the Keychain prompt for "<Browser> Safe Storage" (shown by the OS when the app
+	     asks, no key), and access to the browser's profile folder, which macOS 27 guards as
+	     data from other apps (below). -->
+	<!-- kTCCServiceSystemPolicyAppDataDetailed: tccd never prompts a third-party app for it
+	     (only Apple-entitled ones); it records a denial, which lists the app under Privacy &
+	     Security › Files & Folders with a switch for that browser. NSAppDataAccessNotify makes
+	     macOS also post its "Data Access Blocked" notice (Manage opens that pane) the first
+	     time; without it an app linked against the macOS 27 SDK is refused silently. The usage
+	     string is the one tccd reads for this service, should it ever prompt. -->
+	<key>NSAppDataAccessNotify</key>
+	<true/>
+	<key>NSSystemPolicyAppDataDetailedUsageDescription</key>
+	<string>SwiftCloud reads your soundcloud.com sign-in from this browser's cookies, once, when you choose to sign in with it.</string>
+	<!-- swiftcloud://oauth/callback: SoundCloud sign-ins handed back by the auth broker.
+	     Delivered to the running window as an Apple event (src/url_scheme.rs). The SwiftUI
+	     app declares the same scheme: only one of the two should be the handler. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>app.swiftcloud.oauth</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>swiftcloud</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

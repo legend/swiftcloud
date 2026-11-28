@@ -1,0 +1,168 @@
+// Liquid Glass approximations. Slint has no backdrop blur or refraction, so a glass
+// surface is a flat fill (the colour the real glass composites to over the page), a
+// hairline edge, a faint top highlight and a soft shadow. Sizes follow SwiftUI's
+// controlSize(.large) glass buttons as measured in the running app: 28 tall,
+// icon-only = symbol alignment width + 2 x 14, icon + label = 14 + 17.5 slot + 4 + text + 14.
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+import { Spinner } from "spinner.slint";
+import { TipTouch } from "tooltip.slint";
+
+export component GlassSurface inherits Rectangle {
+    in property <bool> prominent: false;
+    in property <bool> pressed: false;
+    in property <bool> hovered: false;
+    /// Corner radius; negative is a capsule (the default, controlSize .large).
+    in property <length> corner: -1px;
+    /// The prominent fill: SoundCloud orange, or the system accent for a dialog's default button.
+    in property <color> tint: Theme.accent;
+    /// The `.glassProminent` tint is only drawn in a key window.
+    property <bool> tinted: prominent && Look.active;
+    // The glass edge sits on the frame boundary: half a point outside the 28 pt frame,
+    // so the visible capsule is 29 tall (measured).
+    Rectangle {
+        x: -0.5px;
+        y: -0.5px;
+        width: root.width + 1px;
+        height: root.height + 1px;
+        border-radius: root.corner < 0 ? self.height / 2 : root.corner;
+        background: tinted ? (pressed ? root.tint.darker(0.15) : root.tint)
+            : (pressed ? Look.glass-fill.darker(0.06) : hovered ? Look.glass-fill.darker(0.025) : Look.glass-fill);
+        border-width: 0.5px;
+        border-color: tinted ? root.tint.darker(0.1) : Look.glass-border;
+        drop-shadow-blur: Look.active ? 3px : 0px;
+        drop-shadow-offset-y: 0.5px;
+        drop-shadow-color: Look.glass-shadow;
+        // Specular top edge (only visible on the tinted glass of a key window).
+        if Look.active : Rectangle {
+            x: parent.border-radius * 0.6;
+            y: 0.5px;
+            width: parent.width - parent.border-radius * 1.2;
+            height: 0.5px;
+            background: tinted ? #ffffff40 : Look.glass-highlight;
+        }
+    }
+    @children
+}
+
+/// `.buttonStyle(.glass)` / `.glassProminent` with an optional symbol and label.
+export component GlassButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> prominent: false;
+    /// The prominent fill (see GlassSurface).
+    in property <color> tint: Theme.accent;
+    in property <bool> enabled: true;
+    /// Swift's `.help`: shown as a hover tooltip, and the accessible name of an icon-only button.
+    in property <string> tooltip;
+    /// false: `tooltip` only names the button (a header "⋯" menu has no tip in the Mac app).
+    in property <bool> tip-shown: true;
+    /// ToggleActionButton's "on" state: symbol and label in the accent.
+    in property <bool> accent-content: false;
+    /// A small spinner in the symbol's place (a sync running).
+    in property <bool> busy: false;
+    callback clicked();
+    property <bool> has-label: label != "";
+    /// The control size: .regular (24 tall, 12 padding, a rounded rectangle) instead of .large.
+    in property <bool> regular: false;
+    property <length> pad: regular ? 12px : 14px;
+    property <color> fg: accent-content ? Theme.accent : prominent && Look.active ? #ffffff : has-label ? Look.glass-text : Look.glass-icon;
+    height: root.regular ? 24px : 28px;
+    // A disabled control is drawn faint, as AppKit does.
+    opacity: root.enabled ? 1.0 : 0.4;
+    // A text-only button ("Clear…", "Auto") has no symbol slot.
+    property <length> slot: icon != "" ? 17.5px + 4px : 0px;
+    width: has-label ? pad + slot + text.preferred-width + pad
+        : symbol.info.layout-width + 2 * pad;
+    accessible-role: button;
+    accessible-label: has-label ? label : tooltip;
+    accessible-action-default => { clicked(); }
+    GlassSurface {
+        width: 100%;
+        height: 100%;
+        prominent: root.prominent;
+        tint: root.tint;
+        pressed: touch.pressed;
+        hovered: touch.has-hover;
+        corner: root.regular ? 6px : -1px;
+    }
+    if root.busy : Spinner {
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        size: 16px;
+        tint: fg;
+    }
+    symbol := Icon {
+        visible: !root.busy;
+        name: root.icon;
+        size: 13;
+        // Icon-only (and the regular size's plus): SwiftUI lays the symbol out by its
+        // alignment rect, which starts at the padding. In parity `optical` puts the SF symbol
+        // exactly there; in ship it centres the ink of the Lucide stand-in on that rect
+        // (the icon-only button's ink on the button). A large button's symbol sits centred
+        // in the 17.5 pt label slot instead (measured: Play, Shuffle).
+        x: pad;
+        optical: !has-label || root.regular;
+        width: self.optical ? self.info.layout-width : 17.5px;
+        height: parent.height;
+        color: accent-content ? Theme.accent : has-label ? (prominent && Look.active ? #ffffff : Look.glass-icon) : fg;
+    }
+    text := UText {
+        visible: has-label;
+        text: label;
+        style: Theme.button;
+        x: pad + root.slot;
+        height: parent.height;
+        color: fg;
+    }
+    touch := TipTouch {
+        enabled: root.enabled;
+        tip: root.tip-shown ? root.tooltip : "";
+        clicked => { root.clicked(); }
+    }
+}
+
+/// Header "⋯" menu: a glass icon button of the neighbouring buttons' height that opens
+/// a popup with the given entries.
+export component MoreMenu inherits Rectangle {
+    in property <[string]> entries;
+    callback activated(int);
+    width: button.width;
+    height: 28px;
+    button := GlassButton {
+        icon: "ellipsis";
+        tooltip: "More";
+        tip-shown: false;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 4px;
+        Rectangle {
+            background: Theme.dark ? #2c3136 : #f6f6f6;
+            border-radius: 10px;
+            border-width: 0.5px;
+            border-color: Look.glass-border;
+            drop-shadow-blur: 12px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #00000030;
+            VerticalLayout {
+                padding: 5px;
+                for entry[i] in root.entries : Rectangle {
+                    height: 24px;
+                    min-width: 160px;
+                    background: ta.has-hover ? Look.system-accent : transparent;
+                    border-radius: 5px;
+                    UText {
+                        x: 10px;
+                        text: entry;
+                        style: Theme.body;
+                        color: ta.has-hover ? #ffffff : Theme.label;
+                    }
+                    ta := TouchArea { clicked => { root.activated(i); } }
+                }
+            }
+        }
+    }
+}

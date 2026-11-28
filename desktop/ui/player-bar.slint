@@ -1,0 +1,652 @@
+// Player bar (NativeCloud/Player/PlayerBar.swift + Waveform.swift): now-playing info,
+// transport, waveform scrubber with time labels, and the right cluster (queue, EQ,
+// Now Playing, AirPlay, mute, volume). Collapse rules: info 280 → 200 below 860 pt,
+// right cluster 230 → 120 (no slider) below 980, waveform hidden below 640.
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+import { Artwork, HeartButton, VerifiedBadge } from "track-row.slint";
+import { Pill, LinkText } from "widgets.slint";
+import { ContextMenu } from "context-menu.slint";
+import { WaveComment, TimeBubble, CommentMarkers } from "wave-hover.slint";
+import { TipTouch, Tip } from "tooltip.slint";
+
+export struct NowPlaying {
+    title: string,
+    artist: string,
+    verified: bool,
+    artwork: image,
+    has-artwork: bool,
+    /// The same cover at the full-screen player's size (500 px); the small one stands in
+    /// until it has loaded.
+    artwork-large: image,
+    has-artwork-large: bool,
+    liked: bool,
+    /// The track is reposted (Now Playing's repost button).
+    reposted: bool,
+    /// Title truncated the way CoreText does it (tail, "…") for the 180 / 100 pt rooms
+    /// of the wide and narrow info column: SwiftUI sizes the truncated Text to the
+    /// truncated string, and the heart follows it.
+    title-wide: string,
+    title-narrow: string,
+    duration: string,
+    /// The track's length in ms (the hover bubble and the comment avatars measure it).
+    duration-ms: int,
+    playing: bool,
+    shuffle: bool,
+    /// 0 off, 1 all, 2 one
+    repeat-mode: int,
+    muted: bool,
+    volume: float,
+    present: bool,
+    /// The cover reduced to a few pixels (drawn smooth: the full-screen player's backdrop).
+    backdrop: image,
+    /// "user:<id>" of the uploader; empty for local files.
+    artist-key: string,
+    /// "track:<id>" of the track's page; empty for local files.
+    track-key: string,
+    /// Only a preview of the track plays (the PREVIEW pill after the artist).
+    snippet: bool,
+    /// A file from Local Files: no like, no repost (PlayerBar / NowPlayingView).
+    local: bool,
+}
+
+/// Bar peaks for the current track: the Rust side reduces the waveform samples to
+/// `count` bucket peaks (the same reduction as WaveformScrubber.amplitude).
+export global WaveData {
+    pure callback peaks(/* count */ int) -> [float];
+    /// The hover bubble's text: the time at `fraction` of a track `duration-ms` long
+    /// (`Theme.time(seconds:)`: m:ss, h:mm:ss).
+    pure callback time-at(/* fraction */ float, /* duration-ms */ int) -> string;
+}
+
+/// One-pass SoundCloud waveform: bars of `bar` width with `gap`, each the peak of its
+/// sample bucket; played / hover / buffered / rest colours like the SwiftUI Canvas.
+export component Waveform inherits Rectangle {
+    in property <float> progress;
+    in property <float> buffered;
+    /// Changes when the track (and so its samples) changes.
+    in property <int> generation;
+    in property <length> bar: Theme.player-bar-center-waveform-bar;
+    in property <length> gap: Theme.player-bar-center-waveform-gap;
+    /// Share of the height below the midline: SoundCloud's reflection (0: none).
+    in property <float> reflection: 0;
+    /// The colour the unplayed bars are drawn in (at 15 % / 27 % alpha).
+    in property <color> ink: Theme.label;
+    /// The track's length in ms: the hover bubble shows the time under the pointer.
+    in property <int> duration-ms;
+    /// Timed comments, drawn as avatars along the bottom edge (Now Playing).
+    in property <[WaveComment]> comments;
+    /// Released after a click or a drag: 0…1 of the track.
+    callback seek(float);
+    property <int> count: max(1, floor((self.width + gap) / (bar + gap)));
+    property <[float]> peaks: generation >= 0 ? WaveData.peaks(count) : [];
+    property <float> hover-fraction: touch.has-hover ? max(0, min(1, touch.mouse-x / self.width)) : -1;
+    /// While the pointer is down the played part follows it; the seek happens on release.
+    property <float> scrub: touch.pressed ? max(0, min(1, touch.mouse-x / self.width)) : -1;
+    property <float> shown: scrub >= 0 ? scrub : progress;
+    // With a reflection the bars stand on a midline at (1 - reflection) of the height and
+    // are mirrored below it at 45 % (WaveformScrubber.draw).
+    property <length> top-h: root.reflection > 0 ? root.height * (1 - root.reflection) - 1px : root.height;
+    property <length> bottom-y: root.top-h + 1.5px;
+    for amp[i] in peaks : Rectangle {
+        property <float> f: (i * (bar + gap) + bar / 2) / root.width;
+        property <color> tone: f <= shown ? Theme.accent
+            : (hover-fraction >= 0 && f <= hover-fraction) ? Theme.accent.with-alpha(0.55)
+            : f <= buffered ? root.ink.with-alpha(0.271)
+            : root.ink.with-alpha(0.153);
+        x: i * (bar + gap);
+        width: bar;
+        height: max(2px, root.top-h * amp);
+        y: root.top-h - self.height;
+        background: tone;
+        if root.reflection > 0 : Rectangle {
+            y: root.bottom-y - parent.y;
+            height: max(1px, (root.height - root.bottom-y) * amp);
+            background: parent.tone.transparentize(0.55);
+        }
+    }
+    touch := TouchArea {
+        // `clicked` would drop a drag released outside the waveform.
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.seek(max(0, min(1, self.mouse-x / root.width)));
+            }
+        }
+    }
+    if root.duration-ms > 0 : CommentMarkers {
+        width: 100%;
+        height: 100%;
+        comments: root.comments;
+        duration-ms: root.duration-ms;
+        seek(f) => { root.seek(f); }
+    }
+    // The time under the pointer, centred on it, 12 pt above the top edge.
+    if touch.has-hover && root.duration-ms > 0 : TimeBubble {
+        pointer-x: touch.mouse-x;
+        wave-w: root.width;
+        text: WaveData.time-at(root.hover-fraction, root.duration-ms);
+    }
+}
+
+component TransportButton inherits Rectangle {
+    in property <string> symbol;
+    in property <bool> on;
+    in property <string> tip;
+    callback clicked();
+    width: Theme.player-bar-transport-icon-frame;
+    height: Theme.player-bar-transport-icon-frame;
+    Icon {
+        width: 100%;
+        height: 100%;
+        name: symbol;
+        size: Theme.player-bar-transport-icon-size / 1px;
+        weight: "semibold";
+        color: on ? Theme.accent : Theme.label;
+    }
+    if on : Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height + Theme.player-bar-transport-on-dot-offset-y;
+        width: Theme.player-bar-transport-on-dot;
+        height: Theme.player-bar-transport-on-dot;
+        border-radius: self.width / 2;
+        background: Theme.accent;
+    }
+    TipTouch { tip: root.tip; clicked => { root.clicked(); } }
+}
+
+component BarIconButton inherits Rectangle {
+    in property <string> symbol;
+    in property <bool> on;
+    in property <string> tip;
+    callback clicked();
+    width: Theme.player-bar-right-icon-button;
+    height: Theme.player-bar-right-icon-button;
+    border-radius: Theme.radius-s;
+    background: on ? Theme.accent-soft : transparent;
+    Icon {
+        width: 100%;
+        height: 100%;
+        name: symbol;
+        size: Theme.player-bar-right-icon-size / 1px;
+        weight: "semibold";
+        color: on ? Theme.accent : Theme.secondary;
+    }
+    TipTouch { tip: root.tip; clicked => { root.clicked(); } }
+}
+
+/// AVRoutePickerView's AirPlay audio glyph (a system control, not an SF render): three
+/// rings broken by the triangle, drawn as rings + a background-coloured gap + triangle.
+component AirPlayGlyph inherits Rectangle {
+    in property <color> tint;
+    in property <color> backdrop;
+    width: Theme.player-bar-right-route-picker;
+    height: Theme.player-bar-right-route-picker;
+    // Geometry measured from the capture (pt, relative to the 22 pt frame).
+    property <length> cx: 11.4px;
+    property <length> cy: 11.3px;
+    // Over a material there is no backdrop colour to cut the gap with: the rings are
+    // drawn as arcs that stop at the gap's edges instead (same geometry).
+    property <bool> cutout: Look.native-materials;
+    // macOS: the real AVRoutePickerView sits over this glyph (invisible, so the drawn glyph
+    // stays the picture) and catches the click.
+    function place() {
+        Look.airplay-placed(self.absolute-position.x, self.absolute-position.y, self.width, self.height);
+    }
+    init => { place(); }
+    changed absolute-position => { place(); }
+    if !cutout : Rectangle {
+        for r in [8.4px, 5.9px, 3.4px] : Rectangle {
+            x: cx - r;
+            y: cy - r;
+            width: 2 * r;
+            height: 2 * r;
+            border-radius: r;
+            border-width: 1.1px;
+            border-color: tint;
+        }
+    }
+    if cutout : Path {
+        x: 0;
+        y: 0;
+        width: 22px;
+        height: 22px;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        stroke: tint;
+        stroke-width: 1.1px;
+        commands: "M 6.08 17.07 A 7.85 7.85 0 1 1 16.72 17.07 M 7.71 15.18 A 5.35 5.35 0 1 1 15.09 15.18 M 9.35 13.28 A 2.85 2.85 0 1 1 13.45 13.28";
+    }
+    // Gap around the triangle.
+    if !cutout : Path {
+        x: 0;
+        y: 0;
+        width: 22px;
+        height: 22px;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        fill: backdrop;
+        commands: "M 11.4 10.9 L 18.9 19.6 L 3.9 19.6 Z";
+    }
+    Path {
+        x: 0;
+        y: 0;
+        width: 22px;
+        height: 22px;
+        viewbox-width: 22;
+        viewbox-height: 22;
+        fill: tint;
+        commands: "M 11.4 12.8 L 16.7 18.9 L 6.1 18.9 Z";
+    }
+}
+
+/// `Slider` at controlSize .mini: 4 pt track, small white knob with a soft shadow.
+export component VolumeSlider inherits Rectangle {
+    in property <float> value;
+    callback changed(float);
+    accessible-role: slider;
+    accessible-label: "Volume";
+    accessible-value: Math.round(root.shown * 100) + " %";
+    width: Theme.player-bar-right-volume-slider-width;
+    height: 12px;
+    // The knob stays under the pointer while it is down. (It used to assign `value` itself,
+    // which replaced the parent's binding: after the first drag mute and the volume keys
+    // no longer moved the knob.)
+    property <bool> dragging;
+    property <float> dragged;
+    property <float> shown: root.dragging ? root.dragged : max(0, min(1, root.value));
+    function nearest(px: length) -> float {
+        return max(0, min(1, (px - knob.width / 2) / (root.width - knob.width)));
+    }
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Look.slider-track;
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        width: knob.x + knob.width / 2;
+        border-radius: 2px;
+        background: Theme.accent;
+        visible: root.shown > 0;
+    }
+    knob := Rectangle {
+        x: root.shown * (parent.width - self.width);
+        width: 16px;
+        height: 12px;
+        border-radius: 6px;
+        background: Look.slider-thumb;
+        drop-shadow-blur: 2.5px;
+        drop-shadow-offset-y: 0.5px;
+        drop-shadow-color: #00000038;
+    }
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.dragging = true;
+                root.dragged = root.nearest(self.mouse-x);
+                root.changed(root.dragged);
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.dragging = false;
+            }
+        }
+        moved => {
+            if self.pressed && root.dragging {
+                root.dragged = root.nearest(self.mouse-x);
+                root.changed(root.dragged);
+            }
+        }
+    }
+}
+
+export component PlayerBar inherits Rectangle {
+    in property <NowPlaying> now;
+    /// The position (0…1) and the time played, apart from `now` (app.slint's now-progress).
+    in property <float> progress;
+    in property <string> elapsed;
+    in property <int> waveform-generation;
+    callback toggle-play();
+    callback previous();
+    callback next();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-like();
+    callback seek(float);
+    callback toggle-mute();
+    callback volume-changed(float);
+    callback show-queue();
+    callback show-equalizer();
+    callback show-now-playing();
+    /// The title / artist links: the track's page, the uploader's profile (never called
+    /// for a local file, which has neither).
+    callback open-track();
+    callback open-artist();
+    /// The queue panel is open / the equalizer is processing (their buttons light up).
+    in property <bool> queue-shown;
+    in property <bool> eq-active;
+    /// The equalizer button's tooltip: "Equalizer: <preset>" or "Equalizer: off".
+    in property <string> eq-tip;
+    height: Theme.player-bar-height;
+    background: Look.player-bar-background;
+
+    property <length> pad: Theme.player-bar-padding-x;
+    property <length> info-w: root.width < Theme.player-bar-info-narrow-below ? Theme.player-bar-info-width-narrow : Theme.player-bar-info-width;
+    property <bool> wide-right: root.width >= Theme.player-bar-right-narrow-below;
+    property <length> right-w: wide-right ? Theme.player-bar-right-width : Theme.player-bar-right-width-narrow;
+    // Center column: between info and right frames, at most 640, centred.
+    property <length> avail-x: pad + info-w + Theme.player-bar-spacing;
+    property <length> avail-w: root.width - pad - right-w - Theme.player-bar-spacing - avail-x;
+    property <length> center-w: min(Theme.player-bar-center-max-width, avail-w);
+    property <length> center-x: avail-x + (avail-w - center-w) / 2;
+    property <bool> show-wave: root.width >= Theme.player-bar-center-waveform-hidden-below;
+    property <length> stack-h: Theme.player-bar-transport-play-size + (show-wave ? Theme.player-bar-center-row-spacing + Theme.player-bar-center-waveform-height : 0px);
+    property <length> stack-y: (root.height - stack-h) / 2;
+
+    // Divider on the top edge.
+    Rectangle {
+        y: 0;
+        height: 1px;
+        background: Theme.player-bar-divider;
+    }
+
+    // Now playing info.
+    if now.present : Rectangle {
+        x: pad;
+        width: info-w;
+        // The context menu belongs to the whole info area (PlayerBar's .contextMenu on the
+        // HStack): the gaps catch it here, the controls on top pass it on.
+        TouchArea {
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                    menu.open(self.mouse-x, self.mouse-y);
+                }
+            }
+        }
+        art := Artwork {
+            x: 0;
+            y: (root.height - self.height) / 2;
+            width: Theme.player-bar-info-artwork;
+            height: Theme.player-bar-info-artwork;
+            radius: Theme.player-bar-info-artwork-radius;
+            source: now.artwork;
+            has-source: now.has-artwork;
+            TipTouch {
+                tip: "Show Now Playing";
+                clicked => { root.show-now-playing(); }
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                        menu.open(art.x + self.mouse-x, art.y + self.mouse-y);
+                    }
+                }
+            }
+        }
+        property <length> text-x: art.width + Theme.player-bar-info-spacing;
+        property <length> heart-w: Theme.player-bar-heart-frame;
+        property <length> text-room: self.width - text-x - Theme.player-bar-info-spacing - heart-w;
+        // The artist line is an HStack (spacing 4) of the name (UserName: spacing 3 and a
+        // badge of round(10 x 1.15) = 12 pt) and the PREVIEW pill. The pill is taller than
+        // the text, so with it the line, and the block centred around it, grows.
+        property <bool> linked: now.artist-key != "";
+        property <length> pill-gap: 4px;
+        property <length> name-extra: linked && now.verified ? 3px + 12px : 0px;
+        property <length> pill-extra: now.snippet ? pill-gap + pill.width : 0px;
+        property <length> line-h: now.snippet ? max(Theme.player-artist.line-height, pill.height) : Theme.player-artist.line-height;
+        property <length> block-y: (root.height - Theme.player-title.line-height - Theme.player-bar-info-title-artist-spacing - line-h) / 2;
+        property <length> line-y: block-y + Theme.player-title.line-height + Theme.player-bar-info-title-artist-spacing;
+        // The name gives way to the badge and the pill when the room runs out.
+        property <length> name-w: min(name-measure.preferred-width, max(0px, text-room - name-extra - pill-extra));
+        property <length> line-w: name-w + name-extra + pill-extra;
+        title := LinkText {
+            x: text-x;
+            y: block-y;
+            width: min(self.preferred-width, text-room);
+            height: Theme.player-title.line-height;
+            text: info-w == Theme.player-bar-info-width ? now.title-wide : now.title-narrow;
+            style: Theme.player-title;
+            color: Theme.label;
+            clicked => {
+                if now.track-key != "" { root.open-track(); }
+            }
+            secondary(x, y) => { menu.open(self.x + x, self.y + y); }
+        }
+        // The artist's natural width, whether it is drawn as a link or as plain text.
+        name-measure := UText {
+            visible: false;
+            text: now.artist;
+            style: Theme.player-artist;
+        }
+        if linked : LinkText {
+            x: text-x;
+            y: line-y + (line-h - self.height) / 2;
+            width: name-w;
+            height: Theme.player-artist.line-height;
+            text: now.artist;
+            style: Theme.player-artist;
+            color: Theme.secondary;
+            clicked => { root.open-artist(); }
+            secondary(x, y) => { menu.open(self.x + x, self.y + y); }
+        }
+        if !linked : UText {
+            x: text-x;
+            y: line-y + (line-h - self.height) / 2;
+            width: name-w;
+            height: Theme.player-artist.line-height;
+            text: now.artist;
+            style: Theme.player-artist;
+            color: Theme.secondary;
+        }
+        if linked && now.verified : VerifiedBadge {
+            x: text-x + name-w + 3px;
+            y: line-y + (line-h - self.height) / 2;
+            size: 12px;
+        }
+        pill := Pill {
+            visible: now.snippet;
+            x: text-x + name-w + name-extra + pill-gap;
+            y: line-y + (line-h - self.height) / 2;
+            text: "PREVIEW";
+            tint: Theme.accent;
+        }
+        if !now.local : HeartButton {
+            x: text-x + min(text-room, max(title.width, line-w)) + Theme.player-bar-info-spacing;
+            y: (root.height - self.height) / 2;
+            size: Theme.player-bar-heart-size / 1px;
+            liked: now.liked;
+            toggled => { root.toggle-like(); }
+            secondary(x, y) => { menu.open(self.x + x, self.y + y); }
+        }
+        // The track menu of the playing track (TrackMenu(tracks: [track]): it is playing,
+        // so no "Play"), opened at the pointer.
+        menu := ContextMenu {
+            x: 0px;
+            y: 0px;
+            kind: "now";
+        }
+    }
+    if !now.present : Rectangle {
+        x: pad;
+        width: info-w;
+        Rectangle {
+            x: 0;
+            y: (root.height - self.height) / 2;
+            width: Theme.player-bar-info-artwork;
+            height: Theme.player-bar-info-artwork;
+            border-radius: Theme.radius-s;
+            background: Theme.quaternary;
+            Icon { width: 100%; height: 100%; name: "music.note"; color: Theme.tertiary; }
+        }
+        UText {
+            x: Theme.player-bar-info-artwork + Theme.player-bar-info-spacing;
+            text: "Not playing";
+            style: Theme.callout;
+            color: Theme.secondary;
+        }
+    }
+
+    // Transport: shuffle · previous · play · next · repeat, spacing 18, centred in the
+    // column and vertically in the 34 pt row.
+    property <length> t-frame: Theme.player-bar-transport-icon-frame;
+    property <length> t-play: Theme.player-bar-transport-play-size;
+    property <length> t-gap: Theme.player-bar-transport-spacing;
+    property <length> t-w: 4 * t-frame + t-play + 4 * t-gap;
+    transport := Rectangle {
+        x: center-x + (center-w - t-w) / 2;
+        y: stack-y;
+        width: t-w;
+        height: t-play;
+        TransportButton {
+            x: 0;
+            y: (parent.height - self.height) / 2;
+            symbol: "shuffle";
+            on: now.shuffle;
+            tip: (now.shuffle ? "Shuffle on (" : "Shuffle off (") + Tip.cmd + "S)";
+            clicked => { root.toggle-shuffle(); }
+        }
+        TransportButton {
+            x: t-frame + t-gap;
+            y: (parent.height - self.height) / 2;
+            symbol: "backward.fill";
+            tip: "Previous (" + Tip.cmd + "←)";
+            clicked => { root.previous(); }
+        }
+        Rectangle {
+            x: 2 * (t-frame + t-gap);
+            width: t-play;
+            height: t-play;
+            border-radius: self.width / 2;
+            background: play-touch.pressed ? Theme.accent.darker(0.12) : Theme.accent;
+            Icon {
+                width: 100%;
+                height: 100%;
+                name: now.playing ? "pause.fill" : "play.fill";
+                size: t-play / 1px * Theme.player-bar-transport-play-icon-factor;
+                weight: "bold";
+                color: white;
+                // SwiftUI nudges the play triangle by 3 % of the button.
+                dx: now.playing ? 0px : t-play * 0.03;
+            }
+            play-touch := TipTouch {
+                tip: (now.playing ? "Pause" : "Play") + " (Space)";
+                clicked => { root.toggle-play(); }
+            }
+        }
+        TransportButton {
+            x: 2 * (t-frame + t-gap) + t-play + t-gap;
+            y: (parent.height - self.height) / 2;
+            symbol: "forward.fill";
+            tip: "Next (" + Tip.cmd + "→)";
+            clicked => { root.next(); }
+        }
+        TransportButton {
+            x: 3 * (t-frame + t-gap) + t-play + t-gap;
+            y: (parent.height - self.height) / 2;
+            symbol: now.repeat-mode == 2 ? "repeat.1" : "repeat";
+            on: now.repeat-mode != 0;
+            tip: "Repeat: " + (now.repeat-mode == 1 ? "all" : now.repeat-mode == 2 ? "one" : "off") + " (" + Tip.cmd + "R)";
+            clicked => { root.cycle-repeat(); }
+        }
+    }
+
+    // Elapsed · waveform · duration.
+    if show-wave : Rectangle {
+        x: center-x;
+        y: stack-y + Theme.player-bar-transport-play-size + Theme.player-bar-center-row-spacing;
+        width: center-w;
+        height: Theme.player-bar-center-waveform-height;
+        UText {
+            x: 0;
+            width: Theme.player-bar-center-time-label-width;
+            text: root.elapsed;
+            style: Theme.player-time;
+            color: Theme.secondary;
+            horizontal-alignment: right;
+        }
+        Waveform {
+            x: Theme.player-bar-center-time-label-width + Theme.player-bar-center-time-spacing;
+            width: parent.width - 2 * (Theme.player-bar-center-time-label-width + Theme.player-bar-center-time-spacing);
+            generation: root.waveform-generation;
+            duration-ms: now.duration-ms;
+            progress: root.progress;
+            // The engine doesn't report its buffer; what has played is certainly loaded.
+            buffered: root.progress;
+            seek(f) => { root.seek(f); }
+        }
+        UText {
+            x: parent.width - Theme.player-bar-center-time-label-width;
+            width: Theme.player-bar-center-time-label-width;
+            text: now.duration;
+            style: Theme.player-time;
+            color: Theme.secondary;
+            horizontal-alignment: left;
+        }
+    }
+
+    // Right cluster: trailing-aligned in its frame; wider than the frame at full size
+    // (266 pt in 230), so it overflows to the left exactly like the SwiftUI HStack.
+    property <length> r-btn: Theme.player-bar-right-icon-button;
+    property <length> r-gap: Theme.player-bar-right-spacing;
+    property <length> r-w: 3 * r-btn + Theme.player-bar-right-route-picker + Theme.player-bar-right-volume-icon
+        + (wide-right ? Theme.player-bar-right-volume-spacing + Theme.player-bar-right-volume-slider-width : 0px) + 4 * r-gap;
+    Rectangle {
+        x: root.width - pad - r-w;
+        width: r-w;
+        BarIconButton {
+            x: 0;
+            y: (parent.height - self.height) / 2;
+            symbol: "list.bullet";
+            on: root.queue-shown;
+            tip: "Queue (" + Tip.opt-cmd + "U)";
+            clicked => { root.show-queue(); }
+        }
+        BarIconButton {
+            x: r-btn + r-gap;
+            y: (parent.height - self.height) / 2;
+            symbol: "slider.vertical.3";
+            on: root.eq-active;
+            tip: root.eq-tip + " (" + Tip.opt-cmd + "E)";
+            clicked => { root.show-equalizer(); }
+        }
+        BarIconButton {
+            x: 2 * (r-btn + r-gap);
+            y: (parent.height - self.height) / 2;
+            symbol: "arrow.up.left.and.arrow.down.right";
+            tip: "Now Playing (" + Tip.cmd-shift + "F)";
+            clicked => { root.show-now-playing(); }
+        }
+        AirPlayGlyph {
+            x: 3 * (r-btn + r-gap);
+            y: (parent.height - self.height) / 2;
+            tint: Theme.label.with-alpha(0.36);
+            backdrop: root.background;
+        }
+        mute := Rectangle {
+            x: 3 * (r-btn + r-gap) + Theme.player-bar-right-route-picker + r-gap;
+            y: (parent.height - self.height) / 2;
+            width: Theme.player-bar-right-volume-icon;
+            height: Theme.player-bar-right-volume-icon;
+            Icon {
+                width: 100%;
+                height: 100%;
+                name: now.muted || now.volume == 0 ? "speaker.slash.fill"
+                    : now.volume < 0.34 ? "speaker.wave.1.fill"
+                    : now.volume < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill";
+                size: 13;
+                weight: "semibold";
+                color: Theme.secondary;
+            }
+            TipTouch {
+                tip: now.muted ? "Unmute" : "Mute";
+                clicked => { root.toggle-mute(); }
+            }
+        }
+        if wide-right : VolumeSlider {
+            x: mute.x + mute.width + Theme.player-bar-right-volume-spacing;
+            y: (parent.height - self.height) / 2;
+            value: now.muted ? 0 : now.volume;
+            changed(v) => { root.volume-changed(v); }
+        }
+    }
+}

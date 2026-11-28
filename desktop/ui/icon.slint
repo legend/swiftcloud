@@ -1,0 +1,57 @@
+// One Icon component for every symbol. The Rust side resolves an SF Symbol name +
+// point size + weight (+ the sidebar's large symbol scale) to an image:
+//   parity: the SF Symbol PNG rendered by scripts/tools/sfsymbols.swift (build/sf-symbols,
+//           Apple-only, loaded at runtime and never bundled);
+//   ship:   the mapped Lucide SVG (design/icons.json), stroke width and box size matched
+//           to the SF weight (icons.json howToSize), filled for .fill symbols.
+// The image is tinted with `colorize`, so colour comes from the call site.
+import { Theme } from "look.slint";
+
+export struct IconInfo {
+    image: image,
+    /// Drawn size of the image (points).
+    width: length,
+    height: length,
+    /// Width SwiftUI lays the symbol out with (its alignment rect), for button sizing.
+    layout-width: length,
+    /// Offset that centres the symbol's ink on its slot: SF symbols sit with their
+    /// alignment rect on the slot, Lucide icons are moved by their measured ink centre.
+    /// Applied by `Icon.optical`.
+    dx: length,
+    dy: length,
+    found: bool,
+}
+
+export global Icons {
+    pure callback lookup(/* name */ string, /* size */ float, /* weight */ string, /* large scale */ bool) -> IconInfo;
+}
+
+export component Icon {
+    in property <string> name;
+    in property <float> size: 13;
+    in property <string> weight: "regular";
+    /// Sidebar (source list) symbols use the large symbol scale.
+    in property <bool> large-scale: false;
+    in property <color> color: Theme.label;
+    /// Fine offset of the symbol inside its frame (SwiftUI's own offsets, e.g. the play
+    /// triangle's optical nudge).
+    in property <length> dx: 0;
+    in property <length> dy: 0;
+    /// Icon-only buttons and capsules: place the symbol as SwiftUI does (alignment rect on
+    /// the slot), and centre the ink of a Lucide stand-in on the slot.
+    in property <bool> optical: false;
+    out property <IconInfo> info: Icons.lookup(name, size, weight, large-scale);
+    preferred-width: info.width;
+    // In a row a symbol keeps its size; labels and spacers take the room.
+    horizontal-stretch: 0;
+    preferred-height: info.height;
+    Image {
+        source: info.image;
+        x: (parent.width - self.width) / 2 + dx + (optical ? info.dx : 0);
+        y: (parent.height - self.height) / 2 + dy + (optical ? info.dy : 0);
+        width: info.width;
+        height: info.height;
+        colorize: color;
+        image-fit: fill;
+    }
+}

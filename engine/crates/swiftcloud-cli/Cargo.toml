@@ -1,0 +1,19 @@
+[package]
+name = "swiftcloud-cli"
+description = "Test harness for swiftcloud-core (resolve, play, null-sink pipeline stats)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+url.workspace = true
+symphonia.workspace = true
+# The offline fixtures (fixture-* commands).
+swiftcloud-core = { workspace = true, features = ["fixture"] }
+# Fake library JSON (db-fake, mock-api).
+serde_json.workspace = true
+
+[lints]
+workspace = true

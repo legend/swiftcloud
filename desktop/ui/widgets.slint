@@ -1,0 +1,552 @@
+// Shared controls for the pages beyond Liked Tracks (NativeCloud/Design/Components.swift):
+// empty / loading / error states, tab chips, pills, the orange play circle, switch,
+// slider, progress bar and a menu popup. Colours and sizes come from Theme / Look.
+import { Theme, Look, TextStyle } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+import { GlassButton } from "glass.slint";
+import { Spinner } from "spinner.slint";
+
+export { Spinner }
+import { TipTouch } from "tooltip.slint";
+
+export struct Chip {
+    label: string,
+    on: bool,
+    /// EQ: the selected preset was edited ("•").
+    mark: bool,
+    /// EQ: a saved (not built-in) preset (person glyph).
+    custom: bool,
+}
+
+/// What a page shows instead of its content (Rust decides, with SwiftUI's wording).
+export struct EmptyInfo {
+    show: bool,
+    symbol: string,
+    title: string,
+    message: string,
+    action: string,
+}
+
+/// The orange circular play button (PlayCircleButton).
+export component PlayCircle inherits Rectangle {
+    in property <bool> playing;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: Theme.buttons-play-circle;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: touch.pressed ? Theme.accent.darker(0.12) : Theme.accent;
+    opacity: enabled ? 1 : 0.45;
+    drop-shadow-blur: 6px;
+    drop-shadow-offset-y: 3px;
+    drop-shadow-color: #00000040;
+    Icon {
+        width: 100%;
+        height: 100%;
+        name: root.playing ? "pause.fill" : "play.fill";
+        size: root.width / 1px * Theme.buttons-play-circle-icon-factor;
+        weight: "bold";
+        color: white;
+        dx: root.playing ? 0px : root.width * 0.03;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// Small capsule label (Pill): PREVIEW, PRIVATE, genre.
+export component Pill inherits Rectangle {
+    in property <string> text;
+    in property <string> symbol;
+    in property <color> tint: Theme.secondary;
+    height: 16px;
+    width: row.preferred-width;
+    border-radius: self.height / 2;
+    background: tint.with-alpha(0.14);
+    row := HorizontalLayout {
+        padding-left: 5px;
+        padding-right: 5px;
+        spacing: 3px;
+        if root.symbol != "" : Icon {
+            name: root.symbol;
+            size: 9;
+            weight: "semibold";
+            color: root.tint;
+        }
+        UText {
+            text: root.text;
+            style: Theme.pill;
+            color: root.tint;
+        }
+    }
+}
+
+/// Pill tabs (TabChips): the selected one is a filled label-coloured capsule.
+export component TabChips inherits HorizontalLayout {
+    in property <[Chip]> chips;
+    callback picked(int);
+    /// Right-click on chip i, at the pointer (window coordinates).
+    callback secondary(int, length, length);
+    spacing: Theme.pages-chip-spacing;
+    alignment: start;
+    for c[i] in root.chips : Rectangle {
+        height: label.preferred-height + 2 * Theme.pages-chip-padding-y;
+        width: row.preferred-width;
+        border-radius: self.height / 2;
+        background: c.on ? Theme.label : ta.has-hover ? Theme.label.with-alpha(0.11) : Theme.label.with-alpha(0.07);
+        row := HorizontalLayout {
+            padding-left: Theme.pages-chip-padding-x;
+            padding-right: Theme.pages-chip-padding-x;
+            spacing: 5px;
+            if c.custom : Icon {
+                name: "person.fill";
+                size: 9;
+                color: c.on ? Theme.content-background : Theme.label;
+            }
+            label := UText {
+                text: c.label;
+                style: c.on ? Theme.callout-semibold : Theme.callout-medium;
+                color: c.on ? Theme.content-background : Theme.label;
+            }
+            if c.mark : UText {
+                text: "•";
+                style: Theme.callout-semibold;
+                color: Theme.accent;
+            }
+        }
+        ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.picked(i); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                    root.secondary(i, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+    }
+}
+
+/// Section heading with an optional "See All" link (SectionTitle).
+export component SectionTitle inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> see-all;
+    callback see-all-clicked();
+    height: col.preferred-height;
+    col := VerticalLayout {
+        x: 0;
+        width: root.width - (root.see-all ? link.width + Theme.space-m : 0px);
+        spacing: 2px;
+        UText {
+            text: root.title;
+            style: Theme.section-title;
+        }
+        if root.subtitle != "" : UText {
+            text: root.subtitle;
+            style: Theme.callout;
+            color: Theme.secondary;
+        }
+    }
+    link := UText {
+        visible: root.see-all;
+        x: root.width - self.width;
+        y: 2px;
+        width: self.preferred-width;
+        height: Theme.section-title.line-height;
+        text: "See All";
+        style: Theme.body;
+        color: link-ta.has-hover ? Theme.label : Theme.secondary;
+        link-ta := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.see-all-clicked(); }
+        }
+    }
+}
+
+/// LoadingView: spinner and an optional label, centred.
+export component LoadingState inherits Rectangle {
+    in property <string> label;
+    min-height: 200px;
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.space-m;
+        HorizontalLayout {
+            alignment: center;
+            Spinner { }
+        }
+        if root.label != "" : UText {
+            text: root.label;
+            style: Theme.callout;
+            color: Theme.secondary;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+/// ContentUnavailableView: big symbol, bold title, secondary message, optional button.
+export component EmptyState inherits Rectangle {
+    in property <string> symbol;
+    in property <string> title;
+    in property <string> message;
+    in property <string> action;
+    /// The error look ("Try Again" is a plain glass button, not the orange one).
+    in property <bool> error;
+    callback activated();
+    min-height: Theme.pages-empty-state-min-height;
+    VerticalLayout {
+        alignment: center;
+        padding-left: Theme.space-xxl;
+        padding-right: Theme.space-xxl;
+        spacing: Theme.space-s;
+        Icon {
+            height: 44px;
+            name: root.symbol;
+            size: 34;
+            color: Theme.secondary;
+        }
+        UText {
+            text: root.title;
+            style: Theme.section-title;
+            horizontal-alignment: center;
+        }
+        if root.message != "" : UText {
+            text: root.message;
+            style: Theme.body;
+            color: Theme.secondary;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            overflow: clip;
+        }
+        if root.action != "" : HorizontalLayout {
+            alignment: center;
+            padding-top: Theme.space-s;
+            GlassButton {
+                label: root.action;
+                prominent: !root.error;
+                clicked => { root.activated(); }
+            }
+        }
+    }
+}
+
+/// `Toggle(.switch)`: SoundCloud orange where Swift tints it, else the system accent.
+export component Switch inherits Rectangle {
+    in-out property <bool> on;
+    in property <color> tint: Theme.accent;
+    in property <bool> small;
+    callback toggled(bool);
+    width: small ? 32px : 38px;
+    height: small ? 18px : 22px;
+    border-radius: self.height / 2;
+    background: on ? root.tint : Theme.label.with-alpha(0.12);
+    animate background { duration: 120ms; }
+    Rectangle {
+        x: root.on ? root.width - self.width - 2px : 2px;
+        y: 2px;
+        width: root.height - 4px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: white;
+        drop-shadow-blur: 2px;
+        drop-shadow-offset-y: 0.5px;
+        drop-shadow-color: #00000040;
+        animate x { duration: 120ms; easing: ease-out; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.on = !root.on;
+            root.toggled(root.on);
+        }
+    }
+}
+
+/// `Slider` 0…1 with the accent fill (EQ knobs, preamp).
+///
+/// While the pointer is down the knob sits where the pointer is (`dragged`), whatever the
+/// parent's `value` says: the parent answers every `changed` with a rounded value and
+/// rebuilds its own state, and the knob must neither wait for that nor snap back to it
+/// mid-drag. When the pointer comes up the knob follows `value` again.
+export component AccentSlider inherits Rectangle {
+    in property <float> value;
+    in property <bool> enabled: true;
+    /// The accessible name ("Preamp", "Gain").
+    in property <string> label;
+    /// A new position 0…1: at the press, at every pointer step of the drag, and for a key.
+    callback changed(float);
+    accessible-role: slider;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-value: Math.round(root.shown * 100) + " %";
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 1;
+    accessible-value-step: 0.02;
+    accessible-action-increment => { root.step(0.02); }
+    accessible-action-decrement => { root.step(-0.02); }
+    height: 20px;
+    property <length> knob: 18px;
+    property <bool> dragging;
+    property <float> dragged;
+    /// The last position sent, so a pointer that moved within a pixel sends nothing.
+    property <float> sent: -1;
+    property <float> shown: root.dragging ? root.dragged : max(0, min(1, root.value));
+
+    function nearest(px: length) -> float {
+        return max(0, min(1, (px - root.knob / 2) / (root.width - root.knob)));
+    }
+    function send(v: float) {
+        if v != root.sent {
+            root.sent = v;
+            root.changed(v);
+        }
+    }
+    function step(by: float) {
+        root.sent = -1;
+        root.send(max(0, min(1, root.value + by)));
+    }
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Look.slider-track;
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: knob-rect.x + knob / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: root.enabled ? Theme.accent : Theme.secondary;
+    }
+    knob-rect := Rectangle {
+        x: root.shown * (root.width - knob);
+        y: (parent.height - self.height) / 2;
+        width: knob;
+        height: knob;
+        border-radius: knob / 2;
+        background: Look.slider-thumb;
+        drop-shadow-blur: 2.5px;
+        drop-shadow-offset-y: 0.5px;
+        drop-shadow-color: #00000045;
+    }
+    // Arrow keys, Home / End and Page Up / Down once Tab has brought the focus here (a
+    // click doesn't take it: Space and the other shortcuts keep working after a drag).
+    FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        key-pressed(e) => {
+            if e.text == Key.LeftArrow || e.text == Key.DownArrow {
+                root.step(e.modifiers.shift ? -0.1 : -0.02);
+                return accept;
+            }
+            if e.text == Key.RightArrow || e.text == Key.UpArrow {
+                root.step(e.modifiers.shift ? 0.1 : 0.02);
+                return accept;
+            }
+            if e.text == Key.PageDown { root.step(-0.1); return accept; }
+            if e.text == Key.PageUp { root.step(0.1); return accept; }
+            if e.text == Key.Home { root.step(-1); return accept; }
+            if e.text == Key.End { root.step(1); return accept; }
+            return reject;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.sent = -1;
+                root.dragging = true;
+                root.dragged = root.nearest(self.mouse-x);
+                root.send(root.dragged);
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.dragging = false;
+            }
+        }
+        moved => {
+            if self.pressed && root.dragging {
+                root.dragged = root.nearest(self.mouse-x);
+                root.send(root.dragged);
+            }
+        }
+    }
+}
+
+/// `ProgressView(value:)` at controlSize .small.
+export component ProgressBar inherits Rectangle {
+    in property <float> value;
+    in property <color> tint: Theme.accent;
+    height: 4px;
+    border-radius: 2px;
+    background: Theme.label.with-alpha(0.1);
+    Rectangle {
+        x: 0;
+        width: parent.width * max(0.02, min(1, root.value));
+        border-radius: 2px;
+        background: root.tint;
+    }
+}
+
+/// Plain (borderless) text or symbol button: accent / secondary / destructive.
+export component LinkButton inherits Rectangle {
+    in property <string> text;
+    in property <string> symbol;
+    in property <color> tint: Theme.accent;
+    in property <TextStyle> style: Theme.callout;
+    /// Swift's `.help`: the hover tooltip.
+    in property <string> tip;
+    callback clicked();
+    width: row.preferred-width;
+    height: max(row.preferred-height, 16px);
+    row := HorizontalLayout {
+        spacing: 4px;
+        alignment: start;
+        if root.symbol != "" : Icon {
+            name: root.symbol;
+            size: root.style.size / 1px;
+            color: root.tint;
+        }
+        if root.text != "" : UText {
+            text: root.text;
+            style: root.style;
+            color: ta.has-hover ? root.tint.darker(0.15) : root.tint;
+        }
+    }
+    ta := TipTouch {
+        tip: root.tip;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+/// The menu card used for row "⋯" menus and pickers.
+export component MenuCard inherits Rectangle {
+    in property <[string]> entries;
+    /// Entry index drawn in red (destructive), -1 none.
+    in property <int> destructive: -1;
+    /// Checked entry (pickers), -1 none. A second one (the app menu's two toggles).
+    in property <int> checked: -1;
+    in property <int> checked-2: -1;
+    callback activated(int);
+    background: Theme.dark ? #2c3136 : #f6f6f6;
+    border-radius: 8px;
+    border-width: 0.5px;
+    border-color: Look.glass-border;
+    drop-shadow-blur: 12px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000030;
+    VerticalLayout {
+        padding: 5px;
+        // An empty entry is a slot the Rust side keeps for alignment (a conditional entry):
+        // it collapses to nothing.
+        for e[i] in root.entries : Rectangle {
+            height: e == "" ? 0px : e == "-" ? 9px : 22px;
+            min-width: 204px;
+            background: e != "-" && ta.has-hover ? Look.system-accent : transparent;
+            border-radius: 4px;
+            if e == "-" : Rectangle {
+                y: 4px;
+                height: 1px;
+                x: 10px;
+                width: parent.width - 20px;
+                background: Theme.separator;
+            }
+            if e != "-" && (i == root.checked || i == root.checked-2) : Icon {
+                x: 6px;
+                width: 12px;
+                name: "checkmark";
+                size: 10;
+                weight: "semibold";
+                color: ta.has-hover ? #ffffff : Theme.label;
+            }
+            if e != "-" : UText {
+                x: 22px;
+                width: parent.width - self.x - 10px;
+                text: e;
+                style: Theme.body;
+                color: ta.has-hover ? #ffffff : i == root.destructive ? Theme.danger : Theme.label;
+            }
+            ta := TouchArea {
+                enabled: e != "-";
+                clicked => { root.activated(i); }
+            }
+        }
+    }
+}
+
+/// `Picker(.menu)`: the pop-up button with chevrons and its menu.
+export component PopupPicker inherits Rectangle {
+    in property <[string]> options;
+    in property <int> selected;
+    callback picked(int);
+    height: 24px;
+    width: title.preferred-width + 40px;
+    border-radius: 6px;
+    background: touch.pressed ? Look.popup-fill.darker(0.05) : Look.popup-fill;
+    title := UText {
+        x: 11.5px;
+        width: self.preferred-width;
+        text: root.options[root.selected];
+        style: Theme.sort-label;
+    }
+    Icon {
+        x: parent.width - 10px - self.width;
+        width: self.preferred-width;
+        name: "chevron.down";
+        size: 9;
+        weight: "semibold";
+        color: Theme.label;
+    }
+    touch := TouchArea { clicked => { menu.show(); } }
+    menu := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        MenuCard {
+            entries: root.options;
+            checked: root.selected;
+            activated(i) => { root.picked(i); }
+        }
+    }
+}
+
+/// Text that's a link (LinkText / UserName with an action): underlined on hover.
+export component LinkText {
+    in property <string> text;
+    in property <TextStyle> style: Theme.body;
+    in property <color> color: Theme.label;
+    callback clicked();
+    /// Right-click, in the text's own coordinates (a row or bar the link sits in has a
+    /// context menu of its own, which the link would otherwise swallow).
+    callback secondary(length, length);
+    /// The pointer is on the link (it takes the hover from a row's own area).
+    out property <bool> has-hover: ta.has-hover;
+    preferred-width: t.preferred-width;
+    preferred-height: t.preferred-height;
+    min-height: t.preferred-height;
+    t := UText {
+        width: 100%;
+        height: 100%;
+        text: root.text;
+        style: root.style;
+        color: root.color;
+    }
+    if ta.has-hover : Rectangle {
+        x: 0;
+        y: (root.height + root.style.size) / 2;
+        width: min(t.preferred-width, root.width);
+        height: 1px;
+        background: root.color;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                root.secondary(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+}

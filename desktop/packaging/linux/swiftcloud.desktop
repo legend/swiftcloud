@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=SwiftCloud
+GenericName=Music Player
+Comment=Native SoundCloud client
+Exec=swiftcloud %U
+Icon=swiftcloud
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=SoundCloud;music;player;
+StartupWMClass=swiftcloud
+MimeType=x-scheme-handler/swiftcloud;

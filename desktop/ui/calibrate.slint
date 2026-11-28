@@ -1,0 +1,37 @@
+// `swiftcloud --calibrate`: sample strings in every size / weight the UI uses, drawn
+// through UText, for desktop/tools/calibrate.sh (compares their ink widths with
+// CoreText's rendering of the same strings in the system font).
+import { Theme, Look, TextStyle } from "look.slint";
+import { UText } from "text.slint";
+
+export struct CalibRow {
+    text: string,
+    size: length,
+    weight: int,
+    tracking: length,
+}
+
+export component CalibrationWindow inherits Window {
+    in property <[CalibRow]> rows;
+    in property <length> pitch: 30px;
+    width: 900px;
+    height: rows.length * pitch + 60px;
+    background: white;
+    for r[i] in rows : UText {
+        x: 20px;
+        y: 40px + i * pitch;
+        height: pitch;
+        width: 860px;
+        text: r.text;
+        style: {
+            family: Look.family(Theme.font-family, false),
+            size: r.size,
+            weight: r.weight,
+            letter-spacing: r.tracking,
+            line-height: pitch,
+            tabular: false,
+        };
+        color: black;
+        overflow: clip;
+    }
+}

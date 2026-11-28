@@ -1,0 +1,175 @@
+// Unified window toolbar (52 pt): the traffic lights are the real ones on macOS (the
+// Rust side gives the window a unified NSToolbar and a full-size content view); this
+// draws the rest: the sidebar toggle in its glass circle and the navigation title.
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+import { TipTouch } from "tooltip.slint";
+
+/// The `sidebar.left` symbol (not in the rendered SF set; drawn in both modes, geometry
+/// measured from the capture).
+component SidebarGlyph inherits Rectangle {
+    in property <color> tint;
+    width: 19.5px;
+    height: 14.75px;
+    Rectangle {
+        x: 0.7px;
+        y: 0.7px;
+        width: parent.width - 1.4px;
+        height: parent.height - 1.4px;
+        border-radius: 3px;
+        border-width: 1.4px;
+        border-color: tint;
+    }
+    Rectangle { x: 6.6px; y: 0.7px; width: 1.3px; height: parent.height - 1.4px; background: tint; }
+    for ly in [3.7px, 5.85px, 8.1px] : Rectangle {
+        x: 2.75px;
+        y: ly - 0.4px;
+        width: 2.5px;
+        height: 0.8px;
+        border-radius: 0.4px;
+        background: tint;
+    }
+}
+
+export component Toolbar inherits Rectangle {
+    in property <string> title;
+    in property <length> sidebar-width: Theme.sidebar-width;
+    /// The sidebar column is collapsed (or on its way): the toggle then sits beside the
+    /// traffic lights, in the detail's toolbar, and the items follow it.
+    in property <bool> sidebar-hidden;
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    /// A trailing toolbar item (Home's and Feed's Refresh); disabled while it works.
+    in property <bool> refresh-shown;
+    in property <bool> refresh-busy;
+    callback toggle-sidebar();
+    callback back();
+    callback forward();
+    callback refresh();
+    /// A press on the empty toolbar: the window follows the pointer (`drag_window`).
+    callback drag-window();
+    /// A double-click on it: the system's title-bar action (zoom, fill, minimize or none).
+    callback double-clicked();
+    height: Theme.window-toolbar-height;
+
+    // Where the toggle rests with the sidebar away. On macOS the traffic lights sit at the
+    // left (the last ends ~78 pt), so it goes right of them; elsewhere the window has no
+    // buttons there: it hugs the left edge (the detail's items follow it).
+    property <length> toggle-x: root.sidebar-hidden && !Look.macos-chrome ? 8px : max(sidebar-width - 24px - 18.5px, 92px);
+    property <length> lead: max(sidebar-width, toggle-x + 37px - 6px);
+
+    // The toolbar is the window's title bar (Slint draws under AppKit's transparent one, so
+    // AppKit never sees these presses): empty space drags the window, a double-click runs
+    // the title-bar action. Below every item, which take their own clicks.
+    TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                root.drag-window();
+            }
+        }
+        double-clicked => { root.double-clicked(); }
+    }
+
+    // Content part of the toolbar (the sidebar part is the sidebar's own material).
+    Rectangle {
+        x: sidebar-width;
+        width: root.width - self.x;
+        background: Look.toolbar-background;
+        Rectangle {
+            y: parent.height;
+            height: 0.5px;
+            background: Look.toolbar-separator;
+        }
+    }
+
+    toggle := Rectangle {
+        // Glass circle, 37 pt, centred at (212, 26).
+        x: root.toggle-x;
+        y: 26px - 18.5px;
+        width: 37px;
+        height: 37px;
+        border-radius: 18.5px;
+        background: toggle-touch.pressed ? Look.toggle-fill.darker(0.06) : Look.toggle-fill;
+        border-width: 0.5px;
+        border-color: Look.toggle-border;
+        SidebarGlyph {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            tint: Look.toggle-icon;
+        }
+        // The toggle's own tooltip, as AppKit shows it.
+        toggle-touch := TipTouch {
+            tip: root.sidebar-hidden ? "Show Sidebar" : "Hide Sidebar";
+            clicked => { root.toggle-sidebar(); }
+        }
+    }
+
+    // Back / forward (NavigationStack's back button; forward re-opens what back left).
+    // Only while there is somewhere to go, so a section root looks like the SwiftUI one.
+    // "chevron.left" is the SF Symbol (rendered next to chevron.right): the Mac app has no
+    // back button of its own to map in design/icons.json (its NavigationStack draws one).
+    property <bool> nav: can-back || can-forward;
+    if nav : HorizontalLayout {
+        x: root.lead + 14px;
+        y: (root.height - 32px) / 2;
+        height: 32px;
+        spacing: 6px;
+        for d[i] in [{ symbol: "chevron.left", on: root.can-back }, { symbol: "chevron.right", on: root.can-forward }] : Rectangle {
+            visible: i == 0 || root.can-forward;
+            width: 32px;
+            border-radius: 16px;
+            background: nav-ta.pressed ? Look.toggle-fill.darker(0.06) : Look.toggle-fill;
+            border-width: 0.5px;
+            border-color: Look.toggle-border;
+            opacity: d.on ? 1 : 0.45;
+            Icon {
+                name: d.symbol;
+                size: 13;
+                weight: "semibold";
+                color: Look.toggle-icon;
+            }
+            nav-ta := TouchArea {
+                enabled: d.on;
+                clicked => {
+                    if i == 0 { root.back(); } else { root.forward(); }
+                }
+            }
+        }
+    }
+
+    // ToolbarItem { Button { Label("Refresh", systemImage: "arrow.clockwise") } }: the same
+    // glass circle as the sidebar toggle, at the trailing edge.
+    if refresh-shown : Rectangle {
+        x: root.width - 16px - 37px;
+        y: 26px - 18.5px;
+        width: 37px;
+        height: 37px;
+        border-radius: 18.5px;
+        background: refresh-touch.pressed && !root.refresh-busy ? Look.toggle-fill.darker(0.06) : Look.toggle-fill;
+        border-width: 0.5px;
+        border-color: Look.toggle-border;
+        opacity: root.refresh-busy ? 0.45 : 1;
+        Icon {
+            name: "arrow.clockwise";
+            size: 14;
+            weight: "medium";
+            color: Look.toggle-icon;
+        }
+        // The toolbar item's label, which AppKit shows as its tooltip.
+        refresh-touch := TipTouch {
+            tip: "Refresh";
+            enabled: !root.refresh-busy;
+            clicked => { root.refresh(); }
+        }
+    }
+
+    UText {
+        x: root.lead + 20px + (nav ? (can-forward ? 76px : 38px) : 0px);
+        width: root.width - self.x - (refresh-shown ? 16px + 37px + 8px : 16px);
+        height: root.height;
+        text: title;
+        style: Theme.toolbar-title;
+        color: Look.toolbar-title;
+    }
+}

@@ -1,0 +1,20 @@
+// Every string in the UI goes through UText: one place that maps a Theme TextStyle to
+// Slint's font properties (family, size, weight, tracking) for parity and ship mode.
+import { Theme, TextStyle, Look } from "look.slint";
+
+export component UText inherits Text {
+    in property <TextStyle> style: Theme.body;
+    /// Weight override (e.g. semibold for the current row) without a second style.
+    in property <int> weight-override: 0;
+    font-family: Look.family(style.family, style.tabular);
+    font-size: style.size;
+    font-weight: Look.font-weight(weight-override > 0 ? weight-override : style.weight);
+    letter-spacing: style.letter-spacing + Look.sf-tracking(style.size);
+    color: Theme.label;
+    wrap: no-wrap;
+    // Rows give text its natural width (it still elides when short of room).
+    horizontal-stretch: 0;
+    overflow: elide;
+    vertical-alignment: center;
+    accessible-role: text;
+}

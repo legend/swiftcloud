@@ -1,0 +1,125 @@
+<!doctype html>
+<!-- The README banner (docs/banner.webp, ~19 KB), rendered with WebKit and compressed:
+       swiftc -O -o build/tools/snap design/tools/snap.swift
+       build/tools/snap design/banner.html build/banner.png 1500 540 1
+       cwebp -q 88 -m 6 -sharp_yuv build/banner.png -o docs/banner.webp
+     The icon is desktop/packaging/linux/swiftcloud.svg; the wordmark is the app's SF Pro. -->
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  @font-face { font-family: "SF Pro"; src: url("../desktop/assets/fonts/SF-Pro.ttf"); font-weight: 100 900; }
+  @font-face { font-family: "SF Mono"; src: url("file:///System/Library/Fonts/SFNSMono.ttf"); font-weight: 100 900; }
+  html, body { margin: 0; width: 1500px; height: 540px; overflow: hidden; background: #0c0a09; }
+  .mono { font-family: "SF Mono", ui-monospace, Menlo, monospace; }
+</style>
+</head>
+<body>
+<svg width="1500" height="540" viewBox="0 0 1500 540" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <pattern id="grid" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M30 0H0V30" fill="none" stroke="#ffffff" stroke-opacity="0.035" stroke-width="1"/>
+    </pattern>
+    <radialGradient id="gridFade" cx="750" cy="250" r="760" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0.25"/>
+    </radialGradient>
+    <mask id="gridMask"><rect width="1500" height="540" fill="url(#gridFade)"/></mask>
+    <radialGradient id="glow" cx="750" cy="190" r="330" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#ff5500" stop-opacity="0.42"/>
+      <stop offset="0.45" stop-color="#ff4400" stop-opacity="0.14"/>
+      <stop offset="1" stop-color="#ff4400" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff7a1a"/>
+      <stop offset="1" stop-color="#ef3b00"/>
+    </linearGradient>
+    <!-- The Mac icon's Liquid Glass, flattened: a lit top edge and a soft sheen. -->
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.55"/>
+      <stop offset="0.3" stop-color="#fff" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity="0.1"/>
+      <stop offset="0.5" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="shadow" x="-40%" y="-40%" width="180%" height="180%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#ff3c00" flood-opacity="0.35"/>
+    </filter>
+    <linearGradient id="word" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#e9e2dc"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1500" height="540" fill="#0c0a09"/>
+  <rect width="1500" height="540" fill="url(#grid)" mask="url(#gridMask)"/>
+  <rect width="1500" height="540" fill="url(#glow)"/>
+
+  <!-- The app icon, 190 px (desktop/packaging/linux/swiftcloud.svg). -->
+  <g transform="translate(655 95) scale(0.1855)" filter="url(#shadow)">
+    <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#fill)"/>
+    <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#sheen)"/>
+    <rect x="40" y="40" width="944" height="944" rx="208" fill="none" stroke="url(#rim)" stroke-width="10"/>
+    <g fill="#fff">
+      <circle cx="307.4" cy="550.4" r="163.7"/>
+      <circle cx="525.6" cy="461.2" r="230.6"/>
+      <circle cx="734.0" cy="585.2" r="146.3"/>
+      <rect x="143.7" y="550.4" width="736.6" height="243.0" rx="121.5"/>
+    </g>
+    <g fill="#ff5500">
+      <rect x="218.1" y="551.7" width="42.2" height="111.6" rx="21.1"/>
+      <rect x="286.3" y="510.8" width="42.2" height="193.4" rx="21.1"/>
+      <rect x="354.5" y="463.6" width="42.2" height="287.7" rx="21.1"/>
+      <rect x="422.7" y="385.5" width="42.2" height="372.0" rx="21.1"/>
+      <rect x="490.9" y="326.0" width="42.2" height="431.5" rx="21.1"/>
+      <rect x="559.1" y="385.5" width="42.2" height="372.0" rx="21.1"/>
+      <rect x="627.3" y="463.6" width="42.2" height="287.7" rx="21.1"/>
+      <rect x="695.5" y="510.8" width="42.2" height="193.4" rx="21.1"/>
+      <rect x="763.7" y="551.7" width="42.2" height="111.6" rx="21.1"/>
+    </g>
+  </g>
+
+  <text x="750" y="378" text-anchor="middle" fill="url(#word)"
+        style="font-family: 'SF Pro'; font-weight: 700; font-size: 74px; letter-spacing: -1.6px">SwiftCloud</text>
+
+  <text class="mono" x="750" y="436" text-anchor="middle" fill="#8b827c"
+        style="font-size: 15px; letter-spacing: 6px">[ NATIVE SOUNDCLOUD CLIENT ]</text>
+
+  <circle id="dot" cx="0" cy="471" r="4.5" fill="#ff5500"/>
+  <text id="tags" class="mono" x="762" y="476" text-anchor="middle" fill="#6f6863"
+        style="font-size: 13.5px; letter-spacing: 3px">RUST · SLINT · GAPLESS · EQ · MACOS · WINDOWS · LINUX</text>
+
+  <!-- Corner brackets. -->
+  <g fill="none" stroke="#ff6a1f" stroke-opacity="0.45" stroke-width="1.5">
+    <path d="M22 52V22H52"/>
+    <path d="M1448 22H1478V52"/>
+    <path d="M22 488V518H52"/>
+    <path d="M1448 518H1478V488"/>
+  </g>
+
+  <!-- Edge marks: a rule with the icon's waveform laid on its side. -->
+  <g id="edge" stroke="#ff6a1f" stroke-linecap="round">
+    <path d="M30 200V340" stroke-opacity="0.35" stroke-width="1.5"/>
+    <g stroke-opacity="0.7" stroke-width="3">
+      <path d="M26 246H34"/>
+      <path d="M23 256H37"/>
+      <path d="M19 265H41"/>
+      <path d="M17 275H43"/>
+      <path d="M19 285H41"/>
+      <path d="M23 294H37"/>
+      <path d="M26 304H34"/>
+    </g>
+  </g>
+  <use href="#edge" transform="translate(1500 0) scale(-1 1)"/>
+</svg>
+<script>
+  // The dot sits just before the tag line, whatever its measured width.
+  document.fonts.ready.then(() => {
+    const b = document.getElementById("tags").getBBox();
+    document.getElementById("dot").setAttribute("cx", b.x - 14);
+  });
+</script>
+</body>
+</html>
