@@ -1,0 +1,42 @@
+// Right-click menus. A track row's menu is TrackMenuPopup (pages/parts.slint: the row's
+// "⋯" menu opened at the pointer); the others (playlist and user cards, sidebar
+// playlists, Up Next rows) get their entries from Rust when they open, because what they
+// offer depends on the item (own playlist, liked, downloads on…): Navigator::
+// context_prepare fills `Pages.context-entries`, `Pages.context-activated(i)` answers.
+import { Pages } from "pages/data.slint";
+import { MenuCard } from "widgets.slint";
+
+/// A zero-size anchor at its parent's origin: `open(x, y)` shows the menu at that point
+/// of the parent (the pointer, in the parent's coordinates). Slint's popup placement
+/// keeps it inside the window; it closes on a click outside or Escape.
+export component ContextMenu inherits Rectangle {
+    /// What the menu is for ("card", "sidebar", "queue"), its key and its row index.
+    in property <string> kind;
+    in property <string> key;
+    in property <int> index;
+    width: 0px;
+    height: 0px;
+    property <length> at-x;
+    property <length> at-y;
+    public function open(x: length, y: length) {
+        Pages.context-prepare(root.kind, root.key, root.index);
+        root.at-x = x;
+        root.at-y = y;
+        popup.show();
+    }
+    // The Escape that closes this menu must not also close what is under it: the window
+    // hands the focus to its shortcuts first (src/focus.rs), which closes the popup, and
+    // then asks app.slint's Escape handler, which still sees the menu as open here (this
+    // runs after the event) and leaves the rest alone.
+    out property <bool> shown: popup.is-open;
+    changed shown => { Pages.menu-open = root.shown; }
+    popup := PopupWindow {
+        x: root.at-x;
+        y: root.at-y;
+        MenuCard {
+            entries: Pages.context-entries;
+            destructive: Pages.context-destructive;
+            activated(i) => { Pages.context-activated(i); }
+        }
+    }
+}

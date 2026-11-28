@@ -1,0 +1,65 @@
+// Toast (NativeCloud/Design/Components.swift ToastOverlay): a glass capsule with the
+// message, the red exclamation mark for an error or the accent checkmark for a done
+// action, and optionally one button ("Connect"); a click elsewhere dismisses it. The
+// Rust side clears the text after a few seconds.
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+
+export component Toast inherits Rectangle {
+    in property <string> text;
+    /// true: the red exclamation mark; false: the confirmation look (accent checkmark).
+    in property <bool> error;
+    /// A button after the message (Swift's toast action); empty: none.
+    in property <string> button;
+    /// Another symbol than the error / confirmation one (the update capsule's).
+    in property <string> icon;
+    callback dismissed();
+    callback action();
+    height: row.preferred-height;
+    preferred-width: row.preferred-width;
+    border-radius: self.height / 2;
+    background: Look.glass-fill;
+    border-width: 0.5px;
+    border-color: Look.glass-border;
+    drop-shadow-blur: 8px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: Look.glass-shadow;
+    // Below the row, so the button's own area wins over the dismiss click.
+    TouchArea { clicked => { root.dismissed(); } }
+    row := HorizontalLayout {
+        padding-left: Theme.space-l;
+        padding-right: Theme.space-l;
+        padding-top: Theme.space-m;
+        padding-bottom: Theme.space-m;
+        spacing: Theme.space-s;
+        Icon {
+            name: root.icon != "" ? root.icon : root.error ? "exclamationmark.circle.fill" : "checkmark.circle.fill";
+            size: 13;
+            color: root.error ? Theme.system-red : Theme.accent;
+        }
+        UText {
+            text: root.text;
+            style: Theme.toast;
+            color: Theme.label;
+            horizontal-stretch: 1;
+        }
+        if root.button != "" : Rectangle {
+            accessible-role: AccessibleRole.button;
+            accessible-label: root.button;
+            width: label.preferred-width + 16px;
+            border-radius: self.height / 2;
+            background: action-ta.pressed ? Theme.accent.darker(0.12) : Theme.accent;
+            label := UText {
+                text: root.button;
+                style: Theme.toast;
+                color: white;
+                horizontal-alignment: center;
+            }
+            action-ta := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.action(); }
+            }
+        }
+    }
+}

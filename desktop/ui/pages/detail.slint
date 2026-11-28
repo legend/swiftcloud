@@ -1,0 +1,637 @@
+// Detail pages pushed onto a section's stack (NativeCloud/Features/PlaylistViews.swift
+// PlaylistView, TrackPage.swift, ProfileView.swift).
+import { Theme, Look } from "../look.slint";
+import { UText } from "../text.slint";
+import { Icon } from "../icon.slint";
+import { GlassButton, MoreMenu } from "../glass.slint";
+import { Artwork, HeartButton, VerifiedBadge } from "../track-row.slint";
+import { FilterBar, SelectAllBar } from "../page-header.slint";
+import { TabChips, PlayCircle, Pill, LinkText, LoadingState, EmptyState, Spinner } from "../widgets.slint";
+import { TipTouch } from "../tooltip.slint";
+import { Pages, CommentItem } from "data.slint";
+import { ContextMenu } from "../context-menu.slint";
+import { MarkdownText, PageScroll, Gutter, PageState, TrackListView, CardGrid, ShelfView, HeroHeader, BannerHeroHeader, PagedFooter, ToggleButton, StaticWave, CompactTrackRow } from "parts.slint";
+
+/// Playlist / album / mix: hero, filter bar, the (picked) track list.
+export component PlaylistPage inherits PageScroll {
+    if Pages.phase != 0 : PageState { }
+    if Pages.phase == 0 : HeroHeader {
+        hero: Pages.hero;
+        backdrop: Pages.backdrop;
+        open-owner => { Pages.open(Pages.hero.owner-key); }
+        PlayCircle {
+            width: Theme.pages-hero-play;
+            playing: Pages.hero.playing;
+            enabled: Pages.main-tracks.length > 0;
+            clicked => { Pages.action("play-all"); }
+        }
+        VerticalLayout {
+            alignment: center;
+            GlassButton {
+                icon: "shuffle";
+                label: "Shuffle";
+                enabled: Pages.main-tracks.length > 0;
+                clicked => { Pages.action("shuffle"); }
+            }
+        }
+        if Pages.picked-count > 0 : VerticalLayout {
+            alignment: center;
+            GlassButton {
+                icon: "text.badge.plus";
+                label: "Add " + Pages.picked-count + " to Playlist";
+                clicked => { Pages.action("add-picked"); }
+            }
+        }
+        if !Pages.hero.own : VerticalLayout {
+            alignment: center;
+            ToggleButton {
+                on: Pages.hero.liked;
+                off-icon: "heart";
+                on-icon: "heart.fill";
+                off-label: "Like";
+                on-label: "Liked";
+                clicked => { Pages.action("like"); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            GlassButton {
+                icon: "arrow.down.circle";
+                tooltip: "Download all";
+                clicked => { Pages.action("download"); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            MoreMenu {
+                entries: Pages.hero.own
+                    ? ["Rename…", Pages.hero.pill != "" ? "Make Public" : "Make Private", "Play Next", "Add to Queue", "Copy Link", "Delete Playlist…"]
+                    : ["Play Next", "Add to Queue", Pages.hero.reposted ? "Remove Repost" : "Repost", "Copy Link", "Open on SoundCloud"];
+                activated(i) => { Pages.action("more:" + i); }
+            }
+        }
+    }
+    if Pages.phase == 0 : VerticalLayout {
+        padding-bottom: Theme.space-s;
+        FilterBar {
+            leading: Theme.track-list-list-content-inset + Theme.space-page;
+            trailing: Theme.track-list-list-content-inset + Theme.space-page + 1px;
+            sort-title: Pages.sort-title;
+            sort-options: ["Recently Added", "Title", "Artist", "Duration", "Most Played"];
+            sort-picked(i) => { Pages.action("sort:" + i); }
+            edited(q) => { Pages.action("filter:" + q); }
+        }
+        // Select all (the Liked Tracks page's bar): the rows' own checkbox column (the list
+        // runs the page's width here, so no page inset joins the row's).
+        if Pages.main-tracks.length > 0 : Rectangle {
+            height: Theme.page-header-header-bottom-padding;
+        }
+        if Pages.main-tracks.length > 0 : SelectAllBar {
+            leading: Theme.track-list-list-content-inset + Theme.track-list-row-inset-leading
+                + Theme.track-list-row-padding-x;
+            state: Pages.select-all-state;
+            label: Pages.select-all-label;
+            toggled => { Pages.toggle-select-all(); }
+        }
+    }
+    if Pages.phase == 0 && Pages.note != "" : Gutter {
+        padding-bottom: Theme.space-s;
+        UText {
+            text: Pages.note;
+            style: Theme.caption;
+            color: Theme.secondary;
+        }
+    }
+    if Pages.phase == 0 && Pages.empty.show : PageState { }
+    if Pages.phase == 0 : TrackListView {
+        tracks: Pages.main-tracks;
+        picks: true;
+        reorder: Pages.reorderable;
+    }
+    // The tracks the card didn't carry are on their way (or didn't come).
+    if Pages.phase == 0 && Pages.playlist-more == 2 : HorizontalLayout {
+        alignment: center;
+        spacing: Theme.space-s;
+        padding-top: Theme.space-m;
+        Spinner { size: 16px; }
+        UText { text: "Loading " + Pages.playlist-more-count + "…"; style: Theme.callout; color: Theme.secondary; }
+    }
+    if Pages.phase == 0 && Pages.playlist-more == 3 : HorizontalLayout {
+        alignment: center;
+        spacing: Theme.space-s;
+        padding-top: Theme.space-m;
+        UText { text: "Couldn't load " + Pages.playlist-more-count + "."; style: Theme.callout; color: Theme.secondary; }
+        LinkText {
+            text: "Retry";
+            style: Theme.callout;
+            color: Theme.link;
+            clicked => { Pages.action("retry"); }
+        }
+    }
+}
+
+component CommentRow inherits Rectangle {
+    in property <CommentItem> c;
+    property <length> avatar: c.reply ? 24px : 32px;
+    property <bool> hovering: ta.has-hover;
+    // The page's Flickable reads the column's preferred-height.
+    preferred-height: body.preferred-height;
+    height: body.preferred-height;
+    ta := TouchArea {
+        // Right-click: Copy Text (and Delete Comment on your own).
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                menu.open(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+    menu := ContextMenu {
+        x: 0px;
+        y: 0px;
+        kind: "comment";
+        key: root.c.key;
+    }
+    Artwork {
+        x: 0;
+        y: 0;
+        width: root.avatar;
+        height: root.avatar;
+        radius: root.avatar / 2;
+        symbol: "person.fill";
+        source: root.c.image;
+        has-source: root.c.has-image;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Pages.open(root.c.user-key); }
+        }
+    }
+    body := VerticalLayout {
+        x: root.avatar + Theme.space-m;
+        width: root.width - self.x;
+        spacing: 3px;
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            LinkText {
+                text: root.c.user;
+                style: Theme.card-title;
+                clicked => { Pages.open(root.c.user-key); }
+            }
+            if root.c.verified : VerticalLayout {
+                alignment: center;
+                VerifiedBadge { size: 14px; }
+            }
+            if root.c.at != "" : LinkText {
+                text: "at " + root.c.at;
+                style: Theme.caption;
+                color: Theme.link;
+                clicked => { Pages.action("seek-comment:" + root.c.at-ms); }
+            }
+            UText { text: root.c.ago; style: Theme.caption; color: Theme.tertiary; }
+        }
+        UText {
+            text: root.c.body;
+            style: Theme.body;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            spacing: Theme.space-l;
+            alignment: start;
+            padding-top: 2px;
+            Rectangle {
+                horizontal-stretch: 0;
+                width: likes-box.preferred-width;
+                likes-box := HorizontalLayout {
+                    spacing: 3px;
+                    Icon {
+                        name: root.c.liked ? "heart.fill" : "heart";
+                        size: 10;
+                        weight: "medium";
+                        color: root.c.liked ? Theme.accent : (heart-ta.has-hover ? Theme.label : Theme.secondary);
+                    }
+                    if root.c.likes != "" : UText {
+                        text: root.c.likes;
+                        style: Theme.caption-medium;
+                        color: root.c.liked ? Theme.accent : Theme.secondary;
+                    }
+                }
+                heart-ta := TipTouch {
+                    tip: "Comment likes · liking comments only works on soundcloud.com";
+                    clicked => { Pages.action("like-comment:" + root.c.key); }
+                }
+            }
+            if Pages.signed-in : LinkText {
+                text: "Reply";
+                style: Theme.caption-medium;
+                color: Theme.secondary;
+                clicked => { Pages.action("reply:" + root.c.key); }
+            }
+            // Stays while the pointer is on the link itself (it takes the hover from the row).
+            delete-link := LinkText {
+                visible: root.c.mine && (root.hovering || self.has-hover);
+                text: "Delete";
+                style: Theme.caption-medium;
+                color: Theme.danger;
+                clicked => { Pages.action("delete-comment:" + root.c.key); }
+            }
+        }
+    }
+}
+
+component Comments inherits VerticalLayout {
+    spacing: Theme.space-m;
+    UText { text: Pages.comments-title; style: Theme.title3; }
+    if Pages.signed-in && Pages.comment-replying != "" : HorizontalLayout {
+        // "Replying to X" with a way out (CommentComposer).
+        spacing: 6px;
+        alignment: start;
+        padding-left: 38px;
+        Icon { name: "arrowshape.turn.up.left.fill"; size: 11; color: Theme.secondary; }
+        UText { text: "Replying to " + Pages.comment-replying; style: Theme.caption-medium; color: Theme.secondary; }
+        LinkText {
+            text: "Cancel";
+            style: Theme.caption-medium;
+            color: Theme.tertiary;
+            clicked => { Pages.action("reply-cancel"); }
+        }
+    }
+    if Pages.signed-in : HorizontalLayout {
+        spacing: Theme.space-s;
+        Artwork {
+            width: 30px;
+            height: 30px;
+            radius: 15px;
+            symbol: "person.fill";
+            source: Pages.hero.owner-image;
+            has-source: false;
+        }
+        Rectangle {
+            border-radius: 10px;
+            background: Theme.label.with-alpha(0.06);
+            preferred-height: 30px; // like TrackListView: the page's Flickable reads it
+            height: 30px;
+            horizontal-stretch: 1;
+            placeholder := UText {
+                x: 10px;
+                width: parent.width - 20px;
+                visible: input.text == "";
+                text: Pages.comment-replying != "" ? "Reply to " + Pages.comment-replying + "…"
+                    : Pages.comment-at ? "Comment at " + Pages.elapsed + "…" : Pages.comment-prompt;
+                style: Theme.body;
+                color: Theme.placeholder-text;
+            }
+            // The text stays until the post went through (CommentComposer clears `draft`
+            // on success only); Pages.comment-draft puts a kept one back.
+            input := TextInput {
+                // Selected text in the system's highlight colour, as in an AppKit field.
+                selection-background-color: Look.system-highlight;
+                selection-foreground-color: self.color;
+                changed focus-token => { self.focus(); }
+                property <int> focus-token: Pages.comment-focus;
+                changed draft-token => { self.text = Pages.comment-draft; }
+                property <int> draft-token: Pages.comment-draft-token;
+                init => { self.text = Pages.comment-draft; }
+                x: 10px;
+                width: parent.width - 20px;
+                font-size: Theme.body.size;
+                color: Theme.label;
+                vertical-alignment: center;
+                single-line: true;
+                accepted => { Pages.action("comment:" + self.text); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            GlassButton {
+                icon: "paperplane.fill";
+                // A plain `.glassProminent` (regular control size: 24 tall, 40 wide).
+                regular: true;
+                prominent: true;
+                enabled: input.text != "" && !Pages.comment-posting;
+                clicked => { Pages.action("comment:" + input.text); }
+            }
+        }
+    }
+    for c in Pages.comments : HorizontalLayout {
+        padding-left: c.reply ? 42px : 0px;
+        CommentRow { c: c; }
+    }
+    if Pages.comments.length == 0 && !Pages.comments-loading : UText {
+        text: "No comments yet.";
+        style: Theme.body;
+        color: Theme.secondary;
+    }
+    if Pages.comments-loading || Pages.comments-more == 2 : HorizontalLayout {
+        alignment: center;
+        padding-top: Theme.space-s;
+        Spinner { size: 16px; }
+    }
+    if Pages.comments-more == 1 && !Pages.comments-loading : HorizontalLayout {
+        alignment: center;
+        padding-top: Theme.space-s;
+        GlassButton {
+            label: "Load More Comments";
+            clicked => { Pages.action("comments-more"); }
+        }
+    }
+    if Pages.comments-more == 3 : HorizontalLayout {
+        // LoadMoreFooter's error: the message and Retry.
+        alignment: center;
+        spacing: Theme.space-s;
+        padding-top: Theme.space-s;
+        UText { text: "Couldn't load more comments."; style: Theme.callout; color: Theme.secondary; }
+        LinkText {
+            text: "Retry";
+            style: Theme.callout;
+            color: Theme.link;
+            clicked => { Pages.action("comments-more"); }
+        }
+    }
+}
+
+component Related inherits VerticalLayout {
+    spacing: Theme.space-m;
+    UText { text: "Related Tracks"; style: Theme.title3; }
+    for t[i] in Pages.side-tracks : CompactTrackRow {
+        track: t;
+        list: "side";
+        index: i;
+    }
+    if Pages.related-loading : HorizontalLayout {
+        alignment: center;
+        Spinner { size: 16px; }
+    }
+    if Pages.side-tracks.length == 0 && !Pages.related-loading : UText {
+        text: "Nothing related found.";
+        style: Theme.callout;
+        color: Theme.secondary;
+    }
+}
+
+/// "X, Y and 27.5K others like this track" (soundcloud.com's line): the faces of the
+/// people the account follows who liked it, overlapping; a face opens its profile.
+component LikedBy inherits HorizontalLayout {
+    property <length> face: 28px;
+    property <length> step: 18px;
+    spacing: Theme.space-m;
+    alignment: start;
+    Rectangle {
+        width: root.face + max(0, Pages.liked-by.length - 1) * root.step;
+        height: root.face;
+        for l[i] in Pages.liked-by : Artwork {
+            x: i * root.step;
+            y: 0;
+            width: root.face;
+            height: root.face;
+            radius: root.face / 2;
+            symbol: "person.fill";
+            source: l.image;
+            has-source: l.has-image;
+            TipTouch {
+                tip: l.name;
+                mouse-cursor: pointer;
+                clicked => { Pages.open(l.key); }
+            }
+        }
+    }
+    // One sentence that wraps like prose (the names bold), so a long name never squeezes
+    // the words after it into a column of their own.
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        StyledText {
+            text: Pages.liked-by-line;
+            default-font-family: Look.family(Theme.body.family, Theme.body.tabular);
+            default-font-size: Theme.body.size;
+            default-color: Theme.label;
+        }
+    }
+}
+
+/// Track page: hero, big waveform, description / tags / comments beside Related Tracks
+/// (stacked when the window is narrow).
+export component TrackPage inherits PageScroll {
+    if Pages.phase != 0 : PageState { }
+    if Pages.phase == 0 : HeroHeader {
+        list: false;
+        hero: Pages.hero;
+        backdrop: Pages.backdrop;
+        open-owner => { Pages.open(Pages.hero.owner-key); }
+        PlayCircle {
+            width: Theme.pages-hero-play;
+            playing: Pages.hero.playing;
+            enabled: Pages.hero.can-play;
+            clicked => { Pages.action("play-all"); }
+        }
+        VerticalLayout {
+            alignment: center;
+            ToggleButton {
+                on: Pages.hero.liked;
+                off-icon: "heart";
+                on-icon: "heart.fill";
+                off-label: "Like";
+                on-label: "Liked";
+                clicked => { Pages.action("like"); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            ToggleButton {
+                on: Pages.hero.reposted;
+                off-icon: "arrow.2.squarepath";
+                on-icon: "arrow.2.squarepath";
+                off-label: "Repost";
+                on-label: "Reposted";
+                clicked => { Pages.action("repost"); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            GlassButton {
+                icon: "dot.radiowaves.left.and.right";
+                label: "Station";
+                clicked => { Pages.action("station"); }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            // The full track menu (TrackMenu without "Play"), built in Rust when it opens.
+            Rectangle {
+                width: more-button.width;
+                preferred-height: 28px; // like TrackListView: the page's Flickable reads it
+                height: 28px;
+                more-button := GlassButton {
+                    icon: "ellipsis";
+                    tooltip: "More";
+                    clicked => { more-menu.open(0px, parent.height + 4px); }
+                }
+                more-menu := ContextMenu {
+                    x: 0px;
+                    y: 0px;
+                    kind: "page";
+                }
+            }
+        }
+    }
+    if Pages.phase == 0 : Gutter {
+        list: false;
+        padding-top: Theme.space-l;
+        padding-bottom: Theme.space-xl;
+        VerticalLayout {
+            spacing: 6px;
+            StaticWave {
+                preferred-height: Theme.pages-track-waveform-height; // the page's Flickable reads it
+                height: Theme.pages-track-waveform-height;
+                peaks: Pages.peaks;
+                bar: 3px;
+                gap: 1.5px;
+                progress: Pages.hero.current ? Pages.progress : -1;
+                duration-ms: Pages.wave-ms;
+                comments: Pages.wave-comments;
+                seek(f) => { Pages.action("seek:" + f); }
+            }
+            HorizontalLayout {
+                UText { text: Pages.hero.current ? Pages.elapsed : "0:00"; style: Theme.player-time; color: Theme.secondary; }
+                Rectangle { horizontal-stretch: 1; }
+                UText { text: Pages.hero.duration; style: Theme.player-time; color: Theme.secondary; }
+            }
+        }
+    }
+    if Pages.phase == 0 : Gutter {
+        list: false;
+        cols := Rectangle {
+            property <bool> wide: self.width >= 460px + Theme.space-xxl + Theme.pages-related-column-width;
+            preferred-height: wide ? max(main.preferred-height, side.preferred-height) : main.preferred-height + Theme.space-xxl + side.preferred-height;
+            height: wide ? max(main.preferred-height, side.preferred-height) : main.preferred-height + Theme.space-xxl + side.preferred-height;
+            main := VerticalLayout {
+                x: 0;
+                y: 0;
+                width: cols.wide ? cols.width - Theme.space-xxl - Theme.pages-related-column-width : cols.width;
+                height: self.preferred-height;
+                spacing: Theme.space-xl;
+                if Pages.liked-by.length > 0 : LikedBy { }
+                if Pages.has-description || Pages.tags.length > 0 : VerticalLayout {
+                    spacing: Theme.space-m;
+                    if Pages.has-description : MarkdownText { style: Theme.body; }
+                    if Pages.tags.length > 0 : HorizontalLayout {
+                        spacing: 6px;
+                        alignment: start;
+                        for t in Pages.tags : Rectangle {
+                            preferred-height: 20px; // like TrackListView: the page's Flickable reads it
+                            height: 20px;
+                            width: tag.preferred-width + 16px;
+                            border-radius: 10px;
+                            background: Theme.label.with-alpha(tag-ta.has-hover ? 0.11 : 0.07);
+                            tag := UText {
+                                x: 8px;
+                                text: "#" + t;
+                                style: Theme.caption-medium;
+                            }
+                            tag-ta := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { Pages.action("search:" + t); }
+                            }
+                        }
+                    }
+                }
+                Comments { }
+            }
+            side := Related {
+                x: cols.wide ? cols.width - Theme.pages-related-column-width : 0px;
+                y: cols.wide ? 0px : main.preferred-height + Theme.space-xxl;
+                width: cols.wide ? Theme.pages-related-column-width : cols.width;
+                height: self.preferred-height;
+            }
+        }
+    }
+}
+
+/// The profile's actions: Play, Follow / Following, ⋯ (shared by both hero variants).
+component ProfileButtons inherits HorizontalLayout {
+    spacing: Theme.space-s;
+    PlayCircle {
+        width: Theme.pages-hero-play;
+        enabled: Pages.hero.can-play;
+        playing: Pages.hero.playing;
+        clicked => { Pages.action("play-all"); }
+    }
+    if !Pages.hero.own && Pages.hero.following : VerticalLayout {
+        alignment: center;
+        GlassButton {
+            icon: "checkmark";
+            label: "Following";
+            clicked => { Pages.action("follow"); }
+        }
+    }
+    if !Pages.hero.own && !Pages.hero.following : VerticalLayout {
+        alignment: center;
+        GlassButton {
+            icon: "person.badge.plus";
+            label: "Follow";
+            prominent: true;
+            clicked => { Pages.action("follow"); }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        MoreMenu {
+            entries: ["Copy Link", "Open on SoundCloud"];
+            activated(i) => { Pages.action("more:" + i); }
+        }
+    }
+}
+
+/// A user's profile (and Your Profile): the banner header, tabs,
+/// then the tab's tracks or cards.
+export component ProfilePage inherits PageScroll {
+    property <bool> track-tab: Pages.chips.length > 0 && (Pages.chips[0].on || Pages.chips[1].on || Pages.chips[4].on || Pages.chips[5].on);
+    if Pages.phase != 0 && Pages.hero.title == "" : PageState { }
+    // Always the banner header (a gradient stands in for a missing banner): the plain hero
+    // is for playlists and tracks, and a profile must never switch between the two.
+    if Pages.hero.title != "" : BannerHeroHeader {
+        list: root.track-tab;
+        hero: Pages.hero;
+        ProfileButtons { }
+    }
+    if Pages.hero.title != "" : Gutter {
+        list: root.track-tab;
+        padding-top: Theme.space-m;
+        padding-bottom: Theme.space-l;
+        TabChips {
+            chips: Pages.chips;
+            picked(i) => { Pages.chip(i); }
+        }
+    }
+    if Pages.hero.title != "" && (Pages.phase != 0 || Pages.empty.show) : Gutter {
+        list: root.track-tab;
+        PageState { }
+    }
+    if Pages.hero.title != "" && Pages.phase == 0 && !Pages.empty.show && root.track-tab : TrackListView {
+        tracks: Pages.main-tracks;
+    }
+    if Pages.hero.title != "" && Pages.phase == 0 && !Pages.empty.show && !root.track-tab : Gutter {
+        list: false;
+        CardGrid { cards: Pages.cards; }
+    }
+    // Popular: "Fans Also Like" under the list.
+    if Pages.hero.title != "" && Pages.phase == 0 && Pages.chips.length > 0 && Pages.chips[0].on && Pages.shelves.length > 0 : VerticalLayout {
+        padding-top: Theme.space-xl;
+        ShelfView {
+            list: true;
+            shelf: Pages.shelves[0];
+        }
+    }
+    // The tab's next page (LoadMoreFooter).
+    if Pages.hero.title != "" : Gutter {
+        list: root.track-tab;
+        PagedFooter { }
+    }
+    // More of the tab when the end is near (LoadMoreFooter's onAppear): a timer rather than
+    // a one-shot, so a tab that still doesn't fill the window asks again.
+    property <bool> near-end: -root.content-y + root.height > root.content-height - 600px;
+    Timer {
+        interval: 200ms;
+        running: Pages.paged == 1 && root.near-end;
+        triggered => { Pages.action("page-more"); }
+    }
+}

@@ -1,0 +1,483 @@
+// Full-screen Now Playing (NativeCloud/Player/NowPlayingView.swift): the artwork's colours
+// as a backdrop under a dark scrim, a top bar (close, "Playing from", Up Next), the cover,
+// title and artist with like / repost / more, the big waveform scrubber, large transport
+// controls with the volume, and Up Next beside it when the window is wide enough.
+//
+// The Mac app forces the dark scheme here, so every colour in this file is fixed instead
+// of coming from Theme (the same view looks the same in light and dark mode).
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+import { Artwork, VerifiedBadge } from "track-row.slint";
+import { NowPlaying, Waveform, VolumeSlider } from "player-bar.slint";
+import { WaveComment } from "wave-hover.slint";
+import { QueuePanel } from "overlays.slint";
+import { ContextMenu } from "context-menu.slint";
+import { Pages } from "pages/data.slint";
+import { TipTouch, Tip } from "tooltip.slint";
+
+/// Text at an exact size and weight (the title is 24 pt bold: no token for it).
+component NPText inherits Text {
+    in property <length> size: 13px;
+    in property <int> weight: 400;
+    font-family: Look.family(Theme.font-family, false);
+    font-size: root.size;
+    font-weight: Look.font-weight(root.weight);
+    letter-spacing: Look.sf-tracking(root.size);
+    color: #ffffffd8;
+    overflow: elide;
+    vertical-alignment: center;
+}
+
+/// `.buttonStyle(.glass)` + `.buttonBorderShape(.circle)` on the dark backdrop.
+component GlassCircle inherits Rectangle {
+    in property <string> symbol;
+    in property <bool> on;
+    in property <string> tip;
+    callback clicked();
+    width: 34px;
+    height: 34px;
+    border-radius: 17px;
+    background: touch.pressed ? #ffffff30 : touch.has-hover ? #ffffff26 : #ffffff1c;
+    border-width: 0.5px;
+    border-color: #ffffff2e;
+    accessible-role: button;
+    accessible-label: root.tip;
+    Icon {
+        width: 100%;
+        height: 100%;
+        name: root.symbol;
+        size: 15;
+        weight: "semibold";
+        color: root.on ? Theme.accent : #ffffffd8;
+    }
+    touch := TipTouch { tip: root.tip; clicked => { root.clicked(); } }
+}
+
+/// A transport glyph (shuffle, previous, next, repeat) with the dot under an active one.
+component NPTransportButton inherits Rectangle {
+    in property <string> symbol;
+    in property <bool> on;
+    in property <string> tip;
+    callback clicked();
+    width: 36px;
+    height: 36px;
+    Icon {
+        width: 100%;
+        height: 100%;
+        name: root.symbol;
+        size: 20;
+        weight: "semibold";
+        color: root.on ? Theme.accent : touch.has-hover ? #ffffff : #ffffffd8;
+    }
+    if root.on : Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: parent.height - 3px;
+        width: 4px;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.accent;
+    }
+    touch := TipTouch { tip: root.tip; clicked => { root.clicked(); } }
+}
+
+export component NowPlayingView inherits Rectangle {
+    in property <NowPlaying> now;
+    /// The position (0…1) and the time played, apart from `now` (app.slint's now-progress).
+    in property <float> progress;
+    in property <string> elapsed;
+    in property <int> waveform-generation;
+    /// The track's timed comments, as avatars on the waveform.
+    in property <[WaveComment]> comments;
+    /// The window is wide enough for Up Next beside the cover (and it is switched on).
+    in property <bool> wide;
+    /// Up Next is shown (beside the cover when wide, else as the floating panel).
+    in property <bool> queue-on;
+    callback close();
+    callback toggle-play();
+    callback previous();
+    callback next();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback toggle-like();
+    callback seek(float);
+    callback toggle-mute();
+    callback volume-changed(float);
+    callback toggle-queue();
+    /// The artist's profile (closes this view first).
+    callback open-artist();
+
+    background: #1e1e1e;
+    clip: true;
+
+    // Geometry. The top bar clears the window controls (40 pt) and holds 34 pt buttons.
+    property <length> top-h: 40px + 34px + Theme.space-m;
+    property <length> geo-h: root.height - top-h;
+    property <length> side: Theme.space-xxl;
+    property <length> queue-w: 340px;
+    property <length> col-w: root.wide ? root.width - 2 * side - queue-w - Theme.space-xxl : root.width - 2 * side;
+    property <length> col-h: geo-h - Theme.space-xl;
+    // Title, waveform, transport and spacing take about 380 pt; the cover gets the rest.
+    property <length> art: max(160px, min(min(geo-h - 380px, (root.wide ? root.width - 420px : root.width) * 0.5), 460px));
+    property <length> row-w: min(720px, col-w);
+
+    // Backdrop: the cover's colours, soft, under a darkening gradient.
+    TouchArea { }
+    if root.now.has-artwork : Image {
+        x: -root.width * 0.1;
+        y: -root.height * 0.1;
+        width: root.width * 1.2;
+        height: root.height * 1.2;
+        source: root.now.backdrop;
+        image-fit: fill;
+        image-rendering: smooth;
+        opacity: 0.85;
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, #00000026 0%, #0000008c 100%);
+    }
+
+    // Top bar.
+    GlassCircle {
+        x: Theme.space-xl;
+        y: 40px;
+        symbol: "chevron.down";
+        tip: "Close (Esc)";
+        clicked => { root.close(); }
+    }
+    if Pages.queue-title != "" : Rectangle {
+        x: 96px;
+        y: 40px;
+        width: root.width - 192px;
+        height: 34px;
+        NPText {
+            y: 0;
+            width: parent.width;
+            height: 14px;
+            text: "PLAYING FROM";
+            size: 10.5px;
+            weight: 600;
+            letter-spacing: 0.8px;
+            color: #ffffff8c;
+            horizontal-alignment: center;
+        }
+        NPText {
+            y: 15px;
+            width: parent.width;
+            height: 19px;
+            text: Pages.queue-title;
+            size: 13px;
+            weight: 600;
+            horizontal-alignment: center;
+        }
+    }
+    GlassCircle {
+        x: root.width - Theme.space-xl - self.width;
+        y: 40px;
+        symbol: "list.bullet";
+        on: root.queue-on;
+        tip: "Up Next";
+        clicked => { root.toggle-queue(); }
+    }
+
+    // Nothing playing.
+    if !root.now.present : Rectangle {
+        y: root.top-h;
+        height: root.geo-h;
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.space-s;
+            Icon { name: "music.note"; size: 34; color: #ffffff59; }
+            NPText {
+                width: root.width;
+                text: "Nothing playing";
+                size: 15px;
+                weight: 600;
+                color: #ffffff8c;
+                horizontal-alignment: center;
+            }
+        }
+    }
+
+    // The player column.
+    if root.now.present : Rectangle {
+        x: root.side;
+        y: root.top-h;
+        width: root.col-w;
+        height: root.col-h;
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.space-xl;
+            // The cover (smaller while paused, like the spring in SwiftUI).
+            Rectangle {
+                height: root.art;
+                Artwork {
+                    property <float> k: root.now.playing ? 1 : 0.94;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: root.art * k;
+                    height: self.width;
+                    radius: 16px;
+                    source: root.now.has-artwork-large ? root.now.artwork-large : root.now.artwork;
+                    has-source: root.now.has-artwork || root.now.has-artwork-large;
+                    placeholder-fill: #ffffff19;
+                    placeholder-ink: #ffffff3f;
+                    drop-shadow-blur: 30px;
+                    drop-shadow-offset-y: 16px;
+                    drop-shadow-color: #00000073;
+                    animate width { duration: 450ms; easing: ease-out; }
+                }
+            }
+            // Title and artist, like, repost, more.
+            Rectangle {
+                height: 64px;
+                Rectangle {
+                    x: (parent.width - root.row-w) / 2;
+                    width: root.row-w;
+                    VerticalLayout {
+                        x: 0;
+                        width: parent.width - actions.width - Theme.space-l;
+                        alignment: center;
+                        spacing: 4px;
+                        NPText {
+                            text: root.now.title;
+                            size: 24px;
+                            weight: 700;
+                            height: 30px;
+                        }
+                        Rectangle {
+                            height: 20px;
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 4px;
+                                artist := NPText {
+                                    text: root.now.artist;
+                                    size: 15px;
+                                    color: artist-touch.has-hover ? #ffffffd8 : #ffffff8c;
+                                }
+                                if root.now.verified : VerticalLayout {
+                                    alignment: center;
+                                    VerifiedBadge { size: 15px; }
+                                }
+                            }
+                            artist-touch := TouchArea {
+                                width: artist.width;
+                                mouse-cursor: pointer;
+                                clicked => { root.open-artist(); }
+                            }
+                        }
+                    }
+                    actions := HorizontalLayout {
+                        x: parent.width - self.width;
+                        y: (parent.height - self.height) / 2;
+                        width: 3 * 34px;
+                        height: 34px;
+                        spacing: 0px;
+                        Rectangle {
+                            width: 34px;
+                            visible: !root.now.local;
+                            Icon {
+                                width: 100%;
+                                height: 100%;
+                                name: root.now.liked ? "heart.fill" : "heart";
+                                size: 20;
+                                weight: "medium";
+                                color: root.now.liked ? Theme.accent : #ffffff8c;
+                            }
+                            TipTouch {
+                                tip: root.now.liked ? "Unlike" : "Like";
+                                mouse-cursor: pointer;
+                                clicked => { root.toggle-like(); }
+                            }
+                        }
+                        Rectangle {
+                            width: 34px;
+                            visible: !root.now.local;
+                            Icon {
+                                width: 100%;
+                                height: 100%;
+                                name: "arrow.2.squarepath";
+                                size: 18;
+                                weight: "semibold";
+                                color: root.now.reposted ? Theme.accent : #ffffff8c;
+                            }
+                            TipTouch {
+                                tip: "Repost";
+                                mouse-cursor: pointer;
+                                clicked => { Pages.action("repost-now"); }
+                            }
+                        }
+                        Rectangle {
+                            width: 34px;
+                            Icon {
+                                width: 100%;
+                                height: 100%;
+                                name: "ellipsis.circle";
+                                size: 20;
+                                color: #ffffff8c;
+                            }
+                            TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { more.open(0px, parent.height + 2px); }
+                            }
+                            more := ContextMenu {
+                                x: 0px;
+                                y: 0px;
+                                kind: "now";
+                            }
+                        }
+                    }
+                }
+            }
+            // The waveform with the elapsed and remaining times under it.
+            Rectangle {
+                height: 84px + 6px + 14px;
+                Rectangle {
+                    x: (parent.width - root.row-w) / 2;
+                    width: root.row-w;
+                    Waveform {
+                        y: 0;
+                        height: 84px;
+                        bar: 3px;
+                        gap: 1.5px;
+                        reflection: 0.3;
+                        ink: #ffffff;
+                        generation: root.waveform-generation;
+                        duration-ms: root.now.duration-ms;
+                        comments: root.comments;
+                        progress: root.progress;
+                        buffered: root.progress;
+                        seek(f) => { root.seek(f); }
+                    }
+                    UText {
+                        y: 84px + 6px;
+                        height: 14px;
+                        width: 80px;
+                        text: root.elapsed;
+                        style: Theme.player-time;
+                        color: #ffffff8c;
+                    }
+                    UText {
+                        x: parent.width - self.width;
+                        y: 84px + 6px;
+                        height: 14px;
+                        width: 80px;
+                        text: root.now.duration;
+                        style: Theme.player-time;
+                        color: #ffffff8c;
+                        horizontal-alignment: right;
+                    }
+                }
+            }
+            // Transport: shuffle · previous · play · next · repeat, volume at the right end.
+            Rectangle {
+                height: 64px;
+                Rectangle {
+                    x: (parent.width - root.row-w) / 2;
+                    width: root.row-w;
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 32px;
+                        NPTransportButton {
+                            y: (parent.height - self.height) / 2;
+                            symbol: "shuffle";
+                            on: root.now.shuffle;
+                            tip: (root.now.shuffle ? "Shuffle on (" : "Shuffle off (") + Tip.cmd + "S)";
+                            clicked => { root.toggle-shuffle(); }
+                        }
+                        NPTransportButton {
+                            y: (parent.height - self.height) / 2;
+                            symbol: "backward.fill";
+                            tip: "Previous (" + Tip.cmd + "←)";
+                            clicked => { root.previous(); }
+                        }
+                        Rectangle {
+                            width: 64px;
+                            height: 64px;
+                            border-radius: 32px;
+                            background: play-touch.pressed ? #ffffffb8 : #ffffffd8;
+                            Icon {
+                                width: 100%;
+                                height: 100%;
+                                name: root.now.playing ? "pause.fill" : "play.fill";
+                                size: 25.6;
+                                weight: "bold";
+                                color: #1e1e1e;
+                                dx: root.now.playing ? 0px : 64px * 0.03;
+                            }
+                            accessible-role: button;
+                            accessible-label: root.now.playing ? "Pause" : "Play";
+                            play-touch := TipTouch {
+                                tip: (root.now.playing ? "Pause" : "Play") + " (Space)";
+                                clicked => { root.toggle-play(); }
+                            }
+                        }
+                        NPTransportButton {
+                            y: (parent.height - self.height) / 2;
+                            symbol: "forward.fill";
+                            tip: "Next (" + Tip.cmd + "→)";
+                            clicked => { root.next(); }
+                        }
+                        NPTransportButton {
+                            y: (parent.height - self.height) / 2;
+                            symbol: root.now.repeat-mode == 2 ? "repeat.1" : "repeat";
+                            on: root.now.repeat-mode != 0;
+                            tip: "Repeat: " + (root.now.repeat-mode == 1 ? "all" : root.now.repeat-mode == 2 ? "one" : "off") + " (" + Tip.cmd + "R)";
+                            clicked => { root.cycle-repeat(); }
+                        }
+                    }
+                    // VolumeControl(showsSlider: true), trailing.
+                    if root.row-w > 560px : Rectangle {
+                        x: parent.width - self.width;
+                        width: 20px + Theme.space-s + Theme.player-bar-right-volume-slider-width;
+                        height: parent.height;
+                        Rectangle {
+                            x: 0;
+                            y: (parent.height - self.height) / 2;
+                            width: 20px;
+                            height: 20px;
+                            Icon {
+                                width: 100%;
+                                height: 100%;
+                                name: root.now.muted || root.now.volume == 0 ? "speaker.slash.fill"
+                                    : root.now.volume < 0.34 ? "speaker.wave.1.fill"
+                                    : root.now.volume < 0.67 ? "speaker.wave.2.fill" : "speaker.wave.3.fill";
+                                size: 13;
+                                weight: "semibold";
+                                color: #ffffff8c;
+                            }
+                            TipTouch {
+                                tip: root.now.muted ? "Unmute" : "Mute";
+                                clicked => { root.toggle-mute(); }
+                            }
+                        }
+                        VolumeSlider {
+                            x: 20px + Theme.space-s;
+                            y: (parent.height - self.height) / 2;
+                            value: root.now.muted ? 0 : root.now.volume;
+                            changed(v) => { root.volume-changed(v); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Up Next beside the cover.
+    if root.wide : QueuePanel {
+        x: root.width - root.side - root.queue-w;
+        y: root.top-h + Theme.space-l;
+        width: root.queue-w;
+        height: root.geo-h - Theme.space-xl - 2 * Theme.space-l;
+        border-radius: 18px;
+        fg: #ffffffd8;
+        fg2: #ffffff8c;
+        fg3: #ffffff3f;
+        hover: #ffffff14;
+        art-fill: #ffffff19;
+        art-ink: #ffffff3f;
+        card: #00000059;
+        card-edge: #ffffff1f;
+        rule: #ffffff19;
+    }
+}

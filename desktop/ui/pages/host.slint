@@ -1,0 +1,93 @@
+// The detail column for every page but Liked Tracks (that one stays in app.slint, where
+// its layout is tuned for parity with the SwiftUI captures).
+import { Theme, Look } from "../look.slint";
+import { Pages, PageKind } from "data.slint";
+import { PlaylistsPage, FollowingPage, HistoryPage, DownloadsPage, LocalFilesPage, UnavailablePage } from "library.slint";
+import { HomePage, FeedPage, ChartsPage, SearchPage } from "discover.slint";
+import { PlaylistPage, TrackPage, ProfilePage } from "detail.slint";
+import { EqualizerPage } from "equalizer.slint";
+
+export component PageHost inherits Rectangle {
+    clip: true;
+    if Pages.kind == PageKind.home : HomePage { }
+    if Pages.kind == PageKind.feed : FeedPage { }
+    if Pages.kind == PageKind.charts : ChartsPage { }
+    if Pages.kind == PageKind.search : SearchPage { }
+    if Pages.kind == PageKind.profile || Pages.kind == PageKind.user : ProfilePage { }
+    if Pages.kind == PageKind.playlists : PlaylistsPage { }
+    if Pages.kind == PageKind.albums : PlaylistsPage { albums: true; }
+    if Pages.kind == PageKind.following : FollowingPage { }
+    if Pages.kind == PageKind.history : HistoryPage { }
+    if Pages.kind == PageKind.unavailable : UnavailablePage { }
+    if Pages.kind == PageKind.downloads : DownloadsPage { }
+    if Pages.kind == PageKind.local-files : LocalFilesPage { }
+    // A folder dragged over Local Files (the Mac app draws a dashed accent outline).
+    if Pages.kind == PageKind.local-files && Pages.drop-targeted : Rectangle {
+        x: Theme.space-l;
+        y: Theme.space-l;
+        width: parent.width - 2 * Theme.space-l;
+        height: parent.height - 2 * Theme.space-l - Look.bottom-clearance;
+        border-radius: Theme.radius-l;
+        border-width: 3px;
+        border-color: Theme.accent;
+    }
+    if Pages.kind == PageKind.equalizer : EqualizerPage { }
+    if Pages.kind == PageKind.playlist : PlaylistPage { }
+    if Pages.kind == PageKind.track : TrackPage { }
+    // A scrollbar (a Linux ask; macOS scrolls bare), as the likes page's in app.slint:
+    // the grip is the visible share of the content, at least 28 pt. It lives here, not
+    // in PageScroll: a Slint 1.18 inheritance bug leaves a conditional child of an
+    // inherited component without an item-tree slot — it instantiates but is never
+    // rendered or found. It reads the page's metrics and drives it through the
+    // scroll-token channel PageScroll already consumes. One stable full-height
+    // TouchArea: a press inside the grip drags it, anywhere else jumps there (the area
+    // cannot move with the grip: its own coordinates would scroll with it).
+    if Pages.page-content-height > Pages.page-height : bar := Rectangle {
+        property <length> track-w: ta.has-hover || ta.pressed ? 9px : 5px;
+        property <bool> dragging: ta.pressed && bar.grabbed-grip;
+        property <bool> grabbed-grip: false;
+        property <length> drag-start-mouse-y: 0;
+        property <length> drag-start-scroll-y: 0;
+        property <length> grip-height: max(parent.height / Pages.page-content-height * parent.height, 28px);
+        property <length> travel: parent.height - self.grip-height;
+        x: parent.width - self.track-w;
+        width: self.track-w;
+        height: parent.height;
+        animate width { duration: 90ms; }
+        grip := Rectangle {
+            y: min(max(-Pages.scroll-y / Pages.page-content-height * parent.height, 0px), parent.height - self.height);
+            height: bar.grip-height;
+            border-radius: self.width / 2;
+            background: Theme.secondary.with-alpha(ta.has-hover || bar.dragging ? 0.85 : 0.5);
+        }
+        ta := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            pointer-event(ev) => {
+                if ev.kind == PointerEventKind.down {
+                    bar.grabbed-grip = self.mouse-y >= grip.y && self.mouse-y <= grip.y + bar.grip-height;
+                    bar.drag-start-mouse-y = self.mouse-y;
+                    bar.drag-start-scroll-y = Pages.scroll-y;
+                }
+                if ev.kind == PointerEventKind.up {
+                    bar.grabbed-grip = false;
+                }
+            }
+            clicked => {
+                // Jump (a grip click re-jumps to where it already is): put the grabbed
+                // point of the grip where the click landed.
+                if bar.travel > 0px {
+                    Pages.scroll-delta = min(0px, max((self.mouse-y - grip.height / 2) / bar.travel * (Pages.page-height - Pages.page-content-height), Pages.page-height - Pages.page-content-height)) - Pages.scroll-y;
+                    Pages.scroll-token += 1;
+                }
+            }
+            moved => {
+                if bar.grabbed-grip && bar.travel > 0px {
+                    let dy = self.mouse-y - bar.drag-start-mouse-y;
+                    Pages.scroll-delta = min(0px, max(bar.drag-start-scroll-y + dy / bar.travel * (Pages.page-height - Pages.page-content-height), Pages.page-height - Pages.page-content-height)) - Pages.scroll-y;
+                    Pages.scroll-token += 1;
+                }
+            }
+        }
+    }
+}

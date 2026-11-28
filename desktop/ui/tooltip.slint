@@ -1,0 +1,154 @@
+// Hover tooltips (SwiftUI's `.help("…")`, AppKit's NSToolTip). Slint has none, so a control's
+// TouchArea becomes a `TipTouch` with a `tip` text; after the pointer rests on it for a
+// moment the text appears in `TooltipLayer`, the last child of the window, next to the
+// pointer. Pressing or leaving hides it; the next tip after one was just visible comes
+// quicker, as AppKit does while the pointer sweeps along a toolbar.
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+
+export global Tip {
+    /// What the layer shows, and where (the pointer, in window coordinates).
+    in-out property <string> text;
+    in-out property <bool> shown;
+    in-out property <length> at-x;
+    in-out property <length> at-y;
+    /// A tip was visible a moment ago: the next one waits less.
+    in-out property <bool> warm;
+    /// How a shortcut reads in a tip (src/main.rs): "⌘" / "Ctrl+", "⌥⌘" / "Alt+Ctrl+",
+    /// "⌘⇧" / "Ctrl+Shift+" (Swift's help texts spell them with the Mac glyphs).
+    in-out property <string> cmd: "⌘";
+    in-out property <string> opt-cmd: "⌥⌘";
+    in-out property <string> cmd-shift: "⌘⇧";
+
+    /// Rest time before the first tip, and between tips while `warm`.
+    out property <duration> delay: 700ms;
+    out property <duration> warm-delay: 120ms;
+    /// How long after the last tip went away the next one still comes quickly.
+    out property <duration> warm-for: 1500ms;
+
+    public function hide() {
+        if root.shown {
+            root.shown = false;
+            root.warm = true;
+        }
+    }
+}
+
+/// A TouchArea that also shows `tip` when the pointer rests on it (the control's other
+/// callbacks and properties are the TouchArea's own).
+export component TipTouch inherits TouchArea {
+    in property <string> tip;
+    /// The tip was shown by this area (so only it takes it away), and the rest is spent
+    /// until the pointer leaves and comes back (a press hides it for good).
+    property <bool> mine;
+    property <bool> spent;
+
+    function dismiss() {
+        if root.mine {
+            root.mine = false;
+            Tip.hide();
+        }
+    }
+    changed has-hover => {
+        if !root.has-hover {
+            root.spent = false;
+            root.dismiss();
+        }
+    }
+    changed pressed => {
+        if root.pressed {
+            root.spent = true;
+            root.dismiss();
+        }
+    }
+    // A different text while the pointer stays (Like → Unlike) swaps in place; no text at
+    // all (a row's area, with the pointer off the part that has one) takes the tip away and
+    // arms the next one.
+    changed tip => {
+        if root.tip == "" {
+            root.spent = false;
+            root.dismiss();
+        } else if root.mine {
+            Tip.text = root.tip;
+        }
+    }
+    Timer {
+        running: root.has-hover && !root.pressed && !root.spent && root.enabled && root.tip != "";
+        interval: Tip.warm ? Tip.warm-delay : Tip.delay;
+        triggered => {
+            root.spent = true;
+            root.mine = true;
+            Tip.text = root.tip;
+            Tip.at-x = root.absolute-position.x + root.mouse-x;
+            Tip.at-y = root.absolute-position.y + root.mouse-y;
+            Tip.shown = true;
+        }
+    }
+}
+
+/// The tooltip itself: a small card with the text (callout, one line up to 280 pt, then
+/// wrapped), kept inside the window, below and right of the pointer or above it when
+/// there is no room below.
+export component TooltipLayer inherits Rectangle {
+    // Whatever moves the page under a resting pointer takes the tip with it (a scrolled or
+    // replaced row's area is gone without a leave event).
+    in property <length> scroll-y;
+    in property <string> page;
+    in property <int> sheet;
+    in property <bool> now-playing;
+    in property <bool> menu-open;
+    changed scroll-y => { Tip.hide(); }
+    changed page => { Tip.hide(); }
+    changed sheet => { Tip.hide(); }
+    changed now-playing => { Tip.hide(); }
+    changed menu-open => { Tip.hide(); }
+    Timer {
+        running: Tip.warm && !Tip.shown;
+        interval: Tip.warm-for;
+        triggered => { Tip.warm = false; }
+    }
+
+    if Tip.shown : card := Rectangle {
+        property <length> pad-x: 7px;
+        property <length> pad-y: 3px;
+        property <length> margin: 4px;
+        property <length> text-w: min(natural.preferred-width + 1px, 280px);
+        width: text-w + 2 * pad-x;
+        height: wrapped.preferred-height + 2 * pad-y;
+        x: max(margin, min(Tip.at-x + 4px, root.width - self.width - margin));
+        y: Tip.at-y + 20px + self.height + margin > root.height ? max(margin, Tip.at-y - self.height - 6px) : Tip.at-y + 20px;
+        border-radius: Theme.radius-xs + 1px;
+        background: Look.tooltip-fill;
+        border-width: 0.5px;
+        border-color: Look.tooltip-border;
+        drop-shadow-blur: 6px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000033;
+        // Measuring: the one-line width of the text decides how wide the card gets, and
+        // its height is that of the text wrapped to that width.
+        natural := UText {
+            visible: false;
+            text: Tip.text;
+            style: Theme.callout;
+        }
+        wrapped := UText {
+            visible: false;
+            width: card.text-w;
+            text: Tip.text;
+            style: Theme.callout;
+            wrap: word-wrap;
+        }
+        UText {
+            x: card.pad-x;
+            y: card.pad-y;
+            width: card.text-w;
+            height: wrapped.preferred-height;
+            text: Tip.text;
+            style: Theme.callout;
+            color: Theme.label;
+            wrap: word-wrap;
+            overflow: clip;
+            vertical-alignment: top;
+        }
+    }
+}

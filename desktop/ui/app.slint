@@ -1,0 +1,1283 @@
+// SwiftCloud desktop, first slice: the Liked Tracks window (sidebar, toolbar, page
+// header, track list, player bar). Data comes from the Rust Model (fixture backend for
+// now); every value that is not data comes from Theme (design/tokens.json) or Look.
+import { Theme, Look } from "look.slint";
+import { Icon, Icons, IconInfo } from "icon.slint";
+import { UText } from "text.slint";
+import { Sidebar, SidebarEntry, SidebarKind, Account } from "sidebar.slint";
+import { Toolbar } from "toolbar.slint";
+import { PageHeader, FilterBar, SelectAllBar, HeaderAction } from "page-header.slint";
+import { TrackRow, TrackItem } from "track-row.slint";
+import { PlayerBar, NowPlaying, WaveData } from "player-bar.slint";
+import { NowPlayingView } from "now-playing.slint";
+import { CalibrationWindow, CalibRow } from "calibrate.slint";
+import { Toast } from "toast.slint";
+import { TooltipLayer, Tip } from "tooltip.slint";
+import { Palette } from "std-widgets.slint";
+import { Pages, PageKind, PageTrack, RowSpan, Card, ShelfData, StatItem, HeroData, FeedItem, GenreTile, CommentItem, LikerItem, UnavailableRow, DownloadRow, EqBandItem, EqGridLine, EqView, QueueRow, LabeledValue, AccountRow } from "pages/data.slint";
+import { PageHost } from "pages/host.slint";
+import { TrackMenuPopup, RowWindow } from "pages/parts.slint";
+import { ContextMenu } from "context-menu.slint";
+import { AppMenuBar } from "menubar.slint";
+import { WelcomeSheet } from "welcome.slint";
+import { WaveComment } from "wave-hover.slint";
+import { QueuePanel, SignInSheet, AccountSheet, SettingsSheet, SheetMotion, ConfirmDialog, TextDialogSheet, ConfirmDialogSheet, PickPlaylistSheet } from "overlays.slint";
+import { Chip, EmptyInfo, EmptyState, LoadingState } from "widgets.slint";
+import "../assets/fonts/SF-Pro.ttf";
+
+export { Tip, Palette, CalibrationWindow, CalibRow, Theme, Look, Icons, IconInfo, WaveData, SidebarEntry, SidebarKind, Account, HeaderAction, TrackItem, NowPlaying, WaveComment }
+export { Pages, PageKind, PageTrack, RowSpan, Card, ShelfData, StatItem, HeroData, FeedItem, GenreTile, CommentItem, LikerItem, UnavailableRow, DownloadRow, EqBandItem, EqGridLine, EqView, QueueRow, LabeledValue, AccountRow, Chip, EmptyInfo }
+
+/// Liked Tracks' row menu: TrackMenuPopup at a point of the list (a popup can't sit in
+/// the window component's conditional page, so it lives in a component of its own).
+component LikesMenu inherits Rectangle {
+    in property <int> index;
+    in property <bool> liked;
+    in property <bool> reposted;
+    in property <bool> downloaded;
+    in property <length> at-x;
+    in property <length> at-y;
+    width: 0px;
+    height: 0px;
+    public function show() {
+        popup.show();
+    }
+    popup := TrackMenuPopup {
+        x: root.at-x;
+        y: root.at-y;
+        list: "likes";
+        index: root.index;
+        liked: root.liked;
+        reposted: root.reposted;
+        downloaded: root.downloaded;
+        local: false;
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "SwiftCloud";
+    // Taskbar / window-switcher icon on Linux and Windows (macOS uses the bundle's).
+    icon: @image-url("../packaging/linux/swiftcloud.png");
+    preferred-width: 1320px;
+    preferred-height: 860px;
+    min-width: Theme.window-min-width;
+    min-height: Theme.window-min-height;
+    background: Look.window-background;
+    default-font-family: Look.family(Theme.font-family, false);
+
+    in property <[SidebarEntry]> sidebar-entries;
+    in property <Account> account;
+    in property <string> page-title: "Liked Tracks";
+    in property <string> page-subtitle;
+    in property <[HeaderAction]> header-actions;
+    /// The last likes sync failed (the orange line under the filter bar); empty: it didn't.
+    in property <string> likes-error;
+    in property <[TrackItem]> tracks;
+    in property <length> number-width: 26px;
+    in property <string> select-all-label;
+    in property <int> select-all-state;
+    in property <string> sort-title: "Recently Added";
+    in property <[string]> sort-options: ["Recently Added", "Title", "Artist", "Duration", "Most Played"];
+    in property <NowPlaying> now;
+    /// The player's position (0…1) and time played. Not in `now`: they move with every
+    /// playback tick, and a change of `now` redraws everything that reads it (the bar's
+    /// cover, title and buttons, the full-screen player's artwork), not just the waveform.
+    in property <float> now-progress;
+    in property <string> now-elapsed: "0:00";
+    in property <int> waveform-generation;
+    in-out property <string> filter-query;
+    in-out property <string> search-text;
+    /// Autocomplete under the sidebar field.
+    in property <[string]> search-suggestions;
+
+    // Text measurement for the Rust side (truncation like CoreText): set measure-text,
+    // read measure-width; the binding evaluates on read.
+    in-out property <string> measure-text;
+    out property <length> measure-width: measure.preferred-width;
+
+    callback sidebar-select(int);
+    callback search(string);
+    /// Every keystroke in the sidebar field (suggestions follow it).
+    callback search-edited(string);
+    callback header-action(int);
+    callback sort-picked(int);
+    /// Every keystroke in Liked Tracks' filter field.
+    callback filter-edited(string);
+    callback toggle-select-all();
+    callback play-track(int);
+    callback toggle-like(int);
+    callback toggle-pick(int);
+    callback player-toggle-play();
+    callback player-previous();
+    callback player-next();
+    callback player-toggle-shuffle();
+    callback player-cycle-repeat();
+    callback player-toggle-like();
+    callback player-seek(float);
+    callback player-toggle-mute();
+    callback player-volume(float);
+    callback player-volume-step(float);
+    /// Seconds relative to the position.
+    callback player-skip(float);
+    callback toast-dismissed();
+    callback toast-action();
+
+    /// Transient message above the player bar (engine errors); empty hides it.
+    in property <string> toast-text;
+    in property <bool> toast-error;
+    /// The toast's button ("Connect"); empty: none.
+    in property <string> toast-button;
+
+    // Self-update (src/updater.rs): File › Check for Updates…, and the capsule that says a
+    // new version is ready (Restart) or available (Download). It stays until dismissed.
+    callback check-updates();
+    callback update-action();
+    callback update-dismissed();
+    in property <string> update-text;
+    in property <string> update-button;
+
+    // The first launch's welcome card (welcome.slint); src/main.rs decides whether it shows
+    // and remembers "Don't show this again" (`welcome-continue`'s argument).
+    in-out property <bool> welcome-shown;
+    in-out property <bool> welcome-dont-show: true;
+    callback welcome-continue(bool);
+    callback welcome-profile();
+
+    // Navigation (src/nav.rs): back / forward, the account card, the sign-in button.
+    in property <bool> can-back;
+    in property <bool> can-forward;
+    in property <bool> eq-active;
+    /// The equalizer is switched on (Playback > Equalizer).
+    in property <bool> eq-enabled;
+    /// The player bar's equalizer button tooltip.
+    in property <string> eq-tip;
+    /// Where Slint draws the menu bar itself (not macOS / Windows) it takes a row of the
+    /// window; hidden, the shortcuts still work. Screenshot runs hide it.
+    in property <bool> menu-bar-visible: true;
+    /// The window draws its own menu bar (ui/menubar.slint): Windows and Linux, where the
+    /// native MenuBar shows nothing and fires no shortcuts. Rust sets it; fixture and
+    /// parity runs keep the plain captures. macOS keeps its system bar (false).
+    in property <bool> menu-in-window: false;
+    /// The menu bar hides (a Linux-only ask: macOS and Windows have the system's bar) and
+    /// shows while Alt or Ctrl is held — a lone press is no shortcut, so it reaches the
+    /// FocusScope — and one of its own menus keeps it. Other popups don't: a track's …
+    /// menu must not summon File/View/Playback/Go. The builtin MenuBar only knows visible,
+    /// so the native bar pops rather than slides; the drawn one slides (menu-t). Only the
+    /// drawn bar's window (menu-in-window) springs: macOS's bar is the system's.
+    property <bool> menu-shown: root.menu-in-window && (root.menu-revealed || Pages.app-menu-open);
+    /// Ctrl or Alt is down (the keys FocusScope tracks it).
+    in-out property <bool> menu-revealed: false;
+    /// The drawn bar's row 0…1 as it comes and goes.
+    property <float> menu-t: root.menu-shown ? 1.0 : 0.0;
+    animate menu-t { duration: 120ms; }
+    /// The row the menu bar occupies now: 0 while hidden (the toolbar takes the top); the
+    /// system bar of macOS never takes a row.
+    out property <length> menu-row-height: root.menu-in-window ? 40px * root.menu-t : 0px;
+    callback nav-back();
+    callback nav-forward();
+    callback account-clicked();
+    /// The toolbar's empty space: move the window / its title-bar double-click.
+    callback window-drag();
+    callback window-double-clicked();
+
+    /// Light or dark: 0 follows the system (live), 1 light, 2 dark (--light, --dark and the
+    /// parity / screenshot runs, which keep their look).
+    in property <int> appearance: 0;
+    property <bool> system-dark: Palette.color-scheme == ColorScheme.dark;
+    property <bool> dark: root.appearance == 2 || (root.appearance == 0 && root.system-dark);
+    changed dark => { Theme.dark = root.dark; }
+
+    // The waveforms on pages follow the player.
+    changed now-progress => { Pages.progress = root.now-progress; }
+    changed now-elapsed => { Pages.elapsed = root.now-elapsed; }
+    changed now => { root.sync-menu(); }
+    // What the menu bar reads of the player. `now` changes with every tick of playback (its
+    // progress), and the native menu bar is rebuilt whenever anything it reads is dirty: a
+    // rebuild closes an open menu. These are plain properties, set only when the value
+    // differs, so a tick leaves the menus alone (see menu_tests.rs).
+    out property <bool> menu-playing;
+    out property <bool> menu-present;
+    out property <bool> menu-shuffle;
+    out property <bool> menu-muted;
+    out property <int> menu-repeat;
+    // The Account menu's state, mirrored the same way (Rust sets the globals on every
+    // account refresh; the menu reads these, which change only when the value does).
+    out property <bool> menu-signed-in;
+    property <bool> account-now: Pages.signed-in;
+    changed account-now => { if root.menu-signed-in != self.account-now { root.menu-signed-in = self.account-now; } }
+    function sync-menu() {
+        if root.menu-playing != now.playing { root.menu-playing = now.playing; }
+        if root.menu-present != now.present { root.menu-present = now.present; }
+        if root.menu-shuffle != now.shuffle { root.menu-shuffle = now.shuffle; }
+        if root.menu-muted != now.muted { root.menu-muted = now.muted; }
+        if root.menu-repeat != now.repeat-mode { root.menu-repeat = now.repeat-mode; }
+    }
+    // Dragged rows scroll the page near its edges relative to the window.
+    init => {
+        Pages.window-height = self.height;
+        root.sync-menu();
+        root.menu-signed-in = Pages.signed-in;
+    }
+    changed height => { Pages.window-height = self.height; }
+
+    /// The sidebar's width: dragged between `Theme.sidebar-min-width` and `-max-width` by its
+    /// edge (RootView's `navigationSplitViewColumnWidth`), restored at launch by Rust.
+    in-out property <length> sidebar-w: Theme.sidebar-width;
+    /// The drag ended: the width to remember.
+    callback sidebar-resized(length);
+    /// The sidebar column is collapsed (NavigationSplitView's toggle: the toolbar button,
+    /// View > Hide Sidebar, ⌃⌘S). The column slides out and the detail takes its width.
+    in-out property <bool> sidebar-hidden: false;
+    /// 1 shown, 0 hidden: the slide of the column (AppKit's sidebar animation is ~0.25 s).
+    property <float> sidebar-t: root.sidebar-hidden ? 0 : 1;
+    animate sidebar-t { duration: 250ms; easing: ease-in-out; }
+    /// The width the sidebar column occupies now: what the page, toolbar and materials lay out
+    /// against. `sidebar-w` stays the width it opens at.
+    property <length> shown-w: sidebar-w * sidebar-t;
+    property <length> page-w: root.width - shown-w;
+    public function toggle-sidebar() {
+        root.sidebar-hidden = !root.sidebar-hidden;
+    }
+
+    // macOS native materials (src/macos.rs): the sidebar, toolbar and player bar regions
+    // the window's material views cover (the window-background material fills the rest).
+    // The views follow the window size themselves; these follow the layout.
+    out property <length> material-sidebar-width: shown-w;
+    out property <length> material-toolbar-height: root.menu-row-height + Theme.window-toolbar-height;
+    out property <length> material-bar-height: Theme.player-bar-height;
+    callback materials-changed();
+    changed material-sidebar-width => { root.materials-changed(); }
+    changed material-toolbar-height => { root.materials-changed(); }
+    changed material-bar-height => { root.materials-changed(); }
+    // List geometry (TrackList.swift): 8 pt list content inset + row insets.
+    property <length> inset: Theme.track-list-list-content-inset;
+    property <length> gutter: Theme.space-page;
+    property <bool> compact: page-w < Theme.track-list-compact-below-width;
+
+    // Playback shortcuts (the Mac app's Playback menu; Slint's `control` is ⌘ on macOS).
+    // Holds the focus unless a text field takes it; Escape and clicks outside text
+    // fields give it back (src/focus.rs).
+    forward-focus: keys;
+    public function focus-shortcuts() {
+        keys.focus();
+    }
+    /// Go menu / ⌘1–7: a page, with the full-screen player out of the way.
+    function go(key: string) {
+        Pages.show-now-playing = false;
+        Pages.open(key);
+    }
+    /// ⌘F: the Search page, and the cursor in the sidebar field.
+    public function focus-search() {
+        // The field lives in the sidebar: bring it back first.
+        root.sidebar-hidden = false;
+        root.go("search");
+        sidebar.focus-search();
+    }
+    keys := FocusScope {
+        width: 0;
+        height: 0;
+        key-pressed(e) => {
+            // The menu bar shows while Alt or F10 is held (menu-shown): a lone press is no
+            // shortcut, so it lands here. Its release hides it again. Only the drawn bar's
+            // window springs (macOS's bar is the system's, and nothing of this runs there).
+            // Ctrl doesn't spring it: Ctrl is busy elsewhere (shortcuts, Ctrl+click), and
+            // the bar flashing over every Ctrl press is the bar getting in the way.
+            if root.menu-in-window && (e.text == Key.Alt || e.text == Key.F10) {
+                root.menu-revealed = true;
+                return accept;
+            }
+            // The welcome card is modal: Return is its Continue, and no other key reaches the
+            // window behind it (Alt still shows the menus its tip is about).
+            if root.welcome-shown {
+                if e.text == Key.Return {
+                    root.welcome-shown = false;
+                    root.welcome-continue(root.welcome-dont-show);
+                }
+                return accept;
+            }
+            // The app menu's shortcuts (the MenuBar's items, the drawn bar's commands):
+            // macOS's native bar answers them itself; the drawn one cannot register keys,
+            // so the FocusScope does (menu-in-window: Windows and Linux).
+            if root.menu-in-window {
+                if e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta {
+                    if !e.modifiers.shift {
+                        if e.text == "n" { Pages.action("new-playlist"); return accept; }
+                        if e.text == "o" { Pages.action("add-folder"); return accept; }
+                        if e.text == "," { Pages.action("settings"); return accept; }
+                        if e.text == "s" { root.player-toggle-shuffle(); return accept; }
+                        if e.text == "r" { root.player-cycle-repeat(); return accept; }
+                        if e.text == "f" { root.focus-search(); return accept; }
+                        if e.text == "l" { root.player-toggle-like(); return accept; }
+                        if e.text == "j" { Pages.show-now-playing = false; Pages.action("go-current"); return accept; }
+                        if e.text == "[" { root.nav-back(); return accept; }
+                        if e.text == "]" { root.nav-forward(); return accept; }
+                        if e.text == Key.RightArrow { root.player-next(); return accept; }
+                        if e.text == Key.LeftArrow { root.player-previous(); return accept; }
+                        if e.text == Key.UpArrow { root.player-volume-step(0.1); return accept; }
+                        if e.text == Key.DownArrow { root.player-volume-step(-0.1); return accept; }
+                        if e.text == "1" { root.go("home"); return accept; }
+                        if e.text == "2" { root.go("feed"); return accept; }
+                        if e.text == "3" { root.go("charts"); return accept; }
+                        if e.text == "4" { root.go("likes"); return accept; }
+                        if e.text == "5" { root.go("playlists"); return accept; }
+                        if e.text == "6" { root.go("history"); return accept; }
+                        if e.text == "7" { root.go("downloads"); return accept; }
+                    } else {
+                        if e.text == "f" { Pages.show-now-playing = !Pages.show-now-playing && root.now.present; return accept; }
+                        if e.text == Key.RightArrow { root.player-skip(10); return accept; }
+                        if e.text == Key.LeftArrow { root.player-skip(-10); return accept; }
+                    }
+                }
+                if e.modifiers.alt && e.modifiers.control && !e.modifiers.meta {
+                    if e.text == "u" { Pages.show-queue = !Pages.show-queue; return accept; }
+                    if e.text == "e" { root.go("equalizer"); return accept; }
+                    if e.text == Key.DownArrow { root.player-toggle-mute(); return accept; }
+                }
+                if e.modifiers.control && e.modifiers.meta && e.text == "s" { root.toggle-sidebar(); return accept; }
+            }
+            if e.text == " " && !e.modifiers.control {
+                root.player-toggle-play();
+                return accept;
+            }
+            // The Escape that closes a context menu is spent on it: not ours, so Slint's own
+            // handling closes the popup.
+            if e.text == Key.Escape && Pages.menu-open {
+                return reject;
+            }
+            if e.text == Key.Escape && Pages.confirm.title != "" {
+                Pages.confirm-answered(false);
+                return accept;
+            }
+            if e.text == Key.Escape && Pages.sheet != 0 {
+                Pages.sheet = 0;
+                return accept;
+            }
+            if e.text == Key.Escape && Pages.show-now-playing {
+                Pages.show-now-playing = false;
+                return accept;
+            }
+            if e.text == Key.Escape && Pages.show-queue {
+                Pages.show-queue = false;
+                return accept;
+            }
+            // List selection: ↑ / ↓ move it (Shift extends), Return plays it. The ⌘ arrows are
+            // the menu's, so only the bare keys are ours.
+            if !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta {
+                if e.text == Key.UpArrow { Pages.select-move(-1, e.modifiers.shift); return accept; }
+                if e.text == Key.DownArrow { Pages.select-move(1, e.modifiers.shift); return accept; }
+                if e.text == Key.Return && Pages.selected-count > 0 { Pages.select-activate(); return accept; }
+            }
+            // The ⌘ shortcuts are the menu bar's (at the end of this window): they work with
+            // a text field focused too.
+            reject
+        }
+        // The menu bar shows while Alt or F10 is held (menu-shown): a lone press is no
+        // shortcut, so it reaches the FocusScope. Release hides it again. Only the drawn
+        // bar's window springs (macOS's bar is the system's).
+        key-released(e) => {
+            if root.menu-in-window && (e.text == Key.Alt || e.text == Key.F10) {
+                root.menu-revealed = false;
+            }
+            reject
+        }
+    }
+
+    measure := UText {
+        visible: false;
+        text: root.measure-text;
+        style: Theme.player-title;
+    }
+
+    sidebar := Sidebar {
+        // Slides out to the left with its full width (the column clips it), and is out of the
+        // way (no drawing, no focus) once away. Below the menu bar's row where there is one:
+        // its search field would sit under the row's titles otherwise.
+        x: shown-w - sidebar-w;
+        y: root.menu-row-height;
+        visible: !root.sidebar-hidden || root.sidebar-t > 0.001;
+        width: sidebar-w;
+        height: root.height - root.menu-row-height;
+        entries: root.sidebar-entries;
+        account: root.account;
+        search-text <=> root.search-text;
+        search-suggestions: root.search-suggestions;
+        search-edited(t) => { root.search-edited(t); }
+        signed-in: Pages.signed-in;
+        select(i) => { root.sidebar-select(i); }
+        search(t) => { root.search(t); }
+        account-clicked => { root.account-clicked(); }
+        sign-in => { Pages.sheet = 1; }
+        new-playlist => { Pages.action("new-playlist"); }
+        toggle-playlists => { Pages.action("toggle-playlists"); }
+    }
+
+    // With the Windows backdrop the DWM acrylic lies behind the window: the detail column
+    // paints the page colour itself, and the sidebar column stays clear for the blur.
+    if Look.backdrop : Rectangle {
+        x: shown-w;
+        y: 0;
+        width: page-w;
+        height: root.height;
+        background: Theme.content-background;
+    }
+
+    // Every other page (src/pages); Liked Tracks keeps its parity-tuned layout below.
+    if Pages.kind != PageKind.likes : PageHost {
+        x: shown-w;
+        y: root.menu-row-height + Theme.window-toolbar-height;
+        width: page-w;
+        // PageHost's scrollbars (PageScroll's `bar`) must also stop above the player
+        // bar; the page itself may run under it on Linux (macOS ends at the inset).
+        height: root.height - self.y - max(Look.page-bottom-inset, Theme.player-bar-height);
+    }
+
+    // The first sync (LoadingView), then what replaces the list: signed out, nothing liked.
+    if Pages.kind == PageKind.likes && Pages.phase == 1 : LoadingState {
+        x: shown-w;
+        y: root.menu-row-height + Theme.window-toolbar-height;
+        width: page-w;
+        height: root.height - self.y - Theme.player-bar-height;
+        label: Pages.loading-label;
+    }
+    // The page scrolls under the player bar (with native materials it ends at the bar).
+    if Pages.kind == PageKind.likes && Pages.phase != 1 && Pages.empty.show : EmptyState {
+        x: shown-w;
+        y: root.menu-row-height + Theme.window-toolbar-height;
+        width: page-w;
+        height: root.height - self.y - Theme.player-bar-height;
+        symbol: Pages.empty.symbol;
+        title: Pages.empty.title;
+        message: Pages.empty.message;
+        action: Pages.empty.action;
+        activated => { Pages.action("sign-in"); }
+    }
+    if Pages.kind == PageKind.likes && Pages.phase != 1 && !Pages.empty.show : page := Rectangle {
+        x: shown-w;
+        y: root.menu-row-height + Theme.window-toolbar-height;
+        width: page-w;
+        // The page ends above the player bar on every platform (macOS: Look's inset;
+        // Linux: the bar overlays a full-height page, so reserve it here — otherwise
+        // the scrollbar's grip and rows run under the bar).
+        height: root.height - self.y - max(Look.page-bottom-inset, Theme.player-bar-height);
+        clip: true;
+        flick := Flickable {
+            content-height: rows.y + rows.height + Look.bottom-clearance;
+            interactive: true;
+            // Dragging a row takes a track to a sidebar playlist, not the page with it (as in
+            // PageScroll); the wheel and trackpad still scroll.
+            mouse-drag-pan-enabled: false;
+            changed content-y => { Pages.scroll-y = self.content-y; }
+            property <int> scroll-request: Pages.scroll-token;
+            changed scroll-request => {
+                self.content-y = min(0px, max(self.content-y + Pages.scroll-delta, self.height - self.content-height));
+            }
+            header := PageHeader {
+                y: 0;
+                width: page-w;
+                title: root.page-title;
+                subtitle: root.page-subtitle;
+                actions: root.header-actions;
+                leading: inset + gutter;
+                trailing: inset + gutter + 1px;
+                action(i) => { root.header-action(i); }
+            }
+            filter := FilterBar {
+                y: header.height + Theme.page-header-header-to-filter-spacing;
+                width: page-w;
+                leading: inset + gutter;
+                trailing: inset + gutter + 1px;
+                query <=> root.filter-query;
+                sort-title: root.sort-title;
+                sort-options: root.sort-options;
+                sort-picked(i) => { root.sort-picked(i); }
+                edited(q) => { root.filter-edited(q); }
+            }
+            // `Label(e, systemImage: "exclamationmark.triangle")` in .callout, orange.
+            if root.likes-error != "" : HorizontalLayout {
+                x: inset + gutter;
+                y: filter.y + filter.height + Theme.space-m;
+                width: page-w - 2 * (inset + gutter) - 1px;
+                height: Theme.callout.line-height;
+                spacing: 5px;
+                Icon {
+                    name: "exclamationmark.triangle";
+                    size: 13;
+                    color: Theme.system-orange;
+                }
+                UText {
+                    text: root.likes-error;
+                    style: Theme.callout;
+                    color: Theme.system-orange;
+                    horizontal-stretch: 1;
+                }
+            }
+            select-all := SelectAllBar {
+                y: filter.y + filter.height + Theme.page-header-header-bottom-padding
+                    + (root.likes-error != "" ? Theme.space-m + Theme.callout.line-height : 0px);
+                width: page-w;
+                // The rows' own checkbox column (the rows sit 18 pt in, the box 10 pt into
+                // the row): the boxes line up exactly.
+                leading: inset + Theme.track-list-row-inset-leading + Theme.track-list-row-padding-x;
+                state: root.select-all-state;
+                label: root.select-all-label;
+                toggled => { root.toggle-select-all(); }
+            }
+            rows := Rectangle {
+                x: inset + Theme.track-list-row-inset-leading;
+                y: select-all.y + select-all.height;
+                width: page-w - 2 * inset - Theme.track-list-row-inset-leading - Theme.track-list-row-inset-trailing - 1px;
+                height: root.tracks.length * Theme.track-list-row-height;
+                // Only the rows near the window exist (RowWindow).
+                window := RowWindow {
+                    count: root.tracks.length;
+                    row-height: Theme.track-list-row-height;
+                }
+                for k in window.slots : TrackRow {
+                    property <int> i: window.row-of(k);
+                    y: i * Theme.track-list-row-height;
+                    width: rows.width;
+                    track: root.tracks[i];
+                    cover: Pages.cover("likes", i, Pages.art-generation);
+                    draggable: true;
+                    // Drag a track out onto a sidebar playlist.
+                    drag-started(dy) => {
+                        rows.drag-from = i;
+                        Pages.drag-label = root.tracks[i].title;
+                        Pages.drag-x = self.absolute-position.x;
+                        Pages.drag-y = self.absolute-position.y + dy;
+                        Pages.drag-out = true;
+                    }
+                    drag-moved(x, y) => {
+                        Pages.drag-x = x;
+                        Pages.drag-y = y;
+                    }
+                    drag-ended(dropped) => {
+                        let from = rows.drag-from;
+                        let target = Pages.drop-target;
+                        rows.drag-from = -1;
+                        Pages.drag-out = false;
+                        Pages.drop-target = -1;
+                        if dropped && from >= 0 && target >= 0 {
+                            Pages.drop-track("likes", from, target);
+                        }
+                    }
+                    compact: root.compact;
+                    number-width: root.number-width;
+                    play => { root.play-track(i); }
+                    select(shift, ctrl) => { Pages.select("likes", i, shift, ctrl); }
+                    toggle-like => { root.toggle-like(i); }
+                    toggle-pick => { root.toggle-pick(i); }
+                    menu => {
+                        rows.menu-row = i;
+                        rows.menu-x = rows.width - 220px;
+                        rows.menu-y = (i + 1) * Theme.track-list-row-height - 8px;
+                        likes-menu.show();
+                    }
+                    // Right-click: the same menu at the pointer.
+                    context-menu(x, y) => {
+                        rows.menu-row = i;
+                        rows.menu-x = x;
+                        rows.menu-y = i * Theme.track-list-row-height + y;
+                        Pages.select-for-menu("likes", i);
+                        if Pages.selected-count > 1 {
+                            likes-multi.open(rows.menu-x, rows.menu-y);
+                        } else {
+                            likes-menu.show();
+                        }
+                    }
+                }
+                // Right-click on several selected rows (Rust builds the entries).
+                likes-multi := ContextMenu {
+                    x: 0px;
+                    y: 0px;
+                    kind: "tracks";
+                    key: "likes";
+                    index: rows.menu-row;
+                }
+                // Keeps the row the arrows moved to in view.
+                property <int> reveal: Pages.reveal-token;
+                changed reveal => {
+                    if Pages.reveal-list == "likes" {
+                        let top = window.top-in-window(Pages.scroll-y) + Pages.reveal-row * Theme.track-list-row-height;
+                        let view-top = root.menu-row-height + Theme.window-toolbar-height;
+                        let view-bottom = root.height - Theme.player-bar-height;
+                        if top < view-top {
+                            Pages.scroll-delta = view-top - top;
+                            Pages.scroll-token += 1;
+                        } else if top + Theme.track-list-row-height > view-bottom {
+                            Pages.scroll-delta = view-bottom - (top + Theme.track-list-row-height);
+                            Pages.scroll-token += 1;
+                        }
+                    }
+                }
+                property <int> drag-from: -1;
+                property <int> menu-row;
+                property <length> menu-x;
+                property <length> menu-y;
+            }
+            // The row menu (⋯ or right-click) of Liked Tracks, in the list's coordinates.
+            likes-menu := LikesMenu {
+                x: rows.x;
+                y: rows.y;
+                at-x: rows.menu-x;
+                at-y: rows.menu-y;
+                index: rows.menu-row;
+                liked: root.tracks[rows.menu-row].liked;
+                reposted: root.tracks[rows.menu-row].reposted;
+                downloaded: root.tracks[rows.menu-row].downloaded;
+            }
+        }
+        // A scrollbar (a Linux ask; macOS scrolls bare), as PageScroll's: the thumb's
+        // height is the visible share of the content, at least the grip's 28 pt. It
+        // fattens and darkens on hover and drags the page: track (click jumps), thumb
+        // (grab moves proportionally), like the platform's.
+        if flick.content-height > flick.height : bar := Rectangle {
+            // The track spans the page; the grip is the visible share of the content,
+            // at least 28 pt. Hover fattens the track and darkens the grip; the track
+            // jumps on click, the grip drags proportionally, like the platform's. One
+            // stable full-height TouchArea: a press inside the grip drags it, anywhere
+            // else jumps (the area cannot move with the grip: its own coordinates
+            // would scroll with it). The viewport already ends above the player bar
+            // (page.height reserves it), so the track needs no extra clearance.
+            property <length> track-w: ta.has-hover || ta.pressed ? 9px : 5px;
+            property <bool> dragging: ta.pressed && bar.grabbed-grip;
+            property <bool> grabbed-grip: false;
+            property <length> drag-start-mouse-y: 0;
+            property <length> drag-start-content-y: 0;
+            property <length> grip-height: max(parent.height / flick.content-height * parent.height, 28px);
+            property <length> travel: parent.height - self.grip-height;
+            x: parent.width - self.track-w;
+            width: self.track-w;
+            height: parent.height;
+            animate width { duration: 90ms; }
+            grip := Rectangle {
+                y: min(max(-Pages.scroll-y / flick.content-height * parent.height, 0px), parent.height - self.height);
+                height: bar.grip-height;
+                border-radius: self.width / 2;
+                background: Theme.secondary.with-alpha(ta.has-hover || bar.dragging ? 0.85 : 0.5);
+            }
+            ta := TouchArea {
+                width: parent.width;
+                height: parent.height;
+                pointer-event(ev) => {
+                    if ev.kind == PointerEventKind.down {
+                        bar.grabbed-grip = self.mouse-y >= grip.y && self.mouse-y <= grip.y + bar.grip-height;
+                        bar.drag-start-mouse-y = self.mouse-y;
+                        bar.drag-start-content-y = flick.content-y;
+                    }
+                    if ev.kind == PointerEventKind.up {
+                        bar.grabbed-grip = false;
+                    }
+                }
+                clicked => {
+                    // Jump (a grip click re-jumps to where it already is): put the
+                    // grabbed point of the grip where the click landed.
+                    if bar.travel > 0px {
+                        flick.content-y = min(0px, max((self.mouse-y - grip.height / 2) / bar.travel * (flick.height - flick.content-height), flick.height - flick.content-height));
+                    }
+                }
+                moved => {
+                    if bar.grabbed-grip && bar.travel > 0px {
+                        let dy = self.mouse-y - bar.drag-start-mouse-y;
+                        flick.content-y = min(0px, max(bar.drag-start-content-y + dy / bar.travel * (flick.height - flick.content-height), flick.height - flick.content-height));
+                    }
+                }
+            }
+        }
+    }
+
+    // The row's own paint, under the titles: the sidebar's glass over the sidebar's
+    // width, the toolbar's fill after it — what the toolbar row below already shows.
+    // (The AppMenuBar's own rectangles never rendered: children without an explicit x
+    // end up in an implicit layout that gives them no width. The window's tree paints
+    // them fine.) The row rides menu-row-height, so the paint comes and goes with it.
+    if root.menu-in-window : Rectangle {
+        y: 0;
+        width: root.width;
+        height: root.menu-row-height;
+        Rectangle {
+            x: 0px;
+            width: shown-w;
+            height: parent.height;
+            background: Look.sidebar-background;
+        }
+        Rectangle {
+            x: shown-w;
+            width: root.width - shown-w;
+            height: parent.height;
+            background: Look.toolbar-background;
+        }
+    }
+
+    // The window's own menu bar (Windows/Linux; ui/menubar.slint): the Mac app's commands
+    // as the MenuBar above holds them, in view while Alt or Ctrl asks for it.
+    if root.menu-in-window : menu-bar := AppMenuBar {
+        y: 0;
+        width: root.width;
+        visible: root.menu-t > 0.001;
+        // The titles wait for the row to be all the way in, and leave the moment it
+        // starts back: they never ride the moving row.
+        settled: root.menu-t > 0.999;
+        sidebar-hidden: root.sidebar-hidden;
+        now-present: root.now.present;
+        playing: root.menu-playing;
+        shuffle: root.menu-shuffle;
+        muted: root.menu-muted;
+        repeat: root.menu-repeat;
+        eq-enabled: root.eq-enabled;
+        can-back: root.can-back;
+        can-forward: root.can-forward;
+        signed-in: root.menu-signed-in;
+        activated(k, arg) => {
+            if k == "new-playlist" { Pages.action("new-playlist"); }
+            else if k == "add-folder" { Pages.action("add-folder"); }
+            else if k == "settings" { Pages.action("settings"); }
+            else if k == "check-updates" { root.check-updates(); }
+            else if k == "sidebar" { root.toggle-sidebar(); }
+            else if k == "now-playing" { Pages.show-now-playing = !Pages.show-now-playing && root.now.present; }
+            else if k == "queue" { Pages.show-queue = !Pages.show-queue; }
+            else if k == "play" { root.player-toggle-play(); }
+            else if k == "next" { root.player-next(); }
+            else if k == "previous" { root.player-previous(); }
+            else if k == "skip-f" { root.player-skip(10); }
+            else if k == "skip-b" { root.player-skip(-10); }
+            else if k == "shuffle" { root.player-toggle-shuffle(); }
+            else if k == "repeat" { root.player-cycle-repeat(); }
+            else if k == "autoplay" { Pages.autoplay = !Pages.autoplay; Pages.autoplay-toggled(Pages.autoplay); }
+            else if k == "eq" { Pages.action("eq-toggle"); }
+            else if k == "eq-settings" { root.go("equalizer"); }
+            else if k == "like" { root.player-toggle-like(); }
+            else if k == "go-current" { Pages.show-now-playing = false; Pages.action("go-current"); }
+            else if k == "vol-up" { root.player-volume-step(0.1); }
+            else if k == "vol-down" { root.player-volume-step(-0.1); }
+            else if k == "mute" { root.player-toggle-mute(); }
+            else if k == "back" { root.nav-back(); }
+            else if k == "forward" { root.nav-forward(); }
+            else if k == "search" { root.focus-search(); }
+            else if k == "go" { root.go(arg); }
+            // The Account and Help menus speak to Rust directly.
+            else if k != "-" { Pages.action(k); }
+        }
+    }
+
+    Toolbar {
+        x: 0;
+        y: root.menu-row-height;
+        width: root.width;
+        title: Pages.kind == PageKind.likes ? root.page-title : Pages.nav-title;
+        sidebar-width: shown-w;
+        sidebar-hidden: root.sidebar-hidden;
+        toggle-sidebar => { root.toggle-sidebar(); }
+        drag-window => { root.window-drag(); }
+        double-clicked => { root.window-double-clicked(); }
+        can-back: root.can-back;
+        can-forward: root.can-forward;
+        refresh-shown: Pages.refresh-shown;
+        refresh-busy: Pages.refresh-busy;
+        back => { root.nav-back(); }
+        forward => { root.nav-forward(); }
+        refresh => { Pages.action("refresh"); }
+    }
+
+    // The sidebar's edge: a few points either side of it resize the sidebar. The bar runs
+    // under the sidebar, so the handle stops above it; the toolbar buttons keep clear of it.
+    sidebar-edge := TouchArea {
+        x: shown-w - 3px;
+        y: 0;
+        width: 6px;
+        height: root.height - Theme.player-bar-height;
+        enabled: !Pages.show-now-playing && !root.sidebar-hidden;
+        mouse-cursor: ew-resize;
+        // Where in the handle the press landed: the edge follows the pointer from there.
+        property <length> down-x;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {
+                self.down-x = self.mouse-x;
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                root.sidebar-resized(root.sidebar-w);
+            }
+        }
+        moved => {
+            if self.pressed {
+                // The handle moves with the edge, so the pointer is measured against where it
+                // went down inside it. The page keeps the split view's 480 pt minimum.
+                root.sidebar-w = max(Theme.sidebar-min-width,
+                    min(min(Theme.sidebar-max-width, root.width - 480px),
+                        root.sidebar-w + self.mouse-x - self.down-x));
+            }
+        }
+    }
+
+    PlayerBar {
+        x: 0;
+        y: root.height - self.height;
+        width: root.width;
+        now: root.now;
+        progress: root.now-progress;
+        elapsed: root.now-elapsed;
+        waveform-generation: root.waveform-generation;
+        toggle-play => { root.player-toggle-play(); }
+        previous => { root.player-previous(); }
+        next => { root.player-next(); }
+        toggle-shuffle => { root.player-toggle-shuffle(); }
+        cycle-repeat => { root.player-cycle-repeat(); }
+        toggle-like => { root.player-toggle-like(); }
+        seek(f) => { root.player-seek(f); }
+        toggle-mute => { root.player-toggle-mute(); }
+        volume-changed(v) => { root.player-volume(v); }
+        queue-shown: Pages.show-queue;
+        eq-active: root.eq-active;
+        eq-tip: root.eq-tip;
+        show-queue => { Pages.show-queue = !Pages.show-queue; }
+        show-equalizer => { Pages.open("equalizer"); }
+        show-now-playing => { Pages.show-now-playing = root.now.present; }
+        open-track => { Pages.open(root.now.track-key); }
+        open-artist => { Pages.open(root.now.artist-key); }
+    }
+
+    // Up Next floats over the page's right edge; the page keeps its width.
+    if Pages.show-queue && !Pages.show-now-playing : QueuePanel {
+        x: root.width - self.width - 8px;
+        y: Theme.window-toolbar-height + 8px;
+        height: root.height - self.y - Theme.player-bar-height - 8px;
+    }
+
+    // Full-screen Now Playing covers the window (bar and toolbar included). Up Next sits
+    // beside the cover when there is room, else it is the floating panel over the player.
+    property <bool> np-wide: root.width > 980px && Pages.np-queue;
+    if Pages.show-now-playing : NowPlayingView {
+        width: root.width;
+        height: root.height;
+        now: root.now;
+        progress: root.now-progress;
+        elapsed: root.now-elapsed;
+        waveform-generation: root.waveform-generation;
+        comments: Pages.np-comments;
+        init => { Pages.now-playing-opened(); }
+        wide: root.np-wide;
+        queue-on: root.width > 980px ? Pages.np-queue : Pages.show-queue;
+        close => { Pages.show-now-playing = false; }
+        toggle-play => { root.player-toggle-play(); }
+        previous => { root.player-previous(); }
+        next => { root.player-next(); }
+        toggle-shuffle => { root.player-toggle-shuffle(); }
+        cycle-repeat => { root.player-cycle-repeat(); }
+        toggle-like => { root.player-toggle-like(); }
+        seek(f) => { root.player-seek(f); }
+        toggle-mute => { root.player-toggle-mute(); }
+        volume-changed(v) => { root.player-volume(v); }
+        toggle-queue => {
+            if root.width > 980px {
+                Pages.np-queue = !Pages.np-queue;
+            } else {
+                Pages.show-queue = !Pages.show-queue;
+            }
+        }
+        open-artist => {
+            if root.now.artist-key != "" {
+                Pages.show-now-playing = false;
+                Pages.open(root.now.artist-key);
+            }
+        }
+    }
+    if Pages.show-queue && Pages.show-now-playing && root.width <= 980px : QueuePanel {
+        x: root.width - self.width - 8px;
+        y: 40px + 34px + 12px;
+        height: root.height - self.y - 24px;
+        fg: #ffffffd8;
+        fg2: #ffffff8c;
+        fg3: #ffffff3f;
+        hover: #ffffff14;
+        art-fill: #ffffff19;
+        art-ink: #ffffff3f;
+        card: #1c2024f5;
+        card-edge: #ffffff1f;
+        rule: #ffffff19;
+    }
+
+    // The sign-in, account and settings sheets slide away before they are removed (the
+    // others, whose content is the dialog's own state, just go): `sheet-live` is the sheet
+    // still on screen, which trails `Pages.sheet` by the slide when it closes.
+    property <int> sheet-wanted: Pages.sheet;
+    property <int> sheet-last: Pages.sheet;
+    property <bool> sheet-leaving;
+    property <int> sheet-live: Pages.sheet != 0 ? Pages.sheet : (root.sheet-leaving ? root.sheet-last : 0);
+    changed sheet-wanted => {
+        if root.sheet-wanted != 0 {
+            root.sheet-last = root.sheet-wanted;
+            root.sheet-leaving = false;
+        } else if root.sheet-last != 0 {
+            root.sheet-leaving = true;
+            sheet-away.running = true;
+        }
+    }
+    sheet-away := Timer {
+        running: false;
+        interval: SheetMotion.duration;
+        triggered => {
+            self.running = false;
+            root.sheet-leaving = false;
+        }
+    }
+    if root.sheet-live == 1 : SignInSheet {
+        min-card-height: 620px;
+        open: Pages.sheet == 1;
+        width: root.width;
+        height: root.height;
+        signed-in: Pages.signed-in;
+        // The user closed it (Cancel mid-wait, the backdrop, Browse Without Signing In):
+        // the window stops waiting for SoundCloud's page; a late answer still lands.
+        close => {
+            Pages.sheet-action("signin-cancel");
+            Pages.sheet = 0;
+        }
+    }
+    if root.sheet-live == 2 : AccountSheet {
+        open: Pages.sheet == 2;
+        width: root.width;
+        height: root.height;
+        account: root.account;
+        signed-in: Pages.signed-in;
+        close => { Pages.sheet = 0; }
+    }
+    if root.sheet-live == 3 : SettingsSheet {
+        open: Pages.sheet == 3;
+        width: root.width;
+        height: root.height;
+        account: root.account;
+        signed-in: Pages.signed-in;
+        close => { Pages.sheet = 0; }
+    }
+
+    if Pages.sheet == 4 : TextDialogSheet {
+        width: root.width;
+        height: root.height;
+        close => { Pages.sheet = 0; }
+    }
+    if Pages.sheet == 5 : ConfirmDialogSheet {
+        width: root.width;
+        height: root.height;
+        close => { Pages.sheet = 0; }
+    }
+    if Pages.sheet == 6 : PickPlaylistSheet {
+        width: root.width;
+        height: root.height;
+        close => { Pages.sheet = 0; }
+    }
+
+    // Above the sheets: on a first launch it comes before signing in.
+    if root.welcome-shown : WelcomeSheet {
+        width: root.width;
+        height: root.height;
+        alt-tip: root.menu-in-window;
+        dont-show-again <=> root.welcome-dont-show;
+        continue => {
+            root.welcome-shown = false;
+            root.welcome-continue(root.welcome-dont-show);
+        }
+        profile => { root.welcome-profile(); }
+    }
+
+    if Pages.confirm.title != "" : ConfirmDialog {
+        width: root.width;
+        height: root.height;
+        title: Pages.confirm.title;
+        message: Pages.confirm.message;
+        confirm: Pages.confirm.confirm;
+        cancel: Pages.confirm.cancel;
+        answered(yes) => { Pages.confirm-answered(yes); }
+    }
+
+    // The row being dragged to a sidebar playlist follows the pointer (a small card with the
+    // title; the playlist under it takes an accent wash).
+    if Pages.drag-out : Rectangle {
+        x: min(Pages.drag-x + 14px, root.width - self.width - 8px);
+        y: min(Pages.drag-y + 10px, root.height - self.height - 8px);
+        width: min(label.preferred-width + 2 * Theme.space-m, 280px);
+        height: 28px;
+        border-radius: 14px;
+        background: Look.card-fill;
+        border-width: 1px;
+        border-color: Look.card-border;
+        drop-shadow-blur: 8px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: #00000040;
+        label := UText {
+            x: Theme.space-m;
+            width: parent.width - 2 * Theme.space-m;
+            height: parent.height;
+            text: Pages.drag-label;
+            style: Theme.body;
+            color: Theme.label;
+        }
+    }
+
+    if root.toast-text != "" : Toast {
+        // ToastOverlay: centred over the page, a space-l above the player bar.
+        property <length> room: page-w - 2 * Theme.space-xl;
+        width: min(self.preferred-width, room);
+        x: shown-w + (page-w - self.width) / 2;
+        y: root.height - Theme.player-bar-height - Theme.space-l - self.height;
+        text: root.toast-text;
+        button: root.toast-button;
+        error: root.toast-error;
+        dismissed => { root.toast-dismissed(); }
+        action => { root.toast-action(); }
+    }
+
+    // Where the toast goes; a toast takes the place for its few seconds.
+    if root.update-text != "" && root.toast-text == "" : Toast {
+        property <length> room: page-w - 2 * Theme.space-xl;
+        width: min(self.preferred-width, room);
+        x: shown-w + (page-w - self.width) / 2;
+        y: root.height - Theme.player-bar-height - Theme.space-l - self.height;
+        text: root.update-text;
+        button: root.update-button;
+        icon: "arrow.down.circle.fill";
+        dismissed => { root.update-dismissed(); }
+        action => { root.update-action(); }
+    }
+
+    // Hover tooltips, above everything else in the window.
+    TooltipLayer {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.height;
+        scroll-y: Pages.scroll-y;
+        page: Pages.nav-title;
+        sheet: Pages.sheet;
+        now-playing: Pages.show-now-playing;
+        menu-open: Pages.menu-open;
+    }
+
+    // The menus of the Mac app (NativeCloudApp.swift's AppCommands). Native on macOS and
+    // Windows; elsewhere Slint draws the bar. The shortcuts work with it hidden too.
+    // Windows and Linux draw their own row instead (menu-in-window): muda's bar never
+    // shows there and its shortcuts never fire, so this one stays out of the way.
+    MenuBar {
+        // The system's own bar: always there where it works (macOS), out of the way where
+        // it doesn't (Windows and Linux draw their row instead, menu-in-window). Nothing
+        // here springs: the drawn bar is the only one that comes and goes.
+        visible: root.menu-bar-visible && !root.menu-in-window;
+        Menu {
+            title: "File";
+            MenuItem {
+                title: "New Playlist…";
+                shortcut: @keys(Control + N);
+                activated => { Pages.action("new-playlist"); }
+            }
+            MenuItem {
+                title: "Add Music Folder…";
+                shortcut: @keys(Control + O);
+                activated => { Pages.action("add-folder"); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: "Settings…";
+                shortcut: @keys(Control + ",");
+                activated => { Pages.action("settings"); }
+            }
+            MenuItem {
+                title: "Check for Updates…";
+                activated => { root.check-updates(); }
+            }
+        }
+        Menu {
+            title: "View";
+            // The system's item in the Mac app's View menu (⌃⌘S).
+            MenuItem {
+                title: root.sidebar-hidden ? "Show Sidebar" : "Hide Sidebar";
+                shortcut: @keys(Control + Meta + S);
+                activated => { root.toggle-sidebar(); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: Pages.show-now-playing ? "Hide Now Playing" : "Show Now Playing";
+                shortcut: @keys(Control + Shift + F);
+                enabled: root.menu-present || Pages.show-now-playing;
+                activated => { Pages.show-now-playing = !Pages.show-now-playing && root.now.present; }
+            }
+            MenuItem {
+                title: Pages.show-queue ? "Hide Queue" : "Show Queue";
+                shortcut: @keys(Alt + Control + U);
+                activated => { Pages.show-queue = !Pages.show-queue; }
+            }
+        }
+        Menu {
+            title: "Playback";
+            MenuItem {
+                title: root.menu-playing ? "Pause" : "Play";
+                activated => { root.player-toggle-play(); }
+            }
+            MenuItem {
+                title: "Next";
+                shortcut: @keys(Control + RightArrow);
+                activated => { root.player-next(); }
+            }
+            MenuItem {
+                title: "Previous";
+                shortcut: @keys(Control + LeftArrow);
+                activated => { root.player-previous(); }
+            }
+            MenuItem {
+                title: "Skip Forward 10 Seconds";
+                shortcut: @keys(Control + Shift + RightArrow);
+                activated => { root.player-skip(10); }
+            }
+            MenuItem {
+                title: "Skip Back 10 Seconds";
+                shortcut: @keys(Control + Shift + LeftArrow);
+                activated => { root.player-skip(-10); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: root.menu-shuffle ? "Turn Shuffle Off" : "Turn Shuffle On";
+                shortcut: @keys(Control + S);
+                activated => { root.player-toggle-shuffle(); }
+            }
+            MenuItem {
+                title: "Repeat: " + (root.menu-repeat == 1 ? "All" : root.menu-repeat == 2 ? "One" : "Off");
+                shortcut: @keys(Control + R);
+                activated => { root.player-cycle-repeat(); }
+            }
+            MenuItem {
+                title: "Autoplay Similar Tracks";
+                checkable: true;
+                checked <=> Pages.autoplay;
+                activated => { Pages.autoplay-toggled(Pages.autoplay); }
+            }
+            MenuItem {
+                title: "Equalizer";
+                checkable: true;
+                checked: root.eq-enabled;
+                activated => { Pages.action("eq-toggle"); }
+            }
+            MenuItem {
+                title: "Equalizer Settings…";
+                shortcut: @keys(Alt + Control + E);
+                activated => { root.go("equalizer"); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: "Like Current Track";
+                shortcut: @keys(Control + L);
+                enabled: root.menu-present;
+                activated => { root.player-toggle-like(); }
+            }
+            MenuItem {
+                title: "Go to Current Track";
+                shortcut: @keys(Control + J);
+                enabled: root.menu-present;
+                activated => { Pages.show-now-playing = false; Pages.action("go-current"); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: "Volume Up";
+                shortcut: @keys(Control + UpArrow);
+                activated => { root.player-volume-step(0.1); }
+            }
+            MenuItem {
+                title: "Volume Down";
+                shortcut: @keys(Control + DownArrow);
+                activated => { root.player-volume-step(-0.1); }
+            }
+            MenuItem {
+                title: root.menu-muted ? "Unmute" : "Mute";
+                shortcut: @keys(Alt + Control + DownArrow);
+                activated => { root.player-toggle-mute(); }
+            }
+        }
+        Menu {
+            title: "Go";
+            MenuItem {
+                title: "Back";
+                shortcut: @keys(Control + "[");
+                enabled: root.can-back;
+                activated => { root.nav-back(); }
+            }
+            MenuItem {
+                title: "Forward";
+                shortcut: @keys(Control + "]");
+                enabled: root.can-forward;
+                activated => { root.nav-forward(); }
+            }
+            MenuSeparator {}
+            MenuItem { title: "Home"; shortcut: @keys(Control + "1"); activated => { root.go("home"); } }
+            MenuItem { title: "Feed"; shortcut: @keys(Control + "2"); activated => { root.go("feed"); } }
+            MenuItem { title: "Charts"; shortcut: @keys(Control + "3"); activated => { root.go("charts"); } }
+            MenuItem { title: "Liked Tracks"; shortcut: @keys(Control + "4"); activated => { root.go("likes"); } }
+            MenuItem { title: "Playlists"; shortcut: @keys(Control + "5"); activated => { root.go("playlists"); } }
+            MenuItem { title: "History"; shortcut: @keys(Control + "6"); activated => { root.go("history"); } }
+            MenuItem { title: "Downloads"; shortcut: @keys(Control + "7"); activated => { root.go("downloads"); } }
+            MenuSeparator {}
+            MenuItem {
+                title: "Search";
+                shortcut: @keys(Control + F);
+                activated => { root.focus-search(); }
+            }
+        }
+        // What months of use run into: a library to refresh, a session that expired, a
+        // second account. Mirrored by the drawn bar (menubar.slint).
+        Menu {
+            title: "Account";
+            MenuItem {
+                title: "Sync Library Now";
+                shortcut: @keys(Control + Shift + R);
+                enabled: root.menu-signed-in;
+                activated => { Pages.action("sync-now"); }
+            }
+            MenuItem {
+                title: "Check for Unavailable Tracks";
+                enabled: root.menu-signed-in;
+                activated => { Pages.action("check-now"); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: "Renew Session from Browser…";
+                enabled: root.menu-signed-in;
+                activated => { Pages.action("renew-session"); }
+            }
+            MenuItem {
+                title: root.menu-signed-in ? "Switch or Add Account…" : "Sign In…";
+                activated => { Pages.action(root.menu-signed-in ? "switch-account" : "sign-in"); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: "Account Settings…";
+                activated => { Pages.action("account-settings"); }
+            }
+            MenuItem {
+                title: "Sign Out…";
+                enabled: root.menu-signed-in;
+                activated => { Pages.action("sign-out-ask"); }
+            }
+        }
+        Menu {
+            title: "Help";
+            MenuItem {
+                title: "What's New in SwiftCloud";
+                activated => { Pages.action("whats-new"); }
+            }
+            MenuItem {
+                title: "Keyboard Shortcuts";
+                activated => { Pages.action("shortcuts"); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: "Report a Problem…";
+                activated => { Pages.action("report-problem"); }
+            }
+            MenuItem {
+                title: "Show Log File";
+                activated => { Pages.action("show-log"); }
+            }
+            MenuSeparator {}
+            MenuItem {
+                title: "About SwiftCloud";
+                activated => { Pages.action("about"); }
+            }
+        }
+    }
+}

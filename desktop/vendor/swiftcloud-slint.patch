@@ -1,0 +1,602 @@
+diff -ru i-slint-core-1.18.1/graphics.rs i-slint-core/graphics.rs
+--- i-slint-core-1.18.1/graphics.rs
++++ i-slint-core/graphics.rs
+@@ -130,6 +130,15 @@
+     }
+ }
+ 
++/// UBC patch: a font family may carry OpenType features after a '#', e.g.
++/// "Inter#tnum" or "#tnum" (default family). Returns (family, features).
++pub fn split_font_features(family: &str) -> (&str, &str) {
++    match family.split_once('#') {
++        Some((name, features)) => (name.trim(), features.trim()),
++        None => (family, ""),
++    }
++}
++
+ #[cfg(feature = "shared-fontique")]
+ impl FontRequest {
+     /// Attempts to query the fontique font collection for a matching font.
+@@ -142,7 +151,9 @@
+         query.set_families(
+             self.family
+                 .as_ref()
+-                .map(|family| fontique::QueryFamily::from(family.as_str()))
++                .map(|family| split_font_features(family.as_str()).0)
++                .filter(|family| !family.is_empty())
++                .map(fontique::QueryFamily::from)
+                 .into_iter()
+                 .chain(
+                     sharedfontique::FALLBACK_FAMILIES
+diff -ru i-slint-core-1.18.1/textlayout/sharedparley/shaping.rs i-slint-core/textlayout/sharedparley/shaping.rs
+--- i-slint-core-1.18.1/textlayout/sharedparley/shaping.rs
++++ i-slint-core/textlayout/sharedparley/shaping.rs
+@@ -21,6 +21,33 @@
+     static LAYOUT_CONTEXT: RefCell<parley::LayoutContext<Brush>> = Default::default();
+ }
+ 
++// The natural line-height ratio per font request (the font's ascent−descent+leading over
++// its units per em), memoized: shaping asks for it for every paragraph, and answering
++// through fontique (a family-list scan — this app runs 2 000 fontconfig families) and
++// skrifa's metrics read each time cost half a scroll frame on a long page. The key is
++// everything the ratio can depend on; a hit answers in a hash lookup.
++std::thread_local! {
++    static LINE_HEIGHT_RATIOS: RefCell<std::collections::HashMap<LineHeightKey, Option<f32>>> =
++        RefCell::new(Default::default());
++}
++
++#[derive(PartialEq, Eq, Hash)]
++struct LineHeightKey {
++    family: Option<crate::string::SharedString>,
++    weight: Option<i32>,
++    pixel_size_bits: u32,
++    line_height_factor_bits: u32,
++}
++
++fn line_height_key(font_request: &FontRequest) -> LineHeightKey {
++    LineHeightKey {
++        family: font_request.family.clone(),
++        weight: font_request.weight,
++        pixel_size_bits: font_request.pixel_size.map(|s| s.get().to_bits()).unwrap_or(0),
++        line_height_factor_bits: font_request.line_height_factor.map(f32::to_bits).unwrap_or(0),
++    }
++}
++
+ #[derive(Debug, Default, PartialEq, Clone, Copy)]
+ pub(super) struct Brush {
+     /// When set, this overrides the fill/stroke to use this color.
+@@ -87,11 +114,25 @@
+                 .into_iter()
+                 .map(parley::style::FontFamilyName::Generic);
+ 
+-            let font_families: &[parley::style::FontFamilyName] = if let Some(family) =
+-                &font_request.family
+-            {
++            let (family_name, font_features) = font_request
++                .family
++                .as_ref()
++                .map(|f| crate::graphics::split_font_features(f.as_str()))
++                .unwrap_or(("", ""));
++            if !font_features.is_empty() {
++                builder.push_default(parley::StyleProperty::FontFeatures(
++                    parley::style::FontFeatures::Source(std::borrow::Cow::Owned(
++                        font_features
++                            .split(',')
++                            .map(|f| alloc::format!("\"{}\" 1", f.trim()))
++                            .collect::<Vec<_>>()
++                            .join(", "),
++                    )),
++                ));
++            }
++            let font_families: &[parley::style::FontFamilyName] = if !family_name.is_empty() {
+                 let mut iter =
+-                    core::iter::once(parley::style::FontFamilyName::named(family.as_str()))
++                    core::iter::once(parley::style::FontFamilyName::named(family_name))
+                         .chain(fallback_family_iter);
+                 &core::array::from_fn::<
+                     _,
+@@ -123,6 +164,15 @@
+             }));
+         }
+         builder.push_default(parley::StyleProperty::FontSize(self.pixel_size.get()));
++        // UBC patch: optical size = point size (ignored by fonts without an opsz axis).
++        builder.push_default(parley::StyleProperty::FontVariations(
++            parley::style::FontVariations::List(std::borrow::Cow::Owned(alloc::vec![
++                parley::style::FontVariation {
++                    tag: parley::setting::Tag::new(b"opsz"),
++                    value: self.pixel_size.get(),
++                },
++            ])),
++        ));
+         builder.push_default(parley::StyleProperty::WordBreak(match self.text_wrap {
+             TextWrap::NoWrap => parley::style::WordBreak::KeepAll,
+             TextWrap::WordWrap => parley::style::WordBreak::Normal,
+@@ -245,6 +295,28 @@
+     font_ctx: &mut parley::FontContext,
+     font_request: &FontRequest,
+ ) -> Option<f32> {
++    let key = line_height_key(font_request);
++    LINE_HEIGHT_RATIOS.with(|cache| {
++        let mut cache = cache.borrow_mut();
++        if let Some(ratio) = cache.get(&key) {
++            return *ratio;
++        }
++        // Cache growth is bounded by the app's distinct font requests (a few dozen);
++        // start dropping entries well before it could matter.
++        if cache.len() > 512 {
++            cache.clear();
++        }
++        let ratio = line_height_ratio_uncached(font_ctx, font_request);
++        cache.insert(key, ratio);
++        ratio
++    })
++}
++
++/// The ratio from the font itself: the fontique query and the metrics read the memo skips.
++fn line_height_ratio_uncached(
++    font_ctx: &mut parley::FontContext,
++    font_request: &FontRequest,
++) -> Option<f32> {
+     let font = font_request.query_fontique(&mut font_ctx.collection, &mut font_ctx.source_cache)?;
+     let face = skrifa::FontRef::from_index(font.blob.data(), font.index).ok()?;
+     let location = face.axes().location(font.synthesis.variation_settings());
+diff -ru i-slint-renderer-skia-1.18.1/font_cache.rs i-slint-renderer-skia/font_cache.rs
+--- i-slint-renderer-skia-1.18.1/font_cache.rs
++++ i-slint-renderer-skia/font_cache.rs
+@@ -5,6 +5,7 @@
+ use i_slint_common::sharedfontique::HashedBlob;
+ use i_slint_core::textlayout::sharedparley::{fontique, parley};
+ use std::cell::RefCell;
++use std::collections::HashMap;
+ use std::collections::hash_map::DefaultHasher;
+ use std::hash::{Hash, Hasher};
+ use std::num::NonZeroUsize;
+@@ -17,11 +18,19 @@
+     // preventing eviction from fontique's shared cache (see commit 30a03cf).
+     // The u64 is a hash of variation settings (0 for base typefaces).
+     fonts: CLruCache<(HashedBlob, u32, u64), Option<skia_safe::Typeface>>,
++    /// UBC patch: one base typeface per font file, which every variation is cloned from.
++    /// Loading each (weight, opsz) from the data again held a 21 MB copy of SF Pro per
++    /// variation, ten of them after a minute of use (over 200 MB).
++    bases: HashMap<(HashedBlob, u32), Option<skia_safe::Typeface>>,
+ }
+ 
+ impl Default for FontCache {
+     fn default() -> Self {
+-        Self { font_mgr: skia_safe::FontMgr::new(), fonts: CLruCache::new(FONT_CACHE_CAPACITY) }
++        Self {
++            font_mgr: skia_safe::FontMgr::new(),
++            fonts: CLruCache::new(FONT_CACHE_CAPACITY),
++            bases: HashMap::new(),
++        }
+     }
+ }
+ 
+@@ -30,8 +39,14 @@
+         &mut self,
+         font: &parley::FontData,
+         synthesis: &fontique::Synthesis,
++        optical_size: Option<f32>,
+     ) -> Option<skia_safe::Typeface> {
+-        let variation_settings = synthesis.variation_settings();
++        // UBC patch: the optical size axis follows the point size, like the shaping side.
++        let mut variation_settings: Vec<(i_slint_common::sharedfontique::skrifa::Tag, f32)> = synthesis.variation_settings().to_vec();
++        if let Some(opsz) = optical_size {
++            variation_settings.push((i_slint_common::sharedfontique::skrifa::Tag::new(b"opsz"), opsz));
++        }
++        let variation_settings = variation_settings.as_slice();
+ 
+         let mut variations_hash = 0u64;
+         if !variation_settings.is_empty() {
+@@ -49,7 +64,15 @@
+             return cached.clone();
+         }
+ 
+-        let mut typeface = self.load_typeface_internal(font);
++        let base_key = (font.data.clone().into(), font.index);
++        let mut typeface = match self.bases.get(&base_key) {
++            Some(base) => base.clone(),
++            None => {
++                let base = self.load_typeface_internal(font);
++                self.bases.insert(base_key, base.clone());
++                base
++            }
++        };
+ 
+         if !variation_settings.is_empty() {
+             typeface = typeface.and_then(|base| {
+@@ -77,8 +100,14 @@
+     }
+ 
+     fn load_typeface_internal(&self, font: &parley::FontData) -> Option<skia_safe::Typeface> {
++        // UBC patch: Skia reads the font where fontique keeps it instead of a copy. The blob
++        // is never released (a leaked reference), so the bytes outlive every typeface made
++        // from them, which may sit in Skia's glyph caches beyond this cache.
++        std::mem::forget(font.data.clone());
++        // SAFETY: the bytes live as long as the process (the reference leaked above).
++        let data = unsafe { skia_safe::Data::new_bytes(font.data.as_ref()) };
+         let typeface = self.font_mgr.new_from_data(
+-            skia_safe::Data::new_copy(font.data.as_ref()),
++            data,
+             if font.index > 0 { Some(font.index as _) } else { None },
+         );
+ 
+diff -ru i-slint-renderer-skia-1.18.1/itemrenderer.rs i-slint-renderer-skia/itemrenderer.rs
+--- i-slint-renderer-skia-1.18.1/itemrenderer.rs
++++ i-slint-renderer-skia/itemrenderer.rs
+@@ -1094,12 +1094,20 @@
+         glyphs_it: &mut dyn Iterator<Item = sharedparley::parley::layout::Glyph>,
+     ) {
+         let Some(type_face) = crate::font_cache::FONT_CACHE
+-            .with_borrow_mut(|font_cache| font_cache.font_with_variations(font, synthesis))
++            .with_borrow_mut(|font_cache| {
++                let opsz = font_size.get() / self.scale_factor.get();
++                font_cache.font_with_variations(font, synthesis, Some((opsz * 4.0).round() / 4.0))
++            })
+         else {
+             return;
+         };
+         let mut font = skia_safe::Font::from_typeface(type_face, font_size.get());
+         font.set_subpixel(true);
++        // UBC patch: faux italic/oblique for families without an italic face (Inter Variable
++        // is upright only; StyledText's *emphasis* asked for one and nothing slanted it).
++        if let Some(skew) = synthesis.skew() {
++            font.set_skew_x(-skew.to_radians().tan());
++        }
+ 
+         let (glyph_ids, glyph_positions): (Vec<_>, Vec<_>) = glyphs_it
+             .into_iter()
+diff -ru i-slint-renderer-skia-1.18.1/lib.rs i-slint-renderer-skia/lib.rs
+--- i-slint-renderer-skia-1.18.1/lib.rs
++++ i-slint-renderer-skia/lib.rs
+@@ -382,6 +382,10 @@
+     dirty_region_debug_mode: DirtyRegionDebugMode,
+     /// Tracking dirty regions indexed by buffer age - 1. More than 3 back buffers aren't supported, but also unlikely to happen.
+     dirty_region_history: RefCell<[DirtyRegion; 3]>,
++    /// UBC patch: the physical size and scale factor of the last frame. When either changes,
++    /// every pixel the buffer kept from before is in the wrong place or at the wrong
++    /// resolution, whatever age the surface reports, so the frame repaints all of it.
++    last_frame_geometry: Cell<Option<(PhysicalWindowSize, f32)>>,
+     shared_context: SkiaSharedContext,
+ }
+ 
+@@ -428,6 +432,7 @@
+             partial_rendering_state,
+             dirty_region_debug_mode: Default::default(),
+             dirty_region_history: Default::default(),
++            last_frame_geometry: Default::default(),
+             shared_context: context.clone(),
+         }
+     }
+@@ -744,6 +749,14 @@
+         self.image_cache.clear_cache_if_scale_factor_changed(window);
+         self.path_cache.clear_cache_if_scale_factor_changed(window);
+         self.box_shadow_cache.clear_cache_if_scale_factor_changed(window);
++        // UBC patch: layers are rasterized at the physical scale, which the cache entries
++        // don't track (render_layer reads it outside the tracked closure).
++        self.layer_cache.clear_cache_if_scale_factor_changed(window);
++
++        let geometry = (window.size(), window.scale_factor());
++        if self.last_frame_geometry.replace(Some(geometry)) != Some(geometry) {
++            self.force_full_repaint();
++        }
+ 
+         let mut skia_item_renderer = itemrenderer::SkiaItemRenderer::new(
+             skia_canvas,
+@@ -917,6 +930,15 @@
+     /// This can be useful to implement frame throttling, i.e. for requesting a frame callback from the wayland compositor.
+     pub fn set_pre_present_callback(&self, callback: Option<Box<dyn FnMut()>>) {
+         *self.pre_present_callback.borrow_mut() = callback;
++    }
++
++    /// UBC patch: repaint (and present) the whole window in the next frame. For a redraw the
++    /// windowing system asked for (an expose, Windows' WM_PAINT) rather than the scene: the
++    /// scene's own dirty region knows nothing of what the system threw away.
++    pub fn force_full_repaint(&self) {
++        if let Some(partial_rendering_state) = self.partial_rendering_state() {
++            partial_rendering_state.force_screen_refresh();
++        }
+     }
+ 
+     fn partial_rendering_state(&self) -> Option<&PartialRenderingState> {
+diff -ru i-slint-renderer-skia-1.18.1/software_surface.rs i-slint-renderer-skia/software_surface.rs
+--- i-slint-renderer-skia-1.18.1/software_surface.rs
++++ i-slint-renderer-skia/software_surface.rs
+@@ -111,6 +111,9 @@
+ /// This surface renders into the given window using Skia's software rasterize.
+ pub struct SoftwareSurface {
+     render_buffer: Box<dyn RenderBuffer>,
++    /// UBC patch: a transparent window keeps the scene's alpha (premultiplied, which the
++    /// patched softbuffer presents on macOS); otherwise it is discarded as upstream.
++    transparent: std::cell::Cell<bool>,
+ }
+ 
+ impl super::Surface for SoftwareSurface {
+@@ -133,7 +136,7 @@
+         let surface_access =
+             Box::new(SoftbufferRenderBuffer { _context, surface: RefCell::new(surface) });
+ 
+-        Ok(Self { render_buffer: surface_access })
++        Ok(Self { render_buffer: surface_access, transparent: Default::default() })
+     }
+ 
+     #[cfg(not(feature = "softbuffer"))]
+@@ -196,7 +199,11 @@
+                 let image_info = crate::image_info(
+                     (width.get() as i32, height.get() as i32),
+                     pixel_format,
+-                    skia_safe::AlphaType::Opaque,
++                    if self.transparent.get() {
++                        skia_safe::AlphaType::Premul
++                    } else {
++                        skia_safe::AlphaType::Opaque
++                    },
+                 );
+                 // A scanout buffer may carry padding at the end of each row:
+                 // DRM dumb buffers have their pitch aligned by the driver, so a
+@@ -226,6 +233,11 @@
+         Ok(24)
+     }
+ 
++    fn set_transparent(&self, transparent: bool) -> Result<(), i_slint_core::platform::PlatformError> {
++        self.transparent.set(transparent);
++        Ok(())
++    }
++
+     fn use_partial_rendering(&self) -> bool {
+         true
+     }
+@@ -233,7 +245,7 @@
+ 
+ impl<T: RenderBuffer + 'static> From<T> for SoftwareSurface {
+     fn from(render_buffer: T) -> Self {
+-        Self { render_buffer: Box::new(render_buffer) }
++        Self { render_buffer: Box::new(render_buffer), transparent: Default::default() }
+     }
+ }
+ 
+diff -ru softbuffer-0.4.8/src/backends/cg.rs softbuffer/src/backends/cg.rs
+--- softbuffer-0.4.8/src/backends/cg.rs
++++ softbuffer/src/backends/cg.rs
+@@ -112,6 +112,26 @@
+     _display: PhantomData<D>,
+ }
+ 
++impl<D, W: HasWindowHandle> CGImpl<D, W> {
++    /// UBC patch: whether the view's window is opaque. A transparent window (winit's
++    /// `with_transparent` / `set_transparent` clear `NSWindow.opaque`) is presented with
++    /// the buffer's alpha channel, premultiplied, so what lies behind the view shows
++    /// through; an opaque one exactly as upstream does (alpha ignored).
++    fn window_is_opaque(&self) -> bool {
++        let Ok(handle) = self.window_handle.window_handle() else {
++            return true;
++        };
++        let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
++            return true;
++        };
++        // SAFETY: as in `new`, the handle holds a valid `NSView`; `-[NSView window]` returns
++        // an optional `NSWindow` and `-[NSWindow isOpaque]` a `BOOL`.
++        let view: &NSObject = unsafe { handle.ns_view.cast().as_ref() };
++        let window: Option<Retained<NSObject>> = unsafe { msg_send![view, window] };
++        window.map_or(true, |window| unsafe { msg_send![&*window, isOpaque] })
++    }
++}
++
+ impl<D, W> Drop for CGImpl<D, W> {
+     fn drop(&mut self) {
+         // SAFETY: Registered in `new`, must be removed before the observer is deallocated.
+@@ -324,8 +344,14 @@
+         // `CGImageByteOrderInfo` and `CGImagePixelFormatInfo` (see e.g. `CGBitmapInfoMake`).
+         //
+         // TODO: Use `CGBitmapInfo::new` once the next version of objc2-core-graphics is released.
++        let opaque = self.imp.window_is_opaque();
++        let alpha_info = if opaque {
++            CGImageAlphaInfo::NoneSkipFirst
++        } else {
++            CGImageAlphaInfo::PremultipliedFirst
++        };
+         let bitmap_info = CGBitmapInfo(
+-            CGImageAlphaInfo::NoneSkipFirst.0
++            alpha_info.0
+                 | CGImageComponentInfo::Integer.0
+                 | CGImageByteOrderInfo::Order32Little.0
+                 | CGImagePixelFormatInfo::Packed.0,
+@@ -354,6 +380,11 @@
+         CATransaction::begin();
+         CATransaction::setDisableActions(true);
+ 
++        // UBC patch: an opaque layer lets Core Animation skip what's behind it.
++        if self.imp.layer.isOpaque() != opaque {
++            self.imp.layer.setOpaque(opaque);
++        }
++
+         // SAFETY: The contents is `CGImage`, which is a valid class for `contents`.
+         unsafe { self.imp.layer.setContents(Some(image.as_ref())) };
+ 
+diff -ru softbuffer-0.4.8/src/backends/wayland/buffer.rs softbuffer/src/backends/wayland/buffer.rs
+--- softbuffer-0.4.8/src/backends/wayland/buffer.rs
++++ softbuffer/src/backends/wayland/buffer.rs
+@@ -99,7 +99,7 @@
+             width,
+             height,
+             width * 4,
+-            wl_shm::Format::Xrgb8888,
++            wl_shm::Format::Argb8888,
+             qh,
+             released.clone(),
+         );
+@@ -139,12 +139,15 @@
+                 width,
+                 height,
+                 width * 4,
+-                wl_shm::Format::Xrgb8888,
++                wl_shm::Format::Argb8888,
+                 &self.qh,
+                 self.released.clone(),
+             );
+             self.width = width;
+             self.height = height;
++            // UBC patch: a new buffer holds none of the frames before it. Keeping the old age
++            // made the renderer repaint only its damage into it after every resize.
++            self.age = 0;
+         }
+     }
+ 
+diff -ru softbuffer-0.4.8/src/backends/win32.rs softbuffer/src/backends/win32.rs
+--- softbuffer-0.4.8/src/backends/win32.rs
++++ softbuffer/src/backends/win32.rs
+@@ -175,6 +175,21 @@
+ impl<D: HasDisplayHandle, W: HasWindowHandle> Win32Impl<D, W> {
+     fn present_with_damage(&mut self, damage: &[Rect]) -> Result<(), SoftBufferError> {
+         let buffer = self.buffer.as_mut().unwrap();
++        // UBC patch: the ValidateRect below also validates whatever the system invalidated
++        // (a monitor or DPI change, a restore), which the caller's damage doesn't cover. The
++        // buffer holds the whole last frame, so copy all of it then.
++        let full;
++        let damage = if unsafe { Gdi::GetUpdateRect(self.window.0, ptr::null_mut(), 0) } != 0 {
++            full = [Rect {
++                x: 0,
++                y: 0,
++                width: buffer.width.try_into().unwrap(),
++                height: buffer.height.try_into().unwrap(),
++            }];
++            &full[..]
++        } else {
++            damage
++        };
+         unsafe {
+             for rect in damage.iter().copied() {
+                 let (x, y, width, height) = (|| {
+diff -ru i-slint-backend-winit-1.18.1/winitwindowadapter.rs i-slint-backend-winit/winitwindowadapter.rs
+--- i-slint-backend-winit-1.18.1/winitwindowadapter.rs
++++ i-slint-backend-winit/winitwindowadapter.rs
+@@ -390,7 +390,6 @@
+     fullscreen: Cell<bool>,
+     /// Mirrors the transparency the live window was given, so that a property update only
+     /// reaches the NSWindow when the value actually changes.
+-    #[cfg(target_os = "macos")]
+     transparent: Cell<bool>,
+ 
+     pub(crate) renderer: Box<dyn WinitCompatibleRenderer>,
+@@ -484,7 +483,6 @@
+             maximized: Cell::default(),
+             minimized: Cell::default(),
+             fullscreen: Cell::default(),
+-            #[cfg(target_os = "macos")]
+             transparent: Cell::default(),
+             winit_window_or_none: RefCell::new(WinitWindowOrNone::None(window_attributes.into())),
+             window_existence_wakers: RefCell::new(Vec::default()),
+@@ -557,12 +555,12 @@
+         (size.width > 0 as Coord && size.height > 0 as Coord).then_some(size)
+     }
+ 
+-    /// winit asks for a transparent window with `backgroundColor = clear`, and AppKit then
+-    /// leaves the whole window frame unpainted, the native title bar included. So ask for
+-    /// transparency only where it buys something: a translucent background has to blend with
+-    /// what's behind the window, and a frameless one needs it so the rounded corners aren't
+-    /// filled in.
+-    #[cfg(target_os = "macos")]
++    /// On macOS winit asks for a transparent window with `backgroundColor = clear`, and
++    /// AppKit then leaves the whole window frame unpainted, the native title bar included.
++    /// On Windows the transparency lets the DWM backdrop (src/backdrop.rs) show through.
++    /// So ask for transparency only where it buys something: a translucent background has
++    /// to blend with what's behind the window, and a frameless one needs it so the rounded
++    /// corners aren't filled in.
+     fn wants_transparent(window_item: core::pin::Pin<&corelib::items::WindowItem>) -> bool {
+         !window_item.background().is_opaque() || window_item.no_frame()
+     }
+@@ -608,13 +606,19 @@
+             apply_scale_factor_to_logical_sizes_in_attributes(&mut window_attributes, sf as f64)
+         }
+ 
+-        // Work around issue with menu bar appearing translucent in fullscreen (#8793)
++        // Work around issue with menu bar appearing translucent in fullscreen (#8793),
++        // but only for a window that itself wants an opaque one: a translucent background
++        // keeps it, so what is behind the window shows through (NativeCloud's sidebar shows
++        // the DWM backdrop through it).
+         #[cfg(all(muda, target_os = "windows"))]
+-        if self.menubar().is_some() {
++        if self.menubar().is_some()
++            && let Some(window_item) = WindowInner::from_pub(self.window()).window_item()
++            && !Self::wants_transparent(window_item.as_pin_ref())
++        {
+             window_attributes = window_attributes.with_transparent(false);
+         }
+ 
+-        #[cfg(target_os = "macos")]
++        #[cfg(any(target_os = "macos", target_os = "windows"))]
+         if let Some(window_item) = WindowInner::from_pub(self.window()).window_item() {
+             let transparent = Self::wants_transparent(window_item.as_pin_ref());
+             window_attributes = window_attributes.with_transparent(transparent);
+@@ -634,6 +638,13 @@
+ 
+         let winit_window =
+             self.renderer.resume(active_event_loop, window_attributes, self.self_weak.clone())?;
++        // The surface must keep the scene's alpha for what is behind the window to show
++        // through: wgpu's swapchain starts opaque (the software renderer starts translucent
++        // by itself); macOS adjusts at run time, Windows's backdrop is decided here.
++        #[cfg(any(target_os = "macos", target_os = "windows"))]
++        if self.transparent.get() {
++            self.renderer.set_transparent(true)?;
++        }
+         self.first_frame_presented.set(false);
+ 
+         // Push the host shell's color scheme and accent color to the SlintContext.
+@@ -843,7 +854,15 @@
+             return Ok(()); // caller bug, doesn't make sense to call draw() when not shown
+         }
+ 
+-        self.pending_redraw.set(false);
++        let requested = self.pending_redraw.replace(false);
++        // UBC patch: a redraw nobody in Slint asked for is the windowing system's (an X11
++        // expose, Windows' WM_PAINT after a monitor or DPI change, a restore): it may have
++        // thrown away pixels the partial renderer thinks are still on screen, so repaint
++        // all of them. macOS draws whole frames anyway, and its display link calls draw()
++        // directly while animating.
++        if !requested && !cfg!(target_vendor = "apple") {
++            self.renderer().force_full_repaint();
++        }
+ 
+         if let Some(winit_window) = self.winit_window_or_none.borrow().as_window() {
+             // on macOS we sometimes don't get a resize event after calling
+diff -ru i-slint-backend-winit-1.18.1/lib.rs i-slint-backend-winit/lib.rs
+--- i-slint-backend-winit-1.18.1/lib.rs
++++ i-slint-backend-winit/lib.rs
+@@ -83,11 +83,14 @@
+         // Got WindowEvent::Occluded
+         fn occluded(&self, _: bool) {}
+ 
++        // UBC patch: the next frame repaints and presents the whole window (the windowing
++        // system asked for it, not the scene). Renderers that always do are fine as they are.
++        fn force_full_repaint(&self) {}
++
+         fn suspend(&self) -> Result<(), PlatformError>;
+ 
+         // The window's transparency changed after the window was created. Renderers that pick
+         // their surface's alpha mode up front have to reconfigure it to match.
+-        #[cfg(target_os = "macos")]
+         fn set_transparent(&self, _transparent: bool) -> Result<(), PlatformError> {
+             Ok(())
+         }
+diff -ru i-slint-backend-winit-1.18.1/renderer/skia.rs i-slint-backend-winit/renderer/skia.rs
+--- i-slint-backend-winit-1.18.1/renderer/skia.rs
++++ i-slint-backend-winit/renderer/skia.rs
+@@ -158,6 +158,10 @@
+         self.renderer.render()
+     }
+ 
++    fn force_full_repaint(&self) {
++        self.renderer.force_full_repaint();
++    }
++
+     fn as_core_renderer(&self) -> &dyn i_slint_core::renderer::Renderer {
+         &self.renderer
+     }
+@@ -167,7 +171,6 @@
+         self.renderer.suspend()
+     }
+ 
+-    #[cfg(target_os = "macos")]
+     fn set_transparent(&self, transparent: bool) -> Result<(), PlatformError> {
+         self.renderer.set_transparent(transparent)
+     }

@@ -1,0 +1,519 @@
+// Library pages (NativeCloud/Features/PlaylistViews.swift LibraryPlaylistsView,
+// LibraryViews.swift, UnavailableView.swift).
+import { Theme, Look } from "../look.slint";
+import { UText } from "../text.slint";
+import { Icon } from "../icon.slint";
+import { GlassButton } from "../glass.slint";
+import { Artwork } from "../track-row.slint";
+import { FilterBar } from "../page-header.slint";
+import { TabChips, ProgressBar, LinkButton, MenuCard, Spinner } from "../widgets.slint";
+import { TipTouch } from "../tooltip.slint";
+import { Pages, UnavailableRow } from "data.slint";
+import { PageScroll, Gutter, LibHeader, PageState, TrackListView, CardGrid, PagedFooter, RowWindow } from "parts.slint";
+
+/// Playlists / Albums: filter chips, New Playlist, the card grid.
+export component PlaylistsPage inherits PageScroll {
+    in property <bool> albums;
+    spacing: Theme.space-l;
+    Gutter {
+        list: false;
+        LibHeader {
+            title: Pages.title;
+            subtitle: Pages.subtitle;
+            TabChips {
+                chips: Pages.chips;
+                picked(i) => { Pages.chip(i); }
+            }
+            // A chip, like the tab's: the same capsule as All / Created by You / Liked. It
+            // sits one chip's spacing from the last one: the header's 4 pt plus this 2 pt.
+            if !root.albums : VerticalLayout {
+                alignment: center;
+                padding-left: Theme.pages-chip-spacing - Theme.space-s;
+                Rectangle {
+                    height: label.preferred-height + 2 * Theme.pages-chip-padding-y;
+                    width: row.preferred-width;
+                    border-radius: self.height / 2;
+                    background: new-ta.pressed ? Theme.label.with-alpha(0.14)
+                        : new-ta.has-hover ? Theme.label.with-alpha(0.11) : Theme.label.with-alpha(0.07);
+                    row := HorizontalLayout {
+                        padding-left: Theme.pages-chip-padding-x;
+                        padding-right: Theme.pages-chip-padding-x;
+                        spacing: 5px;
+                        Icon {
+                            name: "plus";
+                            size: 9;
+                            weight: "semibold";
+                            color: Theme.label;
+                        }
+                        label := UText {
+                            text: "New Playlist";
+                            style: Theme.callout-medium;
+                            color: Theme.label;
+                        }
+                    }
+                    new-ta := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Pages.action("new-playlist"); }
+                    }
+                }
+            }
+        }
+    }
+    // Only when it shows something: an empty item would still add a 16 pt gap above the grid.
+    if Pages.phase != 0 || Pages.empty.show : PageState {
+        empty-action => { Pages.action("refresh"); }
+    }
+    if Pages.phase == 0 && !Pages.empty.show : Gutter {
+        list: false;
+        CardGrid { cards: Pages.cards; }
+    }
+}
+
+export component FollowingPage inherits PageScroll {
+    spacing: Theme.space-l;
+    Gutter {
+        list: false;
+        LibHeader {
+            title: Pages.title;
+            subtitle: Pages.subtitle;
+        }
+    }
+    PageState {
+        empty-action => { Pages.action("sign-in"); }
+    }
+    if Pages.phase == 0 && !Pages.empty.show : Gutter {
+        list: false;
+        CardGrid {
+            cards: Pages.cards;
+            users: true;
+            min: Pages.grid-min;
+        }
+    }
+    // The list's next page (LoadMoreFooter).
+    Gutter {
+        list: false;
+        PagedFooter { }
+    }
+    // More when the end is near; a timer so a short page that doesn't fill the window asks again.
+    property <bool> near-end: -root.content-y + root.height > root.content-height - 600px;
+    Timer {
+        interval: 200ms;
+        running: Pages.paged == 1 && root.near-end;
+        triggered => { Pages.action("page-more"); }
+    }
+}
+
+/// History, and the shape of every plain "header + track list" page.
+export component HistoryPage inherits PageScroll {
+    if Pages.phase != 0 || Pages.empty.show : PageState { }
+    if Pages.phase == 0 && !Pages.empty.show : VerticalLayout {
+        Gutter {
+            LibHeader {
+                title: Pages.title;
+                subtitle: Pages.subtitle;
+                GlassButton {
+                    label: "Clear…";
+                    clicked => { Pages.action("clear-history"); }
+                }
+                GlassButton {
+                    icon: "play.fill";
+                    label: "Play";
+                    prominent: true;
+                    clicked => { Pages.action("play-all"); }
+                }
+            }
+        }
+        TrackListView {
+            tracks: Pages.main-tracks;
+        }
+    }
+}
+
+component DownloadRowView inherits Rectangle {
+    in property <int> index;
+    in property <string> title;
+    in property <image> image;
+    in property <bool> has-image;
+    in property <string> state;
+    in property <string> status;
+    in property <float> progress;
+    property <bool> active: state == "downloading" || state == "paused";
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: active ? 52px : 40px;
+    Artwork {
+        x: 0;
+        y: (root.height - self.height) / 2;
+        width: Theme.pages-download-artwork;
+        height: self.width;
+        source: root.image;
+        has-source: root.has-image;
+    }
+    VerticalLayout {
+        x: Theme.pages-download-artwork + Theme.space-m;
+        width: controls.x - self.x - Theme.space-s;
+        alignment: center;
+        spacing: 4px;
+        UText {
+            text: root.title;
+            style: Theme.callout;
+        }
+        UText {
+            text: root.status;
+            style: Theme.caption;
+            color: root.state == "failed" ? Theme.system-red : Theme.secondary;
+        }
+        if root.active : ProgressBar {
+            value: root.progress;
+            tint: root.state == "paused" ? Theme.secondary : Theme.accent;
+        }
+    }
+    controls := HorizontalLayout {
+        x: root.width - self.preferred-width;
+        width: self.preferred-width;
+        spacing: Theme.space-s;
+        alignment: center;
+        if root.state == "downloading" || root.state == "queued" : LinkButton {
+            symbol: "pause.circle";
+            tip: "Pause";
+            tint: Theme.secondary;
+            style: Theme.body;
+            clicked => { Pages.download(root.index, "pause"); }
+        }
+        if root.state == "paused" : LinkButton {
+            symbol: "play.circle";
+            tip: "Resume";
+            style: Theme.body;
+            clicked => { Pages.download(root.index, "resume"); }
+        }
+        if root.state == "failed" : LinkButton {
+            symbol: "arrow.clockwise.circle";
+            tip: "Retry";
+            tint: Theme.secondary;
+            style: Theme.body;
+            clicked => { Pages.download(root.index, "retry"); }
+        }
+        LinkButton {
+            symbol: "xmark.circle.fill";
+            tip: "Cancel download";
+            tint: Theme.tertiary;
+            style: Theme.body;
+            clicked => { Pages.download(root.index, "cancel"); }
+        }
+    }
+}
+
+/// Downloads: the live queue (progress, pause / resume / retry / cancel) above the
+/// downloaded tracks.
+export component DownloadsPage inherits PageScroll {
+    if Pages.phase != 0 || Pages.empty.show : PageState {
+        loading-label: "Loading downloads…";
+    }
+    if Pages.phase == 0 && !Pages.empty.show : Gutter {
+        VerticalLayout {
+            spacing: Theme.space-m;
+            padding-bottom: Theme.space-s;
+            LibHeader {
+                title: Pages.title;
+                subtitle: Pages.subtitle;
+                // (`note` is "failed" while something has failed: Swift's `!failed.isEmpty`.)
+                if Pages.note != "" : GlassButton {
+                    label: "Retry Failed";
+                    clicked => { Pages.action("retry-failed"); }
+                }
+                GlassButton {
+                    icon: "shuffle";
+                    label: "Shuffle";
+                    prominent: true;
+                    enabled: Pages.main-tracks.length > 0;
+                    clicked => { Pages.action("shuffle"); }
+                }
+            }
+            if Pages.downloads.length > 0 : Rectangle {
+                border-radius: Theme.radius-m;
+                background: Theme.label.with-alpha(0.04);
+                preferred-height: box.preferred-height; // the page's Flickable reads it
+                height: box.preferred-height;
+                box := VerticalLayout {
+                    padding: Theme.space-m;
+                    spacing: Theme.space-s;
+                    HorizontalLayout {
+                        spacing: Theme.space-m;
+                        HorizontalLayout {
+                            spacing: 5px;
+                            horizontal-stretch: 0;
+                            Icon {
+                                name: Pages.downloads-symbol;
+                                size: 12;
+                                color: Theme.secondary;
+                            }
+                            UText {
+                                text: Pages.downloads-header;
+                                style: Theme.callout-medium;
+                                color: Theme.secondary;
+                            }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        if Pages.downloads-header != "" && Pages.downloads-symbol != "exclamationmark.triangle.fill" : LinkButton {
+                            text: Pages.downloads-running ? "Pause All" : "Resume All";
+                            clicked => { Pages.action(Pages.downloads-running ? "pause-all" : "resume-all"); }
+                        }
+                        LinkButton {
+                            text: Pages.downloads-symbol == "exclamationmark.triangle.fill" ? "Clear All" : "Cancel All";
+                            tint: Theme.danger;
+                            clicked => { Pages.action(Pages.downloads-symbol == "exclamationmark.triangle.fill" ? "clear-failed" : "cancel-all"); }
+                        }
+                    }
+                    for d[i] in Pages.downloads : DownloadRowView {
+                        index: i;
+                        title: d.title;
+                        image: d.image;
+                        has-image: d.has-image;
+                        state: d.state;
+                        status: d.status;
+                        progress: d.progress;
+                    }
+                }
+            }
+        }
+    }
+    if Pages.phase == 0 && !Pages.empty.show : TrackListView {
+        tracks: Pages.main-tracks;
+    }
+}
+
+/// Local Files: rescan, Add Folder, Shuffle, the filter bar and the files.
+export component LocalFilesPage inherits PageScroll {
+    if Pages.phase != 0 || Pages.empty.show : PageState {
+        empty-action => { Pages.action("add-folder"); }
+    }
+    if Pages.importing && Pages.empty.show : HorizontalLayout {
+        alignment: center;
+        spacing: Theme.space-s;
+        Spinner { size: 14px; }
+        UText { text: "Importing…"; style: Theme.callout; color: Theme.secondary; }
+    }
+    if Pages.phase == 0 && !Pages.empty.show : Gutter {
+        LibHeader {
+            title: Pages.title;
+            subtitle: Pages.subtitle;
+            if Pages.importing : Spinner { size: 14px; }
+            GlassButton {
+                icon: "arrow.clockwise";
+                tooltip: "Rescan folders";
+                clicked => { Pages.action("rescan"); }
+            }
+            GlassButton {
+                icon: "folder.badge.plus";
+                label: "Add Folder";
+                clicked => { Pages.action("add-folder"); }
+            }
+            GlassButton {
+                icon: "shuffle";
+                label: "Shuffle";
+                prominent: true;
+                clicked => { Pages.action("shuffle"); }
+            }
+        }
+    }
+    if Pages.phase == 0 && !Pages.empty.show : Rectangle { preferred-height: Theme.page-header-header-to-filter-spacing; height: Theme.page-header-header-to-filter-spacing; }
+    if Pages.phase == 0 && !Pages.empty.show : FilterBar {
+        leading: Theme.track-list-list-content-inset + Theme.space-page;
+        trailing: Theme.track-list-list-content-inset + Theme.space-page + 1px;
+        sort-title: Pages.sort-title;
+        sort-options: ["Recently Added", "Title", "Artist", "Duration", "Most Played"];
+        sort-picked(i) => { Pages.action("sort:" + i); }
+        edited(q) => { Pages.action("filter:" + q); }
+    }
+    if Pages.phase == 0 && !Pages.empty.show : Rectangle { preferred-height: Theme.space-s; height: Theme.space-s; }
+    if Pages.phase == 0 && !Pages.empty.show : TrackListView {
+        tracks: Pages.main-tracks;
+    }
+}
+
+/// One line of the Unavailable list: a group's title, or a track that is gone.
+component UnavailableRowView inherits Rectangle {
+    in property <UnavailableRow> line;
+    in property <image> cover;
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: Theme.pages-unavailable-artwork + 2 * Theme.space-s;
+    if root.line.header : UText {
+        x: 0;
+        y: root.height - self.preferred-height - Theme.space-s;
+        text: root.line.title;
+        style: Theme.title3;
+    }
+    if !root.line.header : Rectangle {
+        width: root.width;
+        height: root.height;
+        Artwork {
+            x: 0;
+            y: Theme.space-s;
+            width: Theme.pages-unavailable-artwork;
+            height: self.width;
+            radius: Theme.radius-s;
+            source: root.cover;
+            has-source: root.cover.width > 0;
+            dim: root.line.downloaded ? 1 : 0.55;
+        }
+        VerticalLayout {
+            x: Theme.pages-unavailable-artwork + Theme.space-m;
+            width: trailing.x - self.x - Theme.space-m;
+            alignment: center;
+            spacing: 2px;
+            UText {
+                text: root.line.title;
+                style: Theme.body-medium;
+                color: root.line.known ? Theme.label : Theme.secondary;
+            }
+            UText {
+                text: root.line.subtitle;
+                style: Theme.callout;
+                color: Theme.secondary;
+            }
+        }
+        trailing := HorizontalLayout {
+            x: root.width - self.preferred-width;
+            width: self.preferred-width;
+            spacing: Theme.space-m;
+            alignment: center;
+            if root.line.downloaded && root.line.playable >= 0 : VerticalLayout {
+                alignment: center;
+                GlassButton {
+                    icon: "play.fill";
+                    label: "Downloaded · Play";
+                    tooltip: "SoundCloud took it down, but your download still plays.";
+                    clicked => { Pages.play("main", root.line.playable); }
+                }
+            }
+            Rectangle {
+                width: reason-col.preferred-width;
+                reason-col := VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    HorizontalLayout {
+                        alignment: end;
+                        Rectangle {
+                            preferred-height: 17px; // like TrackListView: the page's Flickable reads it
+                            height: 17px;
+                            width: reason.preferred-width + 16px;
+                            border-radius: self.height / 2;
+                            background: root.line.blocked ? Theme.system-orange.with-alpha(0.18) : Theme.system-red.with-alpha(0.16);
+                            reason := UText {
+                                x: 8px;
+                                text: root.line.blocked ? "Blocked" : "Removed";
+                                style: Theme.caption-semibold;
+                            }
+                        }
+                    }
+                    UText {
+                        text: "Noticed " + root.line.noticed;
+                        style: Theme.caption;
+                        color: Theme.secondary;
+                        horizontal-alignment: right;
+                    }
+                }
+                TipTouch {
+                    tip: root.line.blocked
+                        ? "Still listed, but blocked by the rights holder or in your region."
+                        : "Deleted, made private, or taken down (SoundCloud doesn't say which).";
+                }
+            }
+            Rectangle {
+                width: 24px;
+                Icon {
+                    name: "ellipsis";
+                    size: 13;
+                    color: Theme.secondary;
+                }
+                TouchArea { clicked => { menu.show(); } }
+                menu := PopupWindow {
+                    x: -160px;
+                    y: 34px;
+                    MenuCard {
+                        entries: root.line.known
+                            ? (root.line.playlist ? ["Find Re-uploads", "Open Playlist", "Copy Track ID", "-", "Dismiss"] : ["Find Re-uploads", "Copy Track ID", "-", "Remove from Likes…"])
+                            : (root.line.playlist ? ["Open Playlist", "Copy Track ID", "-", "Dismiss"] : ["Copy Track ID", "-", "Remove from Likes…"]);
+                        destructive: root.line.playlist ? -1 : (root.line.known ? 3 : 2);
+                        activated(e) => { Pages.download(root.line.group * 1000 + root.line.index, "unavailable:" + e); }
+                    }
+                }
+            }
+        }
+        if !root.line.last : Rectangle {
+            x: 60px;
+            y: root.height - 1px;
+            width: root.width - 60px;
+            height: 1px;
+            background: Theme.separator;
+        }
+    }
+}
+
+/// The groups' titles and their tracks as one list of equal lines, of which only the ones
+/// near the window exist (instantiated in full, with a cover, a menu and a tip each, they
+/// made every scrolled frame cost a quarter of a second).
+component UnavailableList inherits Rectangle {
+    property <length> line-h: Theme.pages-unavailable-artwork + 2 * Theme.space-s;
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: Pages.unavailable.length * line-h;
+    window := RowWindow {
+        count: Pages.unavailable.length;
+        row-height: root.line-h;
+    }
+    // What exists, for the tests and `--bench-scroll`.
+    property <int> live: window.slots;
+    property <int> first: window.first;
+    init => {
+        Pages.live-rows = self.live;
+        Pages.first-row = self.first;
+    }
+    changed live => { Pages.live-rows = self.live; }
+    changed first => { Pages.first-row = self.first; }
+    for k in window.slots : UnavailableRowView {
+        property <int> i: window.row-of(k);
+        x: 0;
+        y: i * root.line-h;
+        width: root.width;
+        line: Pages.unavailable[i];
+        cover: Pages.cover("unavail", i, Pages.art-generation);
+    }
+}
+
+/// Unavailable: grouped by where the track was (Liked Tracks, then each playlist),
+/// with when the app first noticed it.
+export component UnavailablePage inherits PageScroll {
+    spacing: Theme.space-l;
+    Gutter {
+        list: false;
+        LibHeader {
+            title: Pages.title;
+            subtitle: Pages.subtitle;
+            if Pages.unavailable-removable : GlassButton {
+                icon: "trash";
+                label: Pages.unavailable-removing ? "Removing…" : "Remove All…";
+                enabled: !Pages.unavailable-removing;
+                clicked => { Pages.action("remove-all-unavailable"); }
+            }
+            GlassButton {
+                icon: "arrow.clockwise";
+                label: Pages.unavailable-checking ? "Checking…" : "Check Now";
+                enabled: !Pages.unavailable-checking;
+                clicked => { Pages.action("check-now"); }
+            }
+        }
+    }
+    PageState { }
+    if Pages.phase == 0 && !Pages.empty.show : Gutter {
+        list: false;
+        UText {
+            text: "SoundCloud answers the same way for deleted, privated and copyright-removed tracks, so they're grouped as Removed. Tracks removed before SwiftCloud saw them have no saved details, only their id. Playlists drop removed tracks silently, so those are caught from here on by comparing with the last copy SwiftCloud saw.";
+            style: Theme.callout;
+            color: Theme.secondary;
+            wrap: word-wrap;
+        }
+    }
+    if Pages.phase == 0 && !Pages.empty.show : Gutter {
+        list: false;
+        UnavailableList { }
+    }
+}

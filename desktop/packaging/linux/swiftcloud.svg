@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <!-- Flat rendition of Config/AppIcon.icon (the Mac app icon): the same gradient,
+       cloud and waveform layers, without the Liquid Glass effects. -->
+  <defs>
+    <linearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff7a1a"/>
+      <stop offset="1" stop-color="#ef3b00"/>
+    </linearGradient>
+  </defs>
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="url(#fill)"/>
+  <g fill="#FFFFFF">
+    <circle cx="307.4" cy="550.4" r="163.7"/>
+    <circle cx="525.6" cy="461.2" r="230.6"/>
+    <circle cx="734.0" cy="585.2" r="146.3"/>
+    <rect x="143.7" y="550.4" width="736.6" height="243.0" rx="121.5"/>
+  </g>
+  <g fill="#FF5500">
+    <rect x="218.1" y="551.7" width="42.2" height="111.6" rx="21.1"/>
+    <rect x="286.3" y="510.8" width="42.2" height="193.4" rx="21.1"/>
+    <rect x="354.5" y="463.6" width="42.2" height="287.7" rx="21.1"/>
+    <rect x="422.7" y="385.5" width="42.2" height="372.0" rx="21.1"/>
+    <rect x="490.9" y="326.0" width="42.2" height="431.5" rx="21.1"/>
+    <rect x="559.1" y="385.5" width="42.2" height="372.0" rx="21.1"/>
+    <rect x="627.3" y="463.6" width="42.2" height="287.7" rx="21.1"/>
+    <rect x="695.5" y="510.8" width="42.2" height="193.4" rx="21.1"/>
+    <rect x="763.7" y="551.7" width="42.2" height="111.6" rx="21.1"/>
+  </g>
+</svg>

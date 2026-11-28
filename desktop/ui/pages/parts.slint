@@ -1,0 +1,1111 @@
+// Building blocks of the pages (NativeCloud/Design: PageHeader, HeroHeader, Cards,
+// CardGrid, Shelf, TrackList, CompactTrackRow, WaveformScrubber). Horizontal geometry
+// follows the SwiftUI pages: list pages put text at the list's 8 pt content inset plus
+// the 28 pt gutter (36), scroll-view pages at the gutter alone (28).
+import { Theme, TextStyle, Look } from "../look.slint";
+import { UText } from "../text.slint";
+import { Icon } from "../icon.slint";
+import { GlassButton, MoreMenu } from "../glass.slint";
+import { TrackRow, Artwork, HeartButton, VerifiedBadge } from "../track-row.slint";
+import { PlayCircle, Pill, MenuCard, EmptyState, LoadingState, LinkText, Spinner } from "../widgets.slint";
+import { ContextMenu } from "../context-menu.slint";
+import { WaveData } from "../player-bar.slint";
+import { WaveComment, TimeBubble, CommentMarkers } from "../wave-hover.slint";
+import { Pages, PageTrack, Card, ShelfData, HeroData, StatItem, RowSpan } from "data.slint";
+
+/// The vertically scrolling page; content ends with the player bar clearance.
+export component PageScroll inherits Flickable {
+    in property <length> spacing: 0px;
+    in property <length> top-inset: 0px;
+    content-width: self.width;
+    content-height: col.preferred-height;
+    // Dragging with the mouse reorders rows instead of panning the page (wheel and
+    // trackpad scrolling are unaffected).
+    mouse-drag-pan-enabled: false;
+    // Publishes the metrics the host's scrollbar sizes itself from (the bar can't live
+    // in this tree: a Slint 1.18 inheritance bug leaves a conditional child here without
+    // an item-tree slot — it instantiates but is never rendered or found). Initial
+    init => {
+        Pages.page-height = self.height;
+        Pages.page-content-height = self.content-height;
+    }
+    changed height => { Pages.page-height = self.height; }
+    changed content-y => { Pages.scroll-y = self.content-y; }
+    changed content-height => { Pages.page-content-height = self.content-height; }
+    // The keyboard selection moved off screen (TrackListView asks for the scroll).
+    property <int> scroll-request: Pages.scroll-token;
+    changed scroll-request => {
+        root.content-y = min(0px, max(root.content-y + Pages.scroll-delta, root.height - root.content-height));
+    }
+    // A row dragged near the top or bottom edge scrolls the page (TrackListView sets
+    // the speed from the pointer).
+    Timer {
+        running: Pages.drag-scroll != 0;
+        interval: 16ms;
+        triggered => {
+            root.content-y = min(0px, max(root.content-y - Pages.drag-scroll * 1px, root.height - root.content-height));
+        }
+    }
+    col := VerticalLayout {
+        width: root.width;
+        padding-top: root.top-inset;
+        padding-bottom: Look.bottom-clearance;
+        spacing: root.spacing;
+        alignment: start;
+        @children
+    }
+}
+
+/// Horizontal page gutter: 36 for list pages, 28 for scroll-view pages.
+export component Gutter inherits HorizontalLayout {
+    in property <bool> list: true;
+    padding-left: (list ? Theme.track-list-list-content-inset : 0px) + Theme.space-page;
+    padding-right: (list ? Theme.track-list-list-content-inset + 1px : 0px) + Theme.space-page;
+}
+
+/// PageHeader with arbitrary trailing controls: beside the title when they fit, below
+/// it in narrow windows (ViewThatFits).
+export component LibHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    property <length> titles-h: Theme.page-title.line-height + (subtitle != "" ? Theme.page-header-title-subtitle-spacing + Theme.page-subtitle.line-height : 0px);
+    property <bool> stacked: title-text.preferred-width + Theme.space-l + trail.preferred-width > self.width && trail.preferred-width > 0;
+    property <length> trail-h: trail.preferred-width > 0 ? trail.preferred-height : 0px;
+    // The page's Flickable reads the column's preferred-height; an explicit height
+    // alone leaves a Rectangle's preferred at 0 (same for every fixed-height child).
+    preferred-height: self.height;
+    height: Theme.page-header-padding-top + (stacked ? titles-h + Theme.space-m + trail-h : max(titles-h, trail-h)) + Theme.page-header-padding-bottom;
+    title-text := UText {
+        x: 0;
+        y: Theme.page-header-padding-top + (stacked ? 0px : max(0px, trail-h - titles-h));
+        width: min(self.preferred-width, root.width - (stacked ? 0px : trail.preferred-width + Theme.space-l));
+        height: Theme.page-title.line-height;
+        text: root.title;
+        style: Theme.page-title;
+    }
+    if root.subtitle != "" : UText {
+        x: 0;
+        y: title-text.y + title-text.height + Theme.page-header-title-subtitle-spacing;
+        width: root.width - (stacked ? 0px : trail.preferred-width + Theme.space-l);
+        height: Theme.page-subtitle.line-height;
+        text: root.subtitle;
+        style: Theme.page-subtitle;
+        color: Theme.secondary;
+    }
+    trail := HorizontalLayout {
+        x: stacked ? 0px : root.width - self.preferred-width;
+        y: root.height - Theme.page-header-padding-bottom - self.height;
+        width: self.preferred-width;
+        height: root.trail-h;
+        spacing: Theme.space-s;
+        alignment: end;
+        @children
+    }
+}
+
+/// Big centred state for a page with nothing to show (loading / error / empty).
+export component PageState inherits VerticalLayout {
+    in property <bool> loading;
+    in property <string> loading-label;
+    callback empty-action();
+    alignment: start;
+    if root.loading || Pages.phase == 1 : LoadingState {
+        min-height: 320px;
+        label: root.loading-label;
+    }
+    if !root.loading && Pages.phase == 2 : EmptyState {
+        symbol: "exclamationmark.triangle";
+        title: "Couldn't load this";
+        message: Pages.error-text;
+        action: "Try Again";
+        error: true;
+        activated => { Pages.action("retry"); }
+    }
+    if !root.loading && Pages.phase == 0 && Pages.empty.show : EmptyState {
+        symbol: Pages.empty.symbol;
+        title: Pages.empty.title;
+        message: Pages.empty.message;
+        action: Pages.empty.action;
+        activated => { root.empty-action(); }
+    }
+}
+
+/// The ⋯ / right-click menu of a track row (TrackMenu).
+export component TrackMenuPopup inherits PopupWindow {
+    in property <string> list;
+    in property <int> index;
+    in property <bool> liked;
+    in property <bool> reposted;
+    in property <bool> local;
+    in property <bool> downloaded;
+    /// The own playlist this list is: adds "Remove from “…”" (empty: none).
+    in property <string> remove-from;
+    // The Rust side's TrackMenu (pages/menus.rs) builds the same list: the reveal entry is an
+    // empty slot when the track isn't downloaded (MenuCard collapses it), so the download
+    // entry is 16 when downloaded, 15 when not, and "Remove from" follows it — or takes 15
+    // without downloads.
+    property <string> repost-entry: root.reposted ? "Remove Repost" : "Repost";
+    property <string> download-entry: root.downloaded ? "Remove Download" : "Download";
+    property <string> remove-entry: "Remove from “" + root.remove-from + "”";
+    MenuCard {
+        entries: root.local ? ["Play", "Play Next", "Add to Queue", "-", Pages.reveal-label]
+            : Pages.downloads-enabled
+            ? (root.remove-from != ""
+                ? ["Play", "Play Next", "Add to Queue", "Start Station", "-", root.liked ? "Unlike" : "Like", root.repost-entry, "Add to Playlist…", "-", "Go to Track", "Go to Artist", "-", "Copy Link", "Open on SoundCloud", root.downloaded ? Pages.reveal-label : "", "-", root.download-entry, "-", root.remove-entry]
+                : ["Play", "Play Next", "Add to Queue", "Start Station", "-", root.liked ? "Unlike" : "Like", root.repost-entry, "Add to Playlist…", "-", "Go to Track", "Go to Artist", "-", "Copy Link", "Open on SoundCloud", root.downloaded ? Pages.reveal-label : "", "-", root.download-entry])
+            : root.remove-from != ""
+            ? ["Play", "Play Next", "Add to Queue", "Start Station", "-", root.liked ? "Unlike" : "Like", root.repost-entry, "Add to Playlist…", "-", "Go to Track", "Go to Artist", "-", "Copy Link", "Open on SoundCloud", "-", root.remove-entry]
+            : ["Play", "Play Next", "Add to Queue", "Start Station", "-", root.liked ? "Unlike" : "Like", root.repost-entry, "Add to Playlist…", "-", "Go to Track", "Go to Artist", "-", "Copy Link", "Open on SoundCloud"];
+        activated(e) => { Pages.menu(root.list, root.index, e); }
+    }
+}
+
+/// Which rows of a long list exist. A list of thousands of rows would otherwise
+/// instantiate a TrackRow (some forty elements, ~45 KB) per track; this keeps the rows
+/// that can be seen through the page plus a few either side, so memory and the cost of
+/// every layout pass stay flat in the library size. Put it at the list's top-left corner;
+/// the list makes `slots` rows and instance `k` shows row `row-of(k)`: scrolling by one
+/// row rebinds one instance, and a row keeps its instance for as long as it is in the
+/// window (a dragged row's instance keeps its track).
+export component RowWindow inherits Rectangle {
+    in property <int> count;
+    in property <length> row-height;
+    /// Rows kept beyond the visible ones, each side. Ten ≈ a fast wheel flick's travel in
+    /// two frames: the rows a flick reveals are already instantiated (and their covers
+    /// asked for) before they scroll into view, so mounting doesn't hitch the page. Six
+    /// left the mount inside the frame that revealed the row (the deep-row p95 of the
+    /// scroll bench).
+    in property <int> overscan: 10;
+    // The page shows from the toolbar's bottom edge down; this corner's window y says how
+    // far the list is scrolled past it. The arithmetic is Rust's (src/virtual_rows.rs).
+    property <RowSpan> span: Pages.row-span(root.count, root.row-height, root.top-in-window(Pages.scroll-y),
+        Theme.window-toolbar-height, Pages.window-height - Theme.window-toolbar-height, root.overscan);
+    out property <int> slots: root.span.slots;
+    out property <int> first: root.span.first;
+    // The list's top edge in window coordinates. `absolute-position` is read fresh at every
+    // call but isn't a dependency of its own: the scroll offset passed in makes the caller
+    // look again when the page scrolls.
+    pure public function top-in-window(scrolled: length) -> length {
+        return root.absolute-position.y;
+    }
+    /// The row instance `k` of `slots` shows.
+    pure public function row-of(k: int) -> int {
+        return Pages.row-of(root.span.first, root.span.slots, k);
+    }
+    // A parent's centring would otherwise move this corner.
+    x: 0;
+    y: 0;
+    width: 0;
+    height: 0;
+}
+
+/// TrackList: rows of the shared TrackRow at the Likes page's insets.
+export component TrackListView inherits Rectangle {
+    in property <[PageTrack]> tracks;
+    in property <string> list: "main";
+    in property <bool> picks;
+    in property <bool> compact: self.width < Theme.track-list-compact-below-width;
+    /// The rows can be dragged to reorder (an own playlist in its natural order).
+    in property <bool> reorder: false;
+    property <length> inset: Theme.track-list-list-content-inset;
+    property <length> row-x: inset + Theme.track-list-row-inset-leading;
+    property <length> row-w: root.width - 2 * inset - Theme.track-list-row-inset-leading - Theme.track-list-row-inset-trailing - 1px;
+    // The page's Flickable reads the column's preferred-height to size its content; an
+    // explicit height alone leaves a Rectangle's preferred at 0, so lists and grids
+    // would scroll to nothing (the likes page's own list sets its content directly and
+    // never saw this).
+    preferred-height: self.height;
+    height: tracks.length * Theme.track-list-row-height;
+    // Dragging: the row, the pointer's window y and where it grabbed the row. The gap
+    // (0…n) is where the row would drop: the insertion line shows it.
+    property <int> drag-from: -1;
+    property <length> pointer-y;
+    property <length> grab-dy;
+    property <bool> dragging: root.reorder && root.drag-from >= 0 && root.drag-from < root.tracks.length;
+    property <int> gap: root.dragging
+        ? Pages.drop-gap(root.pointer-y - root.absolute-position.y, Theme.track-list-row-height, root.tracks.length) : -1;
+    property <int> menu-row;
+    property <length> menu-x: root.width - 220px;
+    property <length> menu-y;
+    window := RowWindow {
+        count: root.tracks.length;
+        row-height: Theme.track-list-row-height;
+    }
+    // Keeps the row the arrows moved to in view.
+    property <int> reveal: Pages.reveal-token;
+    changed reveal => {
+        if Pages.reveal-list == root.list {
+            let top = window.top-in-window(Pages.scroll-y) + Pages.reveal-row * Theme.track-list-row-height;
+            let view-top = Theme.window-toolbar-height;
+            let view-bottom = Pages.window-height - Theme.player-bar-height;
+            if top < view-top {
+                Pages.scroll-delta = view-top - top;
+                Pages.scroll-token += 1;
+            } else if top + Theme.track-list-row-height > view-bottom {
+                Pages.scroll-delta = view-bottom - (top + Theme.track-list-row-height);
+                Pages.scroll-token += 1;
+            }
+        }
+    }
+    // Right-click on several selected rows: Like All, Download… (Rust builds the entries).
+    multi-menu := ContextMenu {
+        x: 0px;
+        y: 0px;
+        kind: "tracks";
+        key: root.list;
+        index: root.menu-row;
+    }
+    for k in window.slots : TrackRow {
+        property <int> i: window.row-of(k);
+        property <PageTrack> t: root.tracks[i];
+        x: root.row-x;
+        y: i * Theme.track-list-row-height;
+        width: root.row-w;
+        track: t.item;
+        cover: Pages.cover(root.list, i, Pages.art-generation);
+        show-picks: root.picks;
+        compact: root.compact;
+        number-width: Pages.number-width;
+        draggable: true;
+        dragged: root.dragging && root.drag-from == i;
+        // An own playlist in its own order reorders by dragging; any other list drags its
+        // track out to a sidebar playlist.
+        drag-started(dy) => {
+            root.drag-from = i;
+            if root.reorder {
+                root.grab-dy = dy;
+                root.pointer-y = self.absolute-position.y + dy;
+            } else {
+                Pages.drag-label = t.item.title;
+                Pages.drag-x = self.absolute-position.x;
+                Pages.drag-y = self.absolute-position.y + dy;
+                Pages.drag-out = true;
+            }
+        }
+        drag-moved(x, y) => {
+            if root.reorder {
+                root.pointer-y = y;
+                Pages.drag-scroll = Pages.edge-scroll(y, Theme.window-toolbar-height, Pages.window-height - Theme.player-bar-height);
+            } else {
+                Pages.drag-x = x;
+                Pages.drag-y = y;
+            }
+        }
+        drag-ended(dropped) => {
+            let from = root.drag-from;
+            root.drag-from = -1;
+            if root.reorder {
+                // One write, on the drop.
+                let to = root.gap;
+                Pages.drag-scroll = 0;
+                if dropped && from >= 0 && to >= 0 {
+                    Pages.reorder(root.list, from, to);
+                }
+            } else {
+                let target = Pages.drop-target;
+                Pages.drag-out = false;
+                Pages.drop-target = -1;
+                if dropped && from >= 0 && target >= 0 {
+                    Pages.drop-track(root.list, from, target);
+                }
+            }
+        }
+        play => { Pages.play(root.list, i); }
+        select(shift, ctrl) => { Pages.select(root.list, i, shift, ctrl); }
+        toggle-like => { Pages.like(root.list, i); }
+        toggle-pick => { Pages.pick(root.list, i); }
+        open-artist => { if t.artist-key != "" { Pages.open(t.artist-key); } }
+        menu => {
+            root.menu-row = i;
+            root.menu-x = root.width - 220px;
+            root.menu-y = self.y + self.height - 8px;
+            popup.show();
+        }
+        // Right-click: the same menu at the pointer.
+        context-menu(x, y) => {
+            root.menu-row = i;
+            root.menu-x = self.x + x;
+            root.menu-y = self.y + y;
+            Pages.select-for-menu(root.list, i);
+            if Pages.selected-count > 1 {
+                multi-menu.open(root.menu-x, root.menu-y);
+            } else {
+                popup.show();
+            }
+        }
+    }
+    // The insertion line (a dot and a rule in the accent, as AppKit draws it) and the
+    // row's ghost under the pointer.
+    if root.dragging : Rectangle {
+        x: root.row-x;
+        y: max(0px, min((root.tracks.length - 1) * Theme.track-list-row-height,
+            root.pointer-y - root.absolute-position.y - root.grab-dy));
+        width: root.row-w;
+        height: Theme.track-list-row-height;
+        border-radius: Theme.track-list-row-hover-radius;
+        background: Theme.dark ? #2c3136 : #ffffff;
+        border-width: 0.5px;
+        border-color: Look.glass-border;
+        drop-shadow-blur: 12px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #00000040;
+        TrackRow {
+            width: 100%;
+            height: 100%;
+            track: root.tracks[root.drag-from].item;
+            cover: Pages.cover(root.list, root.drag-from, Pages.art-generation);
+            show-picks: root.picks;
+            compact: root.compact;
+            number-width: Pages.number-width;
+        }
+    }
+    if root.dragging && root.gap != root.drag-from && root.gap != root.drag-from + 1 : Rectangle {
+        x: root.row-x;
+        y: root.gap * Theme.track-list-row-height - 1px;
+        width: root.row-w;
+        height: 2px;
+        Rectangle {
+            x: 4px;
+            width: parent.width - 4px;
+            height: 2px;
+            border-radius: 1px;
+            background: Look.system-accent;
+        }
+        Rectangle {
+            y: -2px;
+            width: 6px;
+            height: 6px;
+            border-radius: 3px;
+            border-width: 1.5px;
+            border-color: Look.system-accent;
+        }
+    }
+    popup := TrackMenuPopup {
+        x: root.menu-x;
+        y: root.menu-y;
+        list: root.list;
+        index: root.menu-row;
+        liked: root.tracks[root.menu-row].item.liked;
+        reposted: root.tracks[root.menu-row].item.reposted;
+        downloaded: root.tracks[root.menu-row].item.downloaded;
+        local: root.tracks[root.menu-row].key == "";
+        remove-from: root.list == "main" ? Pages.remove-from : "";
+    }
+}
+
+/// Playlist / track / user card (Cards.swift). Users: round avatar, centred text.
+export component CardView inherits Rectangle {
+    in property <Card> card;
+    in property <bool> users;
+    property <bool> hovering: art-touch.has-hover || play.has-hover || text-touch.has-hover;
+    height: users ? self.width + Theme.space-s + 15px + 2px + 13px : self.width + Theme.space-s + 2 * 15px + 2px + 13px;
+    art := Artwork {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.width;
+        radius: root.card.round ? root.width / 2 : Theme.radius-m;
+        source: root.card.image;
+        symbol: root.card.symbol;
+        has-source: root.card.has-image;
+        drop-shadow-blur: root.hovering ? 10px : 0px;
+        drop-shadow-offset-y: 3px;
+        drop-shadow-color: root.hovering ? #00000040 : transparent;
+        art-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Pages.open(root.card.key); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                    ctx.open(self.mouse-x, self.mouse-y);
+                }
+            }
+        }
+    }
+    play := Rectangle {
+        property <bool> has-hover: circle-touch.has-hover;
+        visible: !root.users && (root.hovering || root.card.current);
+        x: root.width - self.width - Theme.space-s;
+        y: root.width - self.height - Theme.space-s;
+        width: Theme.buttons-play-circle-card;
+        height: self.width;
+        PlayCircle {
+            width: parent.width;
+            playing: root.card.playing;
+            clicked => { Pages.play-card(root.card.key); }
+        }
+        circle-touch := TouchArea {
+            clicked => { Pages.play-card(root.card.key); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                    ctx.open(play.x + self.mouse-x, play.y + self.mouse-y);
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        y: root.width + Theme.space-s;
+        height: root.height - self.y;
+        spacing: 2px;
+        alignment: start;
+        HorizontalLayout {
+            alignment: root.users ? LayoutAlignment.center : LayoutAlignment.start;
+            spacing: 3px;
+            title := UText {
+                text: root.card.title;
+                style: Theme.card-title;
+                color: root.card.current ? Theme.accent : Theme.label;
+                wrap: root.users ? TextWrap.no-wrap : TextWrap.word-wrap;
+                max-height: root.users ? 15px : 30px;
+                horizontal-alignment: root.users ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+                vertical-alignment: top;
+            }
+            if root.card.verified : VerifiedBadge {
+                tip: false;
+                y: 1px;
+                size: 14px;
+            }
+        }
+        UText {
+            text: root.card.subtitle;
+            style: Theme.caption;
+            color: Theme.secondary;
+            horizontal-alignment: root.users ? TextHorizontalAlignment.center : TextHorizontalAlignment.left;
+        }
+    }
+    text-touch := TouchArea {
+        y: root.width;
+        height: root.height - root.width;
+        mouse-cursor: pointer;
+        clicked => { Pages.open(root.card.key); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                ctx.open(self.mouse-x, self.y + self.mouse-y);
+            }
+        }
+    }
+    ctx := ContextMenu {
+        x: 0px;
+        y: 0px;
+        // Right-click anywhere on the card: its playlist, user or track menu (Rust builds it).
+        kind: "card";
+        key: root.card.key;
+    }
+}
+
+/// CardGrid: as many columns of at least `min` as fit, each card the same side.
+export component CardGrid inherits Rectangle {
+    in property <[Card]> cards;
+    in property <bool> users;
+    in property <length> min: Theme.artwork-card-min;
+    in property <length> spacing: Theme.pages-card-grid-spacing;
+    property <int> cols: max(1, floor((self.width + spacing) / (min + spacing)));
+    property <length> side: floor((self.width - spacing * (cols - 1)) / cols / 1px) * 1px;
+    property <length> card-h: users ? side + Theme.space-s + 30px : side + Theme.space-s + 47px;
+    property <int> rows: ceil(cards.length / cols);
+    // Like TrackListView: the Flickable sizes the page from the column's
+    // preferred-height; without this the grids (Playlists, Albums) don't scroll.
+    preferred-height: self.height;
+    height: rows > 0 ? rows * (card-h + spacing) - spacing : 0px;
+    for c[i] in root.cards : CardView {
+        x: mod(i, root.cols) * (root.side + root.spacing);
+        y: floor(i / root.cols) * (root.card-h + root.spacing);
+        width: root.side;
+        card: c;
+        users: root.users;
+    }
+}
+
+export component ShelfTitle inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> see-all;
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: col.preferred-height;
+    col := VerticalLayout {
+        x: 0;
+        width: root.width - (root.see-all != "" ? 60px : 0px);
+        spacing: 2px;
+        UText {
+            text: root.title;
+            style: Theme.section-title;
+            height: Theme.section-title.line-height;
+        }
+        if root.subtitle != "" : UText {
+            text: root.subtitle;
+            style: Theme.callout;
+            color: Theme.secondary;
+        }
+    }
+    if root.see-all != "" : UText {
+        x: root.width - self.width;
+        y: 2px;
+        width: self.preferred-width;
+        height: Theme.section-title.line-height;
+        text: "See All";
+        style: Theme.body;
+        color: see-touch.has-hover ? Theme.label : Theme.secondary;
+        see-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Pages.open(root.see-all); }
+        }
+    }
+}
+
+
+/// Horizontal shelf of fixed-width cards with its section title.
+export component ShelfView inherits VerticalLayout {
+    in property <ShelfData> shelf;
+    in property <bool> list: false;
+    in property <length> card-width: root.shelf.users ? 140px : Theme.pages-shelf-card-width;
+    property <length> pad: (list ? Theme.track-list-list-content-inset : 0px) + Theme.space-page;
+    spacing: Theme.space-m;
+    Gutter {
+        list: root.list;
+        ShelfTitle {
+            title: root.shelf.title;
+            subtitle: root.shelf.subtitle;
+            see-all: root.shelf.see-all;
+        }
+    }
+    property <length> card-h: root.shelf.users ? card-width + Theme.space-s + 30px : card-width + Theme.space-s + 47px;
+    Flickable {
+        height: card-h + 12px;
+        content-width: root.pad * 2 + root.shelf.cards.length * (card-width + Theme.pages-shelf-spacing) - Theme.pages-shelf-spacing;
+        content-height: self.height;
+        for c[i] in root.shelf.cards : CardView {
+            x: root.pad + i * (root.card-width + Theme.pages-shelf-spacing);
+            y: 6px;
+            width: root.card-width;
+            card: c;
+            users: root.shelf.users;
+        }
+    }
+}
+
+
+/// Waveform drawn from fixed peaks (feed cards, track page): bars over a reflection,
+/// the played part in accent when it's the current track. Hovering shades the part up to
+/// the pointer and shows its time in a bubble; the track page adds the timed comments'
+/// avatars (WaveformScrubber).
+export component StaticWave inherits Rectangle {
+    in property <[float]> peaks;
+    in property <float> progress: -1;
+    in property <float> reflection: 0.3;
+    in property <length> bar: 2px;
+    in property <length> gap: 1px;
+    /// The track's length in ms: the hover bubble shows the time under the pointer.
+    in property <int> duration-ms;
+    in property <[WaveComment]> comments;
+    callback seek(float);
+    property <length> top-h: self.height * (1 - reflection);
+    property <int> n: max(1, peaks.length);
+    property <length> step: self.width / n;
+    property <float> hover-fraction: touch.has-hover ? max(0, min(1, touch.mouse-x / self.width)) : -1;
+    for p[i] in root.peaks : Rectangle {
+        property <bool> played: root.progress >= 0 && (i + 0.5) / root.n <= root.progress;
+        // Not played, but under the hover shading (accent at 55 %, as in the scrubber).
+        property <bool> shaded: !played && root.hover-fraction >= 0 && (i + 0.5) / root.n <= root.hover-fraction;
+        x: i * root.step;
+        width: max(1px, root.step - root.gap);
+        Rectangle {
+            y: root.top-h - self.height;
+            height: max(2px, root.top-h * p);
+            background: parent.played ? Theme.accent : parent.shaded ? Theme.accent.with-alpha(0.55) : Theme.label.with-alpha(0.3);
+        }
+        Rectangle {
+            y: root.top-h + 1px;
+            height: max(1px, (root.height - root.top-h - 1px) * p);
+            background: parent.played ? Theme.accent.with-alpha(0.35) : parent.shaded ? Theme.accent.with-alpha(0.25) : Theme.label.with-alpha(0.12);
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.seek(max(0, min(1, self.mouse-x / root.width))); }
+    }
+    if root.duration-ms > 0 : CommentMarkers {
+        width: 100%;
+        height: 100%;
+        comments: root.comments;
+        duration-ms: root.duration-ms;
+        seek(f) => { root.seek(f); }
+    }
+    if touch.has-hover && root.duration-ms > 0 : TimeBubble {
+        pointer-x: touch.mouse-x;
+        wave-w: root.width;
+        text: WaveData.time-at(root.hover-fraction, root.duration-ms);
+    }
+}
+
+/// CompactTrackRow: side lists (related tracks, search sections).
+export component CompactTrackRow inherits Rectangle {
+    in property <PageTrack> track;
+    in property <string> list;
+    in property <int> index;
+    // The cover, the title link and the heart have areas of their own that take the hover
+    // from `touch`: the row stays hovered (and shows its heart) while the pointer is on them.
+    property <bool> hovering: touch.has-hover || art-touch.has-hover || title-link.has-hover || heart.has-hover;
+    property <length> menu-x;
+    property <length> menu-y;
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: Theme.pages-compact-row-artwork + 8px;
+    border-radius: Theme.radius-s;
+    background: hovering ? Theme.label.with-alpha(0.05) : transparent;
+    touch := TouchArea {
+        double-clicked => { Pages.play(root.list, root.index); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                root.menu-x = self.mouse-x;
+                root.menu-y = self.mouse-y;
+                popup.show();
+            }
+        }
+    }
+    popup := TrackMenuPopup {
+        x: root.menu-x;
+        y: root.menu-y;
+        list: root.list;
+        index: root.index;
+        liked: root.track.item.liked;
+        reposted: root.track.item.reposted;
+        downloaded: root.track.item.downloaded;
+        local: root.track.key == "";
+        remove-from: root.list == "main" ? Pages.remove-from : "";
+    }
+    art := Artwork {
+        x: 4px;
+        y: 4px;
+        width: Theme.pages-compact-row-artwork;
+        height: self.width;
+        source: root.track.item.artwork;
+        has-source: root.track.item.has-artwork;
+        if root.hovering : Rectangle {
+            background: #00000066;
+            Icon {
+                width: 100%;
+                height: 100%;
+                name: root.track.item.current && root.track.item.playing ? "pause.fill" : "play.fill";
+                size: 13;
+                color: white;
+            }
+        }
+        art-touch := TouchArea {
+            clicked => { Pages.play(root.list, root.index); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                    root.menu-x = art.x + self.mouse-x;
+                    root.menu-y = art.y + self.mouse-y;
+                    popup.show();
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        x: art.x + art.width + Theme.space-s;
+        width: heart.x - self.x - 4px;
+        alignment: center;
+        spacing: 2px;
+        title-link := LinkText {
+            text: root.track.item.title;
+            style: Theme.callout-medium;
+            color: root.track.item.current ? Theme.accent : Theme.label;
+            clicked => { if root.track.key != "" { Pages.open(root.track.key); } }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            alignment: start;
+            UText {
+                text: root.track.item.artist;
+                style: Theme.caption;
+                color: Theme.secondary;
+            }
+            if root.track.item.plays != "" : HorizontalLayout {
+                spacing: 3px;
+                Icon { name: "play.fill"; size: 8; color: Theme.secondary; }
+                UText { text: root.track.item.plays; style: Theme.row-plays; color: Theme.secondary; }
+            }
+        }
+    }
+    heart := HeartButton {
+        x: root.width - self.width - 4px;
+        y: (root.height - self.height) / 2;
+        liked: root.track.item.liked;
+        opacity: root.hovering || root.track.item.liked ? 1 : 0;
+        toggled => { Pages.like(root.list, root.index); }
+        secondary(x, y) => {
+            root.menu-x = self.x + x;
+            root.menu-y = self.y + y;
+            popup.show();
+        }
+    }
+}
+
+/// Faux-blurred artwork behind a hero: the Rust side hands a tiny downscale that
+/// smooth upscaling turns into a soft colour field, faded out downwards.
+export component Backdrop inherits Rectangle {
+    in property <image> source;
+    in property <bool> has-source;
+    clip: true;
+    if root.has-source && !Look.native-materials : Image {
+        x: -40px;
+        y: -200px;
+        width: root.width + 80px;
+        height: root.height + 200px;
+        source: root.source;
+        image-fit: fill;
+        image-rendering: smooth;
+        opacity: 0.55;
+    }
+    if !Look.native-materials : Rectangle {
+        background: @linear-gradient(180deg, Theme.content-background.with-alpha(0) 0%, Theme.content-background.with-alpha(0.4) 55%, Theme.content-background 100%);
+    }
+    // Over the window-background material there is no colour to fade into: the artwork
+    // itself fades out, as SwiftUI's gradient mask does, in 2 pt slices of decreasing
+    // opacity (Slint has no masks; coarser slices show as steps).
+    property <length> slice: 2px;
+    if root.has-source && Look.native-materials : Rectangle {
+        for i in ceil(root.height / root.slice) : Rectangle {
+            // The mask's visibility at the slice's middle: 1 → 0.6 at 55 % → 0.
+            property <float> t: min(1, (i + 0.5) * root.slice / root.height);
+            property <float> shown: t < 0.55 ? 1 - 0.4 * t / 0.55 : 0.6 * (1 - t) / 0.45;
+            y: i * root.slice;
+            height: root.slice;
+            clip: true;
+            Image {
+                x: -40px;
+                y: -200px - parent.y;
+                width: root.width + 80px;
+                height: root.height + 200px;
+                source: root.source;
+                image-fit: fill;
+                image-rendering: smooth;
+                opacity: 0.55 * parent.shown;
+            }
+        }
+    }
+}
+
+/// A profile's "<b>1.2K</b> followers": a link to the list when it has a key.
+component CountLink inherits Rectangle {
+    in property <StatItem> c;
+    preferred-width: row.preferred-width;
+    preferred-height: row.preferred-height;
+    row := HorizontalLayout {
+        spacing: 3px;
+        UText { text: root.c.text; style: Theme.callout-semibold; color: Theme.secondary; }
+        UText { text: root.c.symbol; style: Theme.callout; color: Theme.secondary; }
+    }
+    if root.c.key != "" : Rectangle {
+        y: root.height - 1px;
+        width: row.preferred-width;
+        height: 1px;
+        background: Theme.secondary;
+        visible: ta.has-hover;
+    }
+    ta := TouchArea {
+        enabled: root.c.key != "";
+        mouse-cursor: root.c.key != "" ? MouseCursor.pointer : MouseCursor.default;
+        clicked => { Pages.open(root.c.key); }
+    }
+}
+
+/// HeroHeader (plain variant): cover beside the text when it fits (cover 220 + 24 +
+/// 380), else stacked with a 160 cover. Actions come as children.
+/// A description or bio (`Pages.description`) in `style`: Slint's styled text, wrapping
+/// with bold, italic, strikethrough, code and links; a click on a link goes to Rust, which
+/// opens it (src/markdown.rs).
+export component MarkdownText inherits StyledText {
+    in property <TextStyle> style: Theme.body;
+    in property <brush> tint: Theme.label;
+    text: Pages.description;
+    default-font-family: Look.family(style.family, style.tabular);
+    default-font-size: style.size;
+    default-color: root.tint;
+    link-color: Theme.link;
+    link-clicked(url) => { Pages.action("link:" + url); }
+}
+
+export component HeroHeader inherits Rectangle {
+    in property <HeroData> hero;
+    in property <image> backdrop;
+    in property <bool> list: true;
+    callback open-owner();
+    property <length> pad-x: (list ? Theme.track-list-list-content-inset : 0px) + Theme.space-page;
+    property <length> inner-w: self.width - 2 * pad-x;
+    property <bool> wide: inner-w >= Theme.artwork-hero + Theme.space-xl + 380px;
+    property <length> cover: wide ? Theme.artwork-hero : Theme.artwork-hero-narrow;
+    property <length> text-x: wide ? pad-x + cover + Theme.space-xl : pad-x;
+    property <length> text-w: self.width - text-x - pad-x;
+    property <length> text-h: text.preferred-height;
+    // Like TrackListView: the page's Flickable reads the column's preferred-height.
+    preferred-height: self.height;
+    height: Theme.space-xl + (wide ? max(cover, text-h) : cover + Theme.space-l + text-h) + Theme.space-l;
+    Backdrop {
+        y: 0;
+        height: root.height;
+        source: root.backdrop;
+        has-source: root.hero.has-image;
+    }
+    Artwork {
+        x: root.pad-x;
+        y: Theme.space-xl + (root.wide ? max(0px, root.text-h - root.cover) : 0px);
+        width: root.cover;
+        height: root.cover;
+        radius: root.hero.round ? root.cover / 2 : Theme.radius-l;
+        source: root.hero.image;
+        symbol: root.hero.round ? "person.fill" : "music.note";
+        has-source: root.hero.has-image;
+        drop-shadow-blur: 18px;
+        drop-shadow-offset-y: 8px;
+        drop-shadow-color: #0000004d;
+    }
+    text := VerticalLayout {
+        x: root.text-x;
+        y: root.wide ? Theme.space-xl + max(0px, root.cover - self.preferred-height) : Theme.space-xl + root.cover + Theme.space-l;
+        width: root.text-w;
+        height: self.preferred-height;
+        spacing: Theme.space-s;
+        UText {
+            text: root.hero.kind;
+            style: Theme.hero-kind;
+            color: Theme.secondary;
+        }
+        HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            UText {
+                text: root.hero.title;
+                style: Theme.hero-title;
+                wrap: word-wrap;
+                max-height: 2 * Theme.hero-title.line-height;
+            }
+            if root.hero.verified : VerticalLayout {
+                alignment: center;
+                VerifiedBadge { size: 28px; }
+            }
+        }
+        // Meta: owner (link) · counts · pill.
+        if root.hero.owner != "" || root.hero.meta != "" : HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            if root.hero.owner-has-image : Artwork {
+                width: 20px;
+                height: 20px;
+                radius: 10px;
+                source: root.hero.owner-image;
+                has-source: true;
+            }
+            if root.hero.owner != "" : LinkText {
+                text: root.hero.owner;
+                style: Theme.card-title;
+                color: Theme.label;
+                clicked => { root.open-owner(); }
+            }
+            if root.hero.owner != "" && root.hero.meta != "" : UText {
+                text: "·";
+                style: Theme.callout;
+                color: Theme.secondary;
+            }
+            UText {
+                text: root.hero.meta;
+                style: Theme.callout;
+                color: Theme.secondary;
+            }
+            if root.hero.pill != "" : VerticalLayout {
+                alignment: center;
+                Pill {
+                    text: root.hero.pill;
+                    symbol: root.hero.pill-symbol;
+                }
+            }
+        }
+        if root.hero.line != "" : UText {
+            text: root.hero.line;
+            style: Theme.callout;
+            color: Theme.secondary;
+        }
+        if root.hero.counts.length > 0 : HorizontalLayout {
+            spacing: Theme.space-l;
+            alignment: start;
+            for c in root.hero.counts : CountLink { c: c; }
+        }
+        if root.hero.stats.length > 0 : HorizontalLayout {
+            spacing: Theme.space-m;
+            alignment: start;
+            for s in root.hero.stats : HorizontalLayout {
+                spacing: 4px;
+                if s.symbol != "" : Icon { name: s.symbol; size: 10; color: Theme.secondary; }
+                UText { text: s.text; style: Theme.row-duration; color: Theme.secondary; }
+            }
+        }
+        if root.hero.markdown && Pages.has-description : MarkdownText {
+            style: Theme.callout;
+            tint: Theme.secondary;
+            max-lines: 3;
+            max-width: 560px;
+        }
+        if !root.hero.markdown && root.hero.description != "" : UText {
+            text: root.hero.description;
+            style: Theme.callout;
+            color: Theme.secondary;
+            wrap: word-wrap;
+            max-height: 3 * Theme.callout.line-height;
+            max-width: 560px;
+        }
+        HorizontalLayout {
+            padding-top: Theme.space-s;
+            spacing: Theme.space-s;
+            alignment: start;
+            // The padding is inside a layout's height: without it the buttons got 38 pt and
+            // were centred 4 pt above the 46 pt Play circle.
+            height: Theme.space-s + 46px;
+            @children
+        }
+    }
+}
+
+/// Glass button that reads as a toggle (ToggleActionButton): accent when on.
+export component ToggleButton inherits GlassButton {
+    in property <bool> on;
+    in property <string> off-icon;
+    in property <string> on-icon;
+    in property <string> off-label;
+    in property <string> on-label;
+    icon: on ? on-icon : off-icon;
+    label: on ? on-label : off-label;
+    accent-content: on;
+}
+
+
+/// The profile header (Components.swift `withBanner`). Every profile uses it, whether or not
+/// the user has a banner: without one (or until its image is here) the banner area is a
+/// neutral gradient, as on soundcloud.com, so the header never changes shape under the
+/// reader. soundcloud.com's header
+/// geometry scaled to the width: the banner at its true 2480 x 520 proportions (never
+/// cropped), the round avatar inside it (200 at 30, 30 of a 1240 x 260 header) and the name
+/// in a black box from x = 260. Under it one bar: the profile's stats and bio at the left,
+/// the actions at the right (stacked when the window is too narrow). Actions are children.
+export component BannerHeroHeader inherits Rectangle {
+    in property <HeroData> hero;
+    in property <bool> list: true;
+    property <length> pad-x: (list ? Theme.track-list-list-content-inset : 0px) + Theme.space-page;
+    property <float> u: self.width / 1px / 1240;
+    property <length> banner-h: self.width * 260 / 1240;
+    property <length> bar-w: self.width - 2 * pad-x;
+    property <bool> wide: meta.preferred-width + Theme.space-xl + actions.preferred-width <= bar-w;
+    property <length> bar-h: wide ? max(meta.preferred-height, 46px) : meta.preferred-height + Theme.space-m + 46px;
+    property <length> name-pad-x: max(6px, 9px * u);
+    property <length> name-pad-y: max(3px, 5px * u);
+    property <length> badge: max(14px, 20px * u);
+    preferred-height: self.height; // like HeroHeader: the page's Flickable reads it
+    height: banner-h + Theme.space-m + bar-h + Theme.space-s;
+    Rectangle {
+        y: 0;
+        height: root.banner-h;
+        clip: true;
+        // The banner of a user without one, and the stand-in while the image loads.
+        background: Theme.dark ? @linear-gradient(135deg, #5b5b61 0%, #2b2b30 100%)
+                               : @linear-gradient(135deg, #d6d6dc 0%, #aeaeb7 100%);
+        if root.hero.banner-ready : Image {
+            width: 100%;
+            height: 100%;
+            source: root.hero.banner;
+            image-fit: cover;
+        }
+    }
+    Artwork {
+        x: 30px * root.u;
+        y: 30px * root.u;
+        width: 200px * root.u;
+        height: self.width;
+        radius: self.width / 2;
+        source: root.hero.image;
+        has-source: root.hero.has-image;
+        symbol: "person.fill";
+    }
+    Rectangle {
+        x: 260px * root.u;
+        y: 40px * root.u;
+        width: min(name-row.preferred-width + 2 * root.name-pad-x, max(0px, root.width - 290px * root.u));
+        height: name-text.preferred-height + 2 * root.name-pad-y;
+        background: #000000e0;
+        // The row fills the box's height, so the (centred) text sits in the middle of the
+        // equal vertical padding; an offset `y` here pushed it down by the padding.
+        name-row := HorizontalLayout {
+            x: root.name-pad-x;
+            y: 0;
+            width: parent.width - 2 * root.name-pad-x;
+            height: parent.height;
+            spacing: max(5px, 8px * root.u);
+            name-text := UText {
+                text: root.hero.title;
+                style: Theme.hero-title;
+                font-size: max(16px, 26px * root.u);
+                color: #ffffff;
+            }
+            if root.hero.verified : VerticalLayout {
+                alignment: center;
+                VerifiedBadge { size: root.badge; }
+            }
+        }
+    }
+    meta := VerticalLayout {
+        x: root.pad-x;
+        y: root.banner-h + Theme.space-m;
+        width: root.wide ? root.bar-w - Theme.space-xl - actions.preferred-width : root.bar-w;
+        height: self.preferred-height;
+        spacing: 6px;
+        if root.hero.line != "" : UText {
+            text: root.hero.line;
+            style: Theme.callout;
+            color: Theme.secondary;
+        }
+        if root.hero.counts.length > 0 : HorizontalLayout {
+            spacing: Theme.space-l;
+            alignment: start;
+            for c in root.hero.counts : CountLink { c: c; }
+        }
+        if root.hero.markdown && Pages.has-description : MarkdownText {
+            style: Theme.callout;
+            tint: Theme.secondary;
+            max-lines: 3;
+            max-width: 560px;
+        }
+        if !root.hero.markdown && root.hero.description != "" : UText {
+            text: root.hero.description;
+            style: Theme.callout;
+            color: Theme.secondary;
+            wrap: word-wrap;
+            max-height: 3 * Theme.callout.line-height;
+            max-width: 560px;
+        }
+    }
+    actions := HorizontalLayout {
+        x: root.wide ? root.width - root.pad-x - self.preferred-width : root.pad-x;
+        y: root.banner-h + Theme.space-m + (root.wide ? (root.bar-h - 46px) / 2 : meta.preferred-height + Theme.space-m);
+        width: self.preferred-width;
+        height: 46px;
+        spacing: Theme.space-s;
+        @children
+    }
+}
+
+/// The footer of a paged list: the next page loading, or why it didn't and a Retry
+/// (LoadMoreFooter). The page's timer asks for the next page when its end is near.
+export component PagedFooter inherits Rectangle {
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: Pages.paged >= 2 ? 16px + 2 * Theme.space-l : 0px;
+    if Pages.paged == 2 : Spinner {
+        size: 16px;
+    }
+    if Pages.paged == 3 : HorizontalLayout {
+        alignment: center;
+        spacing: Theme.space-s;
+        UText { text: Pages.paged-error; style: Theme.callout; color: Theme.secondary; vertical-alignment: center; }
+        LinkText {
+            text: "Retry";
+            style: Theme.callout;
+            color: Theme.link;
+            clicked => { Pages.action("page-more"); }
+        }
+    }
+}

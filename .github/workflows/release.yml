@@ -1,0 +1,185 @@
+# A release: push a tag `v<version>` matching desktop/Cargo.toml. Builds every platform's
+# installers as release builds (SWIFTCLOUD_RELEASE=1: they look for updates), signs what there
+# are credentials for, then publishes them with the signed update manifest (latest.json +
+# latest.json.sig) as this repository's release, where the apps' updater looks
+# (swiftcloud_core::update::FEED_URL; the repository must be public). docs/UPDATES.md
+# explains each secret.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+env:
+  CARGO_TERM_COLOR: always
+  SWIFTCLOUD_RELEASE: "1"
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' desktop/Cargo.toml | head -1)
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME but desktop/Cargo.toml says $version"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+  linux:
+    needs: version
+    # The oldest supported runner: the binary runs on this glibc and newer.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev libfontconfig1-dev libfreetype-dev libxkbcommon-dev libwayland-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - run: scripts/package-linux.sh
+      # The ARM64 packages, cross-compiled from x64 (see linux.yml for the setup).
+      - run: rustup target add aarch64-unknown-linux-gnu
+      - run: |
+          sudo dpkg --add-architecture arm64
+          sudo sed -i -E '/^\s*deb /{ /arch=/! s/^deb /deb [arch=amd64,i386] / }' /etc/apt/sources.list
+          for f in /etc/apt/sources.list.d/*.list; do [ -e "$f" ] && sudo sed -i -E '/^\s*deb /{ /arch=/! s/^deb /deb [arch=amd64,i386] / }' "$f"; done
+          # Ubuntu 24.04 keeps its own sources in deb822 files (ubuntu.sources): each stanza gets
+          # the same pin, or apt asks security.ubuntu.com for arm64 indexes it doesn't serve (404).
+          for f in /etc/apt/sources.list.d/*.sources; do if [ -e "$f" ] && ! grep -q '^Architectures:' "$f"; then sudo sed -i '/^Types:/a Architectures: amd64 i386' "$f"; fi; done
+          # -updates and -security too: libc6 is a same-version-multiarch package, and the
+          # runner's amd64 libc6 comes from -updates, so a base-only arm64 index can't pair.
+          echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports $(lsb_release -cs) main universe" | sudo tee /etc/apt/sources.list.d/arm64.list
+          echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports $(lsb_release -cs)-updates main universe" | sudo tee -a /etc/apt/sources.list.d/arm64.list
+          echo "deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports $(lsb_release -cs)-security main universe" | sudo tee -a /etc/apt/sources.list.d/arm64.list
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends gcc-aarch64-linux-gnu g++-aarch64-linux-gnu libc6-dev-arm64-cross libasound2-dev:arm64 libfontconfig1-dev:arm64 libfreetype-dev:arm64 libxkbcommon-dev:arm64 libwayland-dev:arm64
+      - run: |
+          TARGET=aarch64-unknown-linux-gnu \
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
+          CC_aarch64_unknown_linux_gnu=aarch64-linux-gnu-gcc \
+          AR_aarch64_unknown_linux_gnu=aarch64-linux-gnu-ar \
+          PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig \
+          scripts/package-linux.sh --no-appimage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            build/linux/*.deb
+            build/linux/*.tar.gz
+            build/linux/*.AppImage
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: windows-latest
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: choco install nsis --no-progress -y
+      # Authenticode: a signtool command line without the file (docs/UPDATES.md). Empty: unsigned.
+      - name: Build and package
+        env:
+          SWIFTCLOUD_SIGN_CMD: ${{ secrets.WINDOWS_SIGN_CMD }}
+        run: scripts/package-windows.ps1
+      # The ARM64 one, cross-compiled on the same runner (it has the VS "C++ ARM64 build tools"
+      # and LLVM preinstalled); signed with the same command when there is one.
+      - name: Add the ARM64 target
+        run: rustup target add aarch64-pc-windows-msvc
+      - name: Build the ARM64 installer
+        env:
+          SWIFTCLOUD_SIGN_CMD: ${{ secrets.WINDOWS_SIGN_CMD }}
+        run: scripts/package-windows.ps1 -Arch arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: build/windows/SwiftCloud-*-setup.exe
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      # The Developer ID certificate (a .p12, base64) into a throwaway keychain.
+      - name: Signing identity
+        env:
+          CERT: ${{ secrets.MACOS_CERTIFICATE }}
+          CERT_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+        run: |
+          if [ -n "$CERT" ]; then
+            kc=$RUNNER_TEMP/release.keychain-db
+            pw=$(uuidgen)
+            security create-keychain -p "$pw" "$kc"
+            security set-keychain-settings -lut 3600 "$kc"
+            security unlock-keychain -p "$pw" "$kc"
+            echo "$CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+            security import "$RUNNER_TEMP/cert.p12" -k "$kc" -P "$CERT_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$kc" >/dev/null
+            security list-keychains -d user -s "$kc" $(security list-keychains -d user | tr -d '"')
+            rm "$RUNNER_TEMP/cert.p12"
+          fi
+          if [ -n "$NOTARY_KEY" ]; then
+            echo "$NOTARY_KEY" | base64 --decode > "$RUNNER_TEMP/notary.p8"
+            echo "NOTARY_KEY_PATH=$RUNNER_TEMP/notary.p8" >> "$GITHUB_ENV"
+          fi
+      - name: Build, sign, notarize
+        env:
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ secrets.NOTARY_ISSUER }}
+        run: scripts/release-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: build/macos/SwiftCloud-*-macos.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [version, linux, windows, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libasound2-dev
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Signed update manifest
+        env:
+          SWIFTCLOUD_UPDATE_KEY: ${{ secrets.SWIFTCLOUD_UPDATE_KEY }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          (cd engine && cargo build --release --locked -p swiftcloud-cli)
+          notes=docs/release-notes/v$VERSION.md
+          [ -f "$notes" ] || { echo "SwiftCloud $VERSION" > "$RUNNER_TEMP/notes.md"; notes=$RUNNER_TEMP/notes.md; }
+          echo "NOTES_FILE=$notes" >> "$GITHUB_ENV"
+          assets=""
+          for f in dist/*; do
+            case "$f" in
+              *-macos.zip) assets="$assets --asset macos-aarch64:app-zip:$f --asset macos-x86_64:app-zip:$f" ;;
+              *-setup-arm64.exe) assets="$assets --asset windows-aarch64:nsis:$f" ;;
+              *-setup.exe) assets="$assets --asset windows-x86_64:nsis:$f" ;;
+              *-aarch64.tar.gz) assets="$assets --asset linux-aarch64:tar-gz:$f" ;;
+              *-x86_64.AppImage) assets="$assets --asset linux-x86_64:appimage:$f" ;;
+              *-x86_64.tar.gz) assets="$assets --asset linux-x86_64:tar-gz:$f" ;;
+            esac
+          done
+          engine/target/release/swiftcloud-cli update-manifest --version "$VERSION" \
+            --base-url "https://github.com/$GITHUB_REPOSITORY/releases/download/v$VERSION" \
+            --page "https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION" \
+            --date "$(date -u +%F)" --notes "$notes" --out dist $assets
+      # Last, and all at once: `latest` moves to this release only when every file is there.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" \
+            --title "SwiftCloud $VERSION" --notes-file "$NOTES_FILE"

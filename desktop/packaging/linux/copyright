@@ -1,0 +1,12 @@
+SwiftCloud desktop (swiftcloud)
+
+The application itself is unlicensed (all rights reserved).
+
+Third-party assets compiled into the binary:
+
+  SF Pro (font), Apple Inc.
+    Apple Font licence: LICENSE-SF-Pro.txt in this directory. Apple-only platforms and
+    this private repository; not for redistribution.
+
+  Lucide (icons), https://lucide.dev
+    ISC License: LICENSE-Lucide in this directory.

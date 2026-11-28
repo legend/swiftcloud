@@ -1,0 +1,201 @@
+// What the SwiftUI WaveformScrubber (NativeCloud/Player/Waveform.swift) draws over its bars:
+// the time under the pointer in a small capsule, and the avatars of the track's timed
+// comments along the bottom edge (hover one for the comment). Shared by the player bar's
+// and Now Playing's `Waveform` and the pages' `StaticWave`.
+import { Theme, Look, TextStyle } from "look.slint";
+import { UText } from "text.slint";
+import { Artwork } from "track-row.slint";
+
+/// A comment pinned to a moment of the track (`Comment.timestampMS`), as the marker and
+/// its popover show it.
+export struct WaveComment {
+    at-ms: int,
+    image: image,
+    has-image: bool,
+    user: string,
+    /// "m:ss" of the moment, in the popover's header.
+    at: string,
+    body: string,
+}
+
+/// `timeBubble`: .caption2.weight(.semibold).monospacedDigit() in a capsule, padded 6 / 2.
+/// The waveform places it (centred on the pointer, 12 pt above its top edge).
+export component TimeBubble inherits Rectangle {
+    in property <string> text;
+    // caption2 semibold with digits of one width (the bubble must not jitter while the
+    // pointer moves).
+    property <TextStyle> style: {
+        family: Theme.caption-semibold.family,
+        size: Theme.caption-semibold.size,
+        weight: Theme.caption-semibold.weight,
+        letter-spacing: Theme.caption-semibold.letter-spacing,
+        line-height: Theme.caption-semibold.line-height,
+        tabular: true,
+    };
+    /// The pointer's x within the waveform and the waveform's width: the bubble is centred
+    /// on the pointer, kept 24 pt inside the ends (`min(max(hoverX, 24), width - 24)`), and
+    /// 12 pt above the waveform's top edge.
+    in property <length> pointer-x;
+    in property <length> wave-w;
+    x: min(max(root.pointer-x, 24px), root.wave-w - 24px) - self.width / 2;
+    y: -12px - self.height / 2;
+    width: label.preferred-width + 12px;
+    // caption2's 13 pt line + 2 x 2.
+    height: 17px;
+    border-radius: self.height / 2;
+    // .regularMaterial, approximated like the glass buttons: a flat fill and a hairline.
+    background: Look.glass-fill;
+    border-width: 0.5px;
+    border-color: Look.glass-border;
+    drop-shadow-blur: 3px;
+    drop-shadow-offset-y: 0.5px;
+    drop-shadow-color: Look.glass-shadow;
+    label := UText {
+        x: 6px;
+        height: parent.height;
+        text: root.text;
+        style: root.style;
+        color: Theme.label;
+    }
+}
+
+global WaveGeo {
+    /// An avatar's centre x for a comment at `at-ms`: `at / duration` of the width, kept
+    /// 7 pt inside the sides.
+    public pure function marker-x(at-ms: int, duration-ms: int, wave-w: length) -> length {
+        return max(7px, min(wave-w - 7px, duration-ms > 0 ? (at-ms / duration-ms) * wave-w : 0px));
+    }
+}
+
+/// One avatar, 14 pt, `CommentMarker`. Grows to 1.5x under the pointer.
+component Marker inherits Rectangle {
+    in property <WaveComment> c;
+    out property <bool> hovering: touch.has-hover;
+    callback hover-changed(bool);
+    /// A click on the avatar is a click on the waveform under it: the x within the avatar.
+    callback released(length);
+    changed hovering => { root.hover-changed(root.hovering); }
+    width: 14px;
+    height: 14px;
+    // The hit area stays 14 pt while the picture grows, so the hover can't flicker.
+    Rectangle {
+        transform-scale: root.hovering ? 1.5 : 1;
+        Artwork {
+            width: 100%;
+            height: 100%;
+            radius: 7px;
+            glyph: false;
+            source: root.c.image;
+            has-source: root.c.has-image;
+        }
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                root.released(self.mouse-x);
+            }
+        }
+    }
+}
+
+/// The popover of a hovered marker: user and time over the comment, 12 pt padding,
+/// at most 280 pt wide, above the avatar with its arrow pointing down at it.
+component CommentPopover inherits Rectangle {
+    in property <WaveComment> c;
+    /// The avatar's centre x and its top, in the coordinates of the markers' area, and
+    /// that area's width (the card stays inside it).
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <length> bounds-w;
+    property <length> pad: Theme.space-m;
+    property <length> arrow-w: 13px;
+    property <length> arrow-h: 8px;
+    property <color> fill: Theme.dark ? #2c3136 : #f6f6f6;
+    width: min(280px, max(head.preferred-width, text.preferred-width) + 2 * root.pad);
+    height: col.preferred-height + 2 * root.pad;
+    x: max(0px, min(root.bounds-w - self.width, root.anchor-x - self.width / 2));
+    y: root.anchor-y - self.height - root.arrow-h - 2px;
+    Rectangle {
+        background: root.fill;
+        border-radius: Theme.radius-m;
+        border-width: 0.5px;
+        border-color: Look.glass-border;
+        drop-shadow-blur: 12px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #00000030;
+    }
+    Path {
+        x: max(Theme.radius-m, min(root.width - Theme.radius-m - root.arrow-w, root.anchor-x - root.x - root.arrow-w / 2));
+        y: root.height - 0.5px;
+        width: root.arrow-w;
+        height: root.arrow-h + 0.5px;
+        viewbox-width: 13;
+        viewbox-height: 8.5;
+        fill: root.fill;
+        commands: "M 0 0 L 13 0 L 6.5 8.5 Z";
+    }
+    // The card's hairline continues round the arrow.
+    Path {
+        x: max(Theme.radius-m, min(root.width - Theme.radius-m - root.arrow-w, root.anchor-x - root.x - root.arrow-w / 2));
+        y: root.height - 0.5px;
+        width: root.arrow-w;
+        height: root.arrow-h + 0.5px;
+        viewbox-width: 13;
+        viewbox-height: 8.5;
+        stroke: Look.glass-border;
+        stroke-width: 0.5px;
+        commands: "M 0 0 L 6.5 8.5 L 13 0";
+    }
+    col := VerticalLayout {
+        x: root.pad;
+        y: root.pad;
+        width: root.width - 2 * root.pad;
+        height: root.height - 2 * root.pad;
+        spacing: 4px;
+        head := HorizontalLayout {
+            spacing: 8px;
+            alignment: start;
+            UText { text: root.c.user; style: Theme.callout-semibold; }
+            UText { text: root.c.at; style: Theme.caption; color: Theme.secondary; }
+        }
+        text := UText {
+            text: root.c.body;
+            style: Theme.callout;
+            wrap: word-wrap;
+        }
+    }
+}
+
+/// `commentMarkers`: an avatar at each comment's moment, centred 2 pt above the bottom
+/// edge and kept 7 pt inside the sides. Fills the waveform's frame.
+export component CommentMarkers inherits Rectangle {
+    in property <[WaveComment]> comments;
+    /// Length of the track the moments are measured against, ms.
+    in property <int> duration-ms;
+    /// A click that lands on an avatar: the fraction of the waveform it is over.
+    callback seek(float);
+    property <int> hovered: -1;
+    for c[i] in root.comments : Marker {
+        x: WaveGeo.marker-x(c.at-ms, root.duration-ms, root.width) - 7px;
+        y: root.height - 2px - 7px;
+        c: c;
+        released(mx) => { root.seek(max(0, min(1, (self.x + mx) / root.width))); }
+        hover-changed(on) => {
+            if on {
+                root.hovered = i;
+            } else if root.hovered == i {
+                root.hovered = -1;
+            }
+        }
+        // The avatar under the pointer is drawn over its neighbours.
+        z: self.hovering ? 1 : 0;
+    }
+    if root.hovered >= 0 && root.hovered < root.comments.length : CommentPopover {
+        z: 2;
+        c: root.comments[root.hovered];
+        anchor-x: WaveGeo.marker-x(root.comments[root.hovered].at-ms, root.duration-ms, root.width);
+        // The enlarged avatar's top (7 pt radius x 1.5 around the centre).
+        anchor-y: root.height - 2px - 10.5px;
+        bounds-w: root.width;
+    }
+}

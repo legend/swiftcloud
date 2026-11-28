@@ -1,0 +1,238 @@
+// Library page header (Components.swift PageHeader + LikesView FilterBar +
+// TrackPicks SelectAllBar). Positions are relative to the page column, which starts at
+// the sidebar edge; the list's 8 pt content inset plus the 28 pt gutter put text at 36.
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+import { GlassButton } from "glass.slint";
+
+export struct HeaderAction {
+    icon: string,
+    label: string,
+    prominent: bool,
+    tooltip: string,
+    /// A spinner instead of the symbol, and not clickable (the likes sync running).
+    busy: bool,
+    disabled: bool,
+}
+
+/// Title + subtitle on the left, glass buttons bottom-aligned on the right.
+export component PageHeader inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <[HeaderAction]> actions;
+    /// Leading edge of the text (page gutter) and trailing edge of the buttons.
+    in property <length> leading: 36px;
+    in property <length> trailing: 37px;
+    callback action(int);
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: Theme.page-header-padding-top + Theme.page-title.line-height + Theme.page-header-title-subtitle-spacing
+        + Theme.page-subtitle.line-height + Theme.page-header-padding-bottom;
+
+    title-text := UText {
+        x: leading;
+        y: Theme.page-header-padding-top;
+        height: Theme.page-title.line-height;
+        width: buttons.x - Theme.page-header-title-to-trailing-spacing - self.x;
+        text: title;
+        style: Theme.page-title;
+        color: Theme.label;
+    }
+    UText {
+        x: leading;
+        y: title-text.y + title-text.height + Theme.page-header-title-subtitle-spacing;
+        height: Theme.page-subtitle.line-height;
+        width: title-text.width;
+        text: subtitle;
+        style: Theme.page-subtitle;
+        color: Theme.secondary;
+    }
+    buttons := HorizontalLayout {
+        spacing: Theme.space-s;
+        x: root.width - trailing - self.preferred-width;
+        y: root.height - Theme.page-header-padding-bottom - 28px;
+        height: 28px;
+        for a[i] in actions : GlassButton {
+            icon: a.icon;
+            label: a.label;
+            prominent: a.prominent;
+            tooltip: a.tooltip;
+            busy: a.busy;
+            enabled: !a.disabled;
+            clicked => { root.action(i); }
+        }
+    }
+}
+
+/// The `chevron.up.chevron.down` pop-up indicator (not in the rendered SF set).
+component UpDownChevron inherits Path {
+    in property <color> color;
+    width: 7.5px;
+    height: 10.5px;
+    viewbox-width: 15;
+    viewbox-height: 21;
+    stroke: color;
+    stroke-width: 1.7px;
+    fill: transparent;
+    commands: "M 1.2 6.6 L 7.5 0.9 L 13.8 6.6 M 1.2 14.4 L 7.5 20.1 L 13.8 14.4";
+}
+
+/// Filter field + "Sort" menu pop-up.
+export component FilterBar inherits Rectangle {
+    in-out property <string> query;
+    in property <string> sort-title: "Recently Added";
+    in property <[string]> sort-options;
+    in property <length> leading: 36px;
+    in property <length> trailing: 37px;
+    callback sort-picked(int);
+    /// Every keystroke in the filter field.
+    callback edited(string);
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: Theme.filter-bar-field-height;
+
+    field := Rectangle {
+        x: leading;
+        width: min(Theme.filter-bar-field-max-width, sort-label.x - Theme.filter-bar-spacing - self.x);
+        border-radius: Theme.filter-bar-radius;
+        background: Theme.hover-fill;
+        filter-icon := Icon {
+            x: Theme.filter-bar-field-padding-x;
+            width: self.preferred-width;
+            height: parent.height;
+            name: "line.3.horizontal.decrease";
+            size: 13;
+            color: Theme.secondary;
+        }
+        UText {
+            x: filter-icon.x + filter-icon.width + Theme.filter-bar-icon-text-spacing;
+            width: parent.width - self.x - Theme.filter-bar-field-padding-x;
+            visible: input.text == "";
+            text: "Filter by title, artist or genre";
+            style: Theme.filter-field;
+            color: Theme.placeholder-text;
+        }
+        input := TextInput {
+            // Selected text in the system's highlight colour, as in an AppKit field.
+            selection-background-color: Look.system-highlight;
+            selection-foreground-color: self.color;
+            x: filter-icon.x + filter-icon.width + Theme.filter-bar-icon-text-spacing;
+            width: parent.width - self.x - Theme.filter-bar-field-padding-x;
+            text <=> root.query;
+            font-family: Look.family(Theme.filter-field.family, false);
+            font-size: Theme.filter-field.size;
+            font-weight: Look.font-weight(Theme.filter-field.weight);
+            letter-spacing: Theme.filter-field.letter-spacing + Look.sf-tracking(Theme.filter-field.size);
+            color: Theme.label;
+            vertical-alignment: center;
+            single-line: true;
+            edited => { root.edited(self.text); }
+        }
+    }
+
+    sort-label := UText {
+        x: popup-button.x - 9px - self.width;
+        width: self.preferred-width;
+        text: "Sort";
+        style: Theme.sort-label;
+        color: Theme.label;
+    }
+    popup-button := Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 24px;
+        width: sort-text.preferred-width + 45.5px;
+        x: root.width - trailing - self.width;
+        border-radius: 6px;
+        background: popup-touch.pressed ? Look.popup-fill.darker(0.05) : Look.popup-fill;
+        sort-text := UText {
+            x: 11.5px;
+            width: self.preferred-width;
+            text: sort-title;
+            style: Theme.sort-label;
+            color: Theme.label;
+        }
+        UpDownChevron {
+            x: parent.width - 10px - self.width;
+            y: (parent.height - self.height) / 2 + 0.5px;
+            color: Theme.label;
+        }
+        popup-touch := TouchArea { clicked => { menu.show(); } }
+    }
+    menu := PopupWindow {
+        x: popup-button.x;
+        y: popup-button.y + popup-button.height + 2px;
+        Rectangle {
+            background: Theme.dark ? #2c3136 : #f6f6f6;
+            border-radius: 8px;
+            border-width: 0.5px;
+            border-color: Look.glass-border;
+            drop-shadow-blur: 12px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #00000030;
+            VerticalLayout {
+                padding: 5px;
+                for o[i] in sort-options : Rectangle {
+                    height: 22px;
+                    min-width: popup-button.width;
+                    background: ta.has-hover ? Look.system-accent : transparent;
+                    border-radius: 4px;
+                    UText {
+                        x: 10px;
+                        text: o;
+                        color: ta.has-hover ? #ffffff : Theme.label;
+                    }
+                    ta := TouchArea { clicked => { root.sort-picked(i); } }
+                }
+            }
+        }
+    }
+}
+
+/// Square checkbox symbol (square / checkmark.square.fill / minus.square.fill, 15 pt).
+export component PickBox inherits Rectangle {
+    in property <int> state; // 0 off, 1 on, 2 mixed
+    callback toggled();
+    /// Right-click, in the box's coordinates (a row's context menu).
+    callback secondary(length, length);
+    /// The pointer is on the box (it takes the hover from the row's own area).
+    out property <bool> has-hover: touch.has-hover;
+    width: Theme.track-list-pick-box-frame;
+    height: Theme.track-list-pick-box-frame;
+    Icon {
+        width: 100%;
+        height: 100%;
+        name: state == 1 ? "checkmark.square.fill" : state == 2 ? "minus.square.fill" : "square";
+        size: Theme.track-list-pick-box-symbol / 1px;
+        color: state == 0 ? Theme.tertiary : Theme.accent;
+    }
+    touch := TouchArea {
+        clicked => { root.toggled(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                root.secondary(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+}
+
+export component SelectAllBar inherits Rectangle {
+    in property <int> state;
+    in property <string> label;
+    in property <length> leading: 34px;
+    callback toggled();
+    height: 48px;
+    box := PickBox {
+        x: leading;
+        y: (parent.height - self.height) / 2;
+        state: root.state;
+        toggled => { root.toggled(); }
+    }
+    UText {
+        x: box.x + box.width + Theme.space-s;
+        height: parent.height;
+        width: parent.width - self.x;
+        text: label;
+        // SelectAllBar uses .font(.callout) (12 pt; the AX frame is 15 tall).
+        style: Theme.callout;
+        color: state == 0 ? Theme.secondary : Theme.label;
+    }
+}

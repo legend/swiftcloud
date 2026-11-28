@@ -1,0 +1,638 @@
+// Discover pages (NativeCloud/Features/HomeView.swift, FeedView.swift, ChartsView.swift,
+// SearchView.swift).
+import { Theme, Look } from "../look.slint";
+import { UText } from "../text.slint";
+import { Icon } from "../icon.slint";
+import { GlassButton } from "../glass.slint";
+import { Artwork, HeartButton, VerifiedBadge } from "../track-row.slint";
+import { TabChips, PlayCircle, Pill, LinkText, PopupPicker, LoadingState, EmptyState, Spinner } from "../widgets.slint";
+import { TipTouch } from "../tooltip.slint";
+import { Pages, PageTrack, FeedItem } from "data.slint";
+import { ContextMenu } from "../context-menu.slint";
+import { PageScroll, Gutter, LibHeader, PageState, PagedFooter, TrackListView, CardGrid, ShelfView, ShelfTitle, StaticWave, CompactTrackRow, TrackMenuPopup } from "parts.slint";
+
+/// Jump Back In tile: artwork, title, artist; the play circle on hover.
+component RecentTile inherits Rectangle {
+    in property <PageTrack> track;
+    in property <int> index;
+    property <bool> hovering: touch.has-hover || circle.has-hover;
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: Theme.pages-recent-tile-artwork + 12px;
+    border-radius: Theme.radius-m;
+    background: Theme.label.with-alpha(hovering ? 0.09 : 0.05);
+    property <length> menu-x;
+    property <length> menu-y;
+    touch := TouchArea {
+        double-clicked => { Pages.play("side", root.index); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                root.menu-x = self.mouse-x;
+                root.menu-y = self.mouse-y;
+                ctx-menu.show();
+            }
+        }
+    }
+    ctx-menu := TrackMenuPopup {
+        x: root.menu-x;
+        y: root.menu-y;
+        list: "side";
+        index: root.index;
+        liked: root.track.item.liked;
+        reposted: root.track.item.reposted;
+        downloaded: root.track.item.downloaded;
+        local: root.track.key == "";
+    }
+    Artwork {
+        x: 6px;
+        y: 6px;
+        width: Theme.pages-recent-tile-artwork;
+        height: self.width;
+        radius: Theme.radius-s;
+        source: root.track.item.artwork;
+        has-source: root.track.item.has-artwork;
+    }
+    VerticalLayout {
+        x: 6px + Theme.pages-recent-tile-artwork + Theme.space-m;
+        width: root.width - self.x - (root.hovering || root.track.item.current ? 30px + Theme.space-s + 6px : 6px);
+        alignment: center;
+        spacing: 2px;
+        UText {
+            text: root.track.item.title;
+            style: Theme.card-title;
+            color: root.track.item.current ? Theme.accent : Theme.label;
+        }
+        UText {
+            text: root.track.item.artist;
+            style: Theme.caption;
+            color: Theme.secondary;
+        }
+    }
+    circle := Rectangle {
+        property <bool> has-hover: circle-touch.has-hover;
+        visible: root.hovering || root.track.item.current;
+        x: root.width - 6px - Theme.space-s - self.width;
+        y: (root.height - self.height) / 2;
+        width: 30px;
+        preferred-height: 30px; // like TrackListView: the page's Flickable reads it
+        height: 30px;
+        PlayCircle {
+            width: 30px;
+            playing: root.track.item.playing;
+        }
+        circle-touch := TouchArea {
+            clicked => { Pages.play("side", root.index); }
+        }
+    }
+}
+
+export component HomePage inherits PageScroll {
+    spacing: Theme.pages-home-section-spacing;
+    top-inset: Theme.space-xl;
+    Gutter {
+        list: false;
+        UText {
+            text: Pages.title;
+            style: Theme.greeting;
+        }
+    }
+    if Pages.side-tracks.length > 0 : Gutter {
+        list: false;
+        VerticalLayout {
+            spacing: Theme.space-m;
+            ShelfTitle {
+                title: "Jump Back In";
+                see-all: "history";
+            }
+            grid := Rectangle {
+                preferred-height: self.height; // the page's Flickable reads it
+                property <length> gap: Theme.space-m;
+                property <int> cols: max(1, floor((self.width + gap) / (Theme.pages-recent-tile-min + gap)));
+                property <length> tile-w: (self.width - gap * (cols - 1)) / cols;
+                property <length> tile-h: Theme.pages-recent-tile-artwork + 12px;
+                height: ceil(Pages.side-tracks.length / cols) * (tile-h + gap) - gap;
+                for t[i] in Pages.side-tracks : RecentTile {
+                    x: mod(i, grid.cols) * (grid.tile-w + grid.gap);
+                    y: floor(i / grid.cols) * (grid.tile-h + grid.gap);
+                    width: grid.tile-w;
+                    track: t;
+                    index: i;
+                }
+            }
+        }
+    }
+    if Pages.phase == 1 : LoadingState {
+        label: "Loading your mixes…";
+    }
+    if Pages.phase == 2 && Pages.shelves.length == 0 : EmptyState {
+        symbol: "exclamationmark.triangle";
+        title: "Couldn't load this";
+        message: Pages.offline ? "You're offline." : Pages.error-text;
+        action: "Try Again";
+        error: true;
+        activated => { Pages.action("retry"); }
+    }
+    if Pages.phase == 0 : VerticalLayout {
+        spacing: Theme.pages-home-section-spacing;
+        for s in Pages.shelves : ShelfView { shelf: s; }
+    }
+}
+
+/// The SoundCloud-style feed card: artwork, play, title, waveform, actions, stats.
+component FeedTrackCard inherits Rectangle {
+    in property <PageTrack> track;
+    in property <int> index;
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: Theme.pages-feed-artwork + 2 * Theme.space-m;
+    border-radius: Theme.radius-l;
+    background: Theme.label.with-alpha(0.035);
+    property <length> menu-x;
+    property <length> menu-y;
+    // Right-click on the card: the track menu at the pointer (TrackMenu).
+    TouchArea {
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                root.menu-x = self.mouse-x;
+                root.menu-y = self.mouse-y;
+                ctx-menu.show();
+            }
+        }
+    }
+    ctx-menu := TrackMenuPopup {
+        x: root.menu-x;
+        y: root.menu-y;
+        list: "main";
+        index: root.index;
+        liked: root.track.item.liked;
+        reposted: root.track.item.reposted;
+        downloaded: root.track.item.downloaded;
+    }
+    Artwork {
+        x: Theme.space-m;
+        y: Theme.space-m;
+        width: Theme.pages-feed-artwork;
+        height: self.width;
+        radius: Theme.radius-m;
+        source: root.track.item.artwork;
+        has-source: root.track.item.has-artwork;
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { Pages.open(root.track.key); }
+        }
+    }
+    property <length> body-x: Theme.space-m + Theme.pages-feed-artwork + Theme.space-l;
+    property <length> body-w: root.width - body-x - Theme.space-m;
+    PlayCircle {
+        x: root.body-x;
+        y: Theme.space-m;
+        width: Theme.pages-feed-play;
+        playing: root.track.item.playing;
+        clicked => { Pages.play("main", root.index); }
+    }
+    VerticalLayout {
+        x: root.body-x + Theme.pages-feed-play + Theme.space-m;
+        y: Theme.space-m;
+        width: root.body-w - Theme.pages-feed-play - Theme.space-m - (genre.visible ? genre.width + Theme.space-m : 0px);
+        height: self.preferred-height;
+        spacing: 2px;
+        LinkText {
+            text: root.track.item.artist;
+            style: Theme.callout;
+            color: Theme.secondary;
+            clicked => { if root.track.artist-key != "" { Pages.open(root.track.artist-key); } }
+        }
+        LinkText {
+            text: root.track.item.title;
+            style: Theme.headline;
+            color: root.track.item.current ? Theme.accent : Theme.label;
+            clicked => { Pages.open(root.track.key); }
+        }
+    }
+    genre := Pill {
+        visible: root.track.genre != "";
+        x: root.width - Theme.space-m - self.width;
+        y: Theme.space-m + 2px;
+        text: root.track.genre;
+    }
+    StaticWave {
+        x: root.body-x;
+        y: Theme.space-m + Theme.pages-feed-play + Theme.space-s;
+        width: root.body-w;
+        preferred-height: 44px; // like TrackListView: the page's Flickable reads it
+        height: 44px;
+        peaks: root.track.peaks;
+        progress: root.track.item.current ? Pages.progress : -1;
+        duration-ms: root.track.wave-ms;
+        seek(f) => { Pages.play("main", root.index); }
+    }
+    HorizontalLayout {
+        x: root.body-x;
+        y: root.height - Theme.space-m - 27px;
+        width: root.body-w;
+        preferred-height: 27px; // like TrackListView: the page's Flickable reads it
+        height: 27px;
+        spacing: Theme.space-m;
+        HeartButton {
+            liked: root.track.item.liked;
+            toggled => { Pages.like("main", root.index); }
+        }
+        Rectangle {
+            width: 20px;
+            Icon {
+                name: "arrow.2.squarepath";
+                size: 13;
+                color: root.track.item.reposted ? Theme.accent : Theme.secondary;
+            }
+            TipTouch { tip: "Repost"; clicked => { Pages.action("repost:" + root.index); } }
+        }
+        Rectangle {
+            width: 20px;
+            Icon {
+                name: "ellipsis";
+                size: 13;
+                color: Theme.secondary;
+            }
+            TouchArea { clicked => { menu.show(); } }
+            menu := TrackMenuPopup {
+                x: 0;
+                y: 24px;
+                list: "main";
+                index: root.index;
+                liked: root.track.item.liked;
+                reposted: root.track.item.reposted;
+                downloaded: root.track.item.downloaded;
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        HorizontalLayout {
+            spacing: Theme.space-m;
+            alignment: end;
+            HorizontalLayout {
+                spacing: 3px;
+                Icon { name: "play.fill"; size: 9; color: Theme.secondary; }
+                UText { text: root.track.item.plays; style: Theme.row-plays; color: Theme.secondary; }
+            }
+            if root.track.comments != "" : HorizontalLayout {
+                spacing: 3px;
+                Icon { name: "text.bubble.fill"; size: 9; color: Theme.secondary; }
+                UText { text: root.track.comments; style: Theme.row-plays; color: Theme.secondary; }
+            }
+            UText { text: root.track.item.duration; style: Theme.row-plays; color: Theme.secondary; }
+        }
+    }
+}
+
+component FeedPlaylistCard inherits Rectangle {
+    in property <FeedItem> item;
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: Theme.pages-feed-artwork + 2 * Theme.space-m;
+    border-radius: Theme.radius-l;
+    background: Theme.label.with-alpha(0.035);
+    Artwork {
+        x: Theme.space-m;
+        y: Theme.space-m;
+        width: Theme.pages-feed-artwork;
+        height: self.width;
+        radius: Theme.radius-m;
+        source: root.item.playlist.image;
+        has-source: root.item.playlist.has-image;
+    }
+    VerticalLayout {
+        x: Theme.space-m + Theme.pages-feed-artwork + Theme.space-l;
+        width: root.width - self.x - Theme.space-m;
+        alignment: center;
+        spacing: 4px;
+        UText { text: root.item.playlist-kind; style: Theme.caption-semibold; color: Theme.secondary; }
+        UText { text: root.item.playlist.title; style: Theme.headline; }
+        UText { text: root.item.playlist-owner; style: Theme.body; color: Theme.secondary; }
+        UText { text: root.item.playlist-count; style: Theme.caption; color: Theme.tertiary; }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Pages.open(root.item.playlist.key); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                ctx.open(self.mouse-x, self.mouse-y);
+            }
+        }
+    }
+    ctx := ContextMenu {
+        x: 0px;
+        y: 0px;
+        kind: "card";
+        key: root.item.playlist.key;
+    }
+}
+
+component FeedEntryView inherits VerticalLayout {
+    in property <FeedItem> item;
+    spacing: Theme.space-s;
+    HorizontalLayout {
+        spacing: 6px;
+        alignment: start;
+        Artwork {
+            y: 0;
+            width: 20px;
+            preferred-height: 20px; // like TrackListView: the page's Flickable reads it
+            height: 20px;
+            radius: 10px;
+            symbol: "person.fill";
+            source: root.item.actor-image;
+            has-source: root.item.actor-has-image;
+        }
+        LinkText {
+            text: root.item.actor;
+            style: Theme.card-title;
+            clicked => { Pages.open(root.item.actor-key); }
+        }
+        if root.item.actor-verified : VerticalLayout {
+            alignment: center;
+            VerifiedBadge { size: 14px; }
+        }
+        if root.item.repost : Icon {
+            name: "arrow.2.squarepath";
+            size: 12;
+            color: Theme.secondary;
+        }
+        UText { text: root.item.verb; style: Theme.callout; color: Theme.secondary; }
+        UText { text: "· " + root.item.ago; style: Theme.callout; color: Theme.tertiary; }
+    }
+    if root.item.caption != "" : UText {
+        text: root.item.caption;
+        style: Theme.callout;
+        wrap: word-wrap;
+    }
+    if root.item.track >= 0 : FeedTrackCard {
+        track: Pages.main-tracks[root.item.track];
+        index: root.item.track;
+    }
+    if root.item.track < 0 : FeedPlaylistCard { item: root.item; }
+}
+
+export component FeedPage inherits PageScroll {
+    if Pages.phase != 0 || Pages.empty.show : PageState {
+        empty-action => { Pages.action("sign-in"); }
+    }
+    if Pages.phase == 0 && !Pages.empty.show : Gutter {
+        list: false;
+        // At most 980 wide (.frame(maxWidth: 980)).
+        VerticalLayout {
+            max-width: Theme.pages-feed-max-width;
+            spacing: Theme.space-xl;
+            LibHeader {
+                title: "Feed";
+                subtitle: "New from people you follow";
+            }
+            for f in Pages.feed : FeedEntryView { item: f; }
+            if Pages.feed-more == 2 : HorizontalLayout {
+                alignment: center;
+                padding-bottom: Theme.space-l;
+                Spinner { size: 16px; }
+            }
+            if Pages.feed-more == 3 : HorizontalLayout {
+                // LoadMoreFooter's error: the message and Retry.
+                alignment: center;
+                spacing: Theme.space-s;
+                padding-bottom: Theme.space-l;
+                UText { text: "SoundCloud didn't respond."; style: Theme.callout; color: Theme.secondary; }
+                LinkText {
+                    text: "Retry";
+                    style: Theme.callout;
+                    color: Theme.link;
+                    clicked => { Pages.action("feed-more"); }
+                }
+            }
+        }
+    }
+    // More of the feed when the end is near (LoadMoreFooter's onAppear). A timer rather
+    // than a one-shot so a page that still doesn't fill the window asks again.
+    property <bool> near-end: -root.content-y + root.height > root.content-height - 600px;
+    Timer {
+        interval: 200ms;
+        running: Pages.feed-more == 1 && root.near-end;
+        triggered => { Pages.action("feed-more"); }
+    }
+}
+
+/// Charts: Trending / Buzzing chips, the genre pop-up, the numbered top list.
+export component ChartsPage inherits PageScroll {
+    Gutter {
+        VerticalLayout {
+            spacing: Theme.space-m;
+            padding-bottom: Theme.space-s;
+            LibHeader {
+                title: "Charts";
+                subtitle: Pages.subtitle;
+                GlassButton {
+                    icon: "play.fill";
+                    label: "Play";
+                    prominent: true;
+                    enabled: Pages.main-tracks.length > 0;
+                    clicked => { Pages.action("play-all"); }
+                }
+            }
+            HorizontalLayout {
+                spacing: Theme.space-m;
+                alignment: start;
+                TabChips {
+                    chips: Pages.chips;
+                    picked(i) => { Pages.chip(i); }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    PopupPicker {
+                        options: Pages.genres;
+                        selected: Pages.genre;
+                        picked(i) => { Pages.genre-picked(i); }
+                    }
+                }
+            }
+        }
+    }
+    if Pages.phase != 0 || Pages.empty.show : PageState { }
+    if Pages.phase == 0 && !Pages.empty.show : TrackListView {
+        tracks: Pages.main-tracks;
+    }
+}
+
+component GenreTileView inherits Rectangle {
+    in property <string> name;
+    in property <color> top;
+    in property <color> bottom;
+    in property <int> index;
+    preferred-height: self.height; // like TrackListView: the page's Flickable reads it
+    height: Theme.pages-genre-tile-height;
+    border-radius: Theme.radius-m;
+    background: @linear-gradient(135deg, root.top 0%, root.bottom 100%);
+    UText {
+        x: Theme.space-m;
+        y: root.height - Theme.space-m - self.height;
+        width: root.width - 2 * Theme.space-m;
+        height: Theme.headline.line-height;
+        text: root.name;
+        style: Theme.headline;
+        color: white;
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { Pages.action("genre:" + root.index); }
+    }
+}
+
+/// Search with no query: recent searches and genres to browse.
+component SearchBrowse inherits PageScroll {
+    spacing: Theme.space-xl;
+    Gutter {
+        list: false;
+        LibHeader {
+            title: "Search";
+            subtitle: "Find tracks, artists and playlists, or paste a SoundCloud link";
+        }
+    }
+    if Pages.recent.length > 0 : Gutter {
+        list: false;
+        VerticalLayout {
+            spacing: Theme.space-s;
+            HorizontalLayout {
+                UText { text: "Recent Searches"; style: Theme.title3; }
+                Rectangle { horizontal-stretch: 1; }
+                LinkText {
+                    text: "Clear";
+                    style: Theme.body;
+                    color: Theme.link;
+                    clicked => { Pages.action("clear-recent"); }
+                }
+            }
+            HorizontalLayout {
+                spacing: 8px;
+                alignment: start;
+                for q[i] in Pages.recent : GlassButton {
+                    icon: "clock.arrow.circlepath";
+                    label: q;
+                    clicked => { Pages.action("search:" + q); }
+                }
+            }
+        }
+    }
+    Gutter {
+        list: false;
+        VerticalLayout {
+            spacing: Theme.space-m;
+            UText { text: "Browse Genres"; style: Theme.title3; }
+            tiles := Rectangle {
+                property <length> gap: Theme.space-m;
+                property <int> cols: max(1, floor((self.width + gap) / (Theme.pages-genre-tile-min-width + gap)));
+                property <length> tile-w: (self.width - gap * (cols - 1)) / cols;
+                height: ceil(Pages.genre-tiles.length / cols) * (Theme.pages-genre-tile-height + gap) - gap;
+                for g[i] in Pages.genre-tiles : GenreTileView {
+                    x: mod(i, tiles.cols) * (tiles.tile-w + tiles.gap);
+                    y: floor(i / tiles.cols) * (Theme.pages-genre-tile-height + tiles.gap);
+                    width: tiles.tile-w;
+                    name: g.name;
+                    top: g.top;
+                    bottom: g.bottom;
+                    index: i;
+                }
+            }
+        }
+    }
+}
+
+component CompactSection inherits VerticalLayout {
+    in property <string> title;
+    in property <string> see-all;
+    in property <[PageTrack]> tracks;
+    in property <string> list;
+    spacing: Theme.space-s;
+    ShelfTitle {
+        title: root.title;
+        see-all: root.see-all;
+    }
+    for t[i] in root.tracks : CompactTrackRow {
+        track: t;
+        list: root.list;
+        index: i;
+    }
+}
+
+/// Search results: Top Results (library, people, tracks, playlists) or one scope.
+component SearchResults inherits PageScroll {
+    spacing: Theme.space-xl;
+    Gutter {
+        list: Pages.chips[1].on;
+        VerticalLayout {
+            spacing: Theme.space-m;
+            padding-bottom: Theme.space-s;
+            LibHeader {
+                title: "“" + Pages.query + "”";
+                if Pages.picked-count > 0 : GlassButton {
+                    icon: "text.badge.plus";
+                    label: "Add " + Pages.picked-count + " to Playlist";
+                    clicked => { Pages.action("add-picked"); }
+                }
+            }
+            TabChips {
+                chips: Pages.chips;
+                picked(i) => { Pages.chip(i); }
+            }
+        }
+    }
+    if Pages.phase != 0 || Pages.empty.show : PageState { loading-label: Pages.loading-label; }
+    // Top Results.
+    if Pages.phase == 0 && !Pages.empty.show && Pages.chips[0].on && Pages.side-tracks.length > 0 : Gutter {
+        list: false;
+        CompactSection {
+            title: "From Your Library";
+            tracks: Pages.side-tracks;
+            list: "side";
+        }
+    }
+    // People, then Tracks, then Playlists & Albums (SearchView's order).
+    if Pages.phase == 0 && !Pages.empty.show && Pages.chips[0].on : VerticalLayout {
+        spacing: Theme.space-xl;
+        for sh in Pages.shelves : VerticalLayout {
+            if sh.users : ShelfView { shelf: sh; }
+        }
+        if Pages.main-tracks.length > 0 : Gutter {
+            list: false;
+            CompactSection {
+                title: "Tracks";
+                see-all: "scope:1";
+                tracks: Pages.main-tracks;
+                list: "main";
+            }
+        }
+        for sh in Pages.shelves : VerticalLayout {
+            if !sh.users : ShelfView { shelf: sh; }
+        }
+    }
+    // Tracks scope: the full track list with picks.
+    if Pages.phase == 0 && !Pages.empty.show && Pages.chips[1].on : TrackListView {
+        tracks: Pages.main-tracks;
+        picks: true;
+    }
+    // People, Playlists, Albums.
+    if Pages.phase == 0 && !Pages.empty.show && !Pages.chips[0].on && !Pages.chips[1].on : Gutter {
+        list: false;
+        CardGrid {
+            cards: Pages.cards;
+            users: Pages.chips[2].on;
+            min: Pages.chips[2].on ? Theme.pages-user-card-min-search : Theme.artwork-card-min;
+        }
+    }
+    // The scope's next page (LoadMoreFooter), asked for when the end is near.
+    Gutter {
+        list: false;
+        PagedFooter { }
+    }
+    property <bool> near-end: -root.content-y + root.height > root.content-height - 600px;
+    Timer {
+        interval: 200ms;
+        running: Pages.paged == 1 && root.near-end;
+        triggered => { Pages.action("page-more"); }
+    }
+}
+
+export component SearchPage inherits Rectangle {
+    if Pages.query == "" : SearchBrowse { }
+    if Pages.query != "" : SearchResults { }
+}

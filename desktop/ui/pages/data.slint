@@ -1,0 +1,592 @@
+// What the pages bind to. The Rust side (src/pages) fills these from the Library for
+// the current route and handles the callbacks; one global keeps the page components
+// free of property plumbing through app.slint.
+import { TrackItem } from "../track-row.slint";
+import { WaveComment } from "../wave-hover.slint";
+import { Chip, EmptyInfo } from "../widgets.slint";
+
+export enum PageKind { likes, home, feed, charts, search, profile, user, playlists, albums, following, history, unavailable, downloads, local-files, equalizer, playlist, track }
+
+/// A row of a page's track list: the shared row item plus its navigation keys.
+export struct PageTrack {
+    item: TrackItem,
+    /// "track:<id>" (empty for local files).
+    key: string,
+    /// "user:<id>" of the uploader (empty when unknown).
+    artist-key: string,
+    genre: string,
+    comments: string,
+    /// Waveform bar peaks (feed cards); empty elsewhere.
+    peaks: [float],
+    /// The track's length in ms (the waveform's hover bubble).
+    wave-ms: int,
+}
+
+/// Playlist / user / track card (PlaylistCard, UserCard, TrackCard).
+export struct Card {
+    key: string,
+    title: string,
+    subtitle: string,
+    image: image,
+    has-image: bool,
+    round: bool,
+    symbol: string,
+    verified: bool,
+    current: bool,
+    playing: bool,
+}
+
+export struct ShelfData {
+    title: string,
+    subtitle: string,
+    /// Key "See All" opens; empty hides it.
+    see-all: string,
+    cards: [Card],
+    users: bool,
+}
+
+/// The rows of a long list that exist (src/virtual_rows.rs).
+export struct RowSpan {
+    first: int,
+    slots: int,
+}
+
+export struct StatItem {
+    symbol: string,
+    text: string,
+    /// A link (followers / following open their lists); empty: plain text.
+    key: string,
+}
+
+/// HeroHeader of the detail pages (playlist, track, profile).
+export struct HeroData {
+    kind: string,
+    title: string,
+    verified: bool,
+    image: image,
+    has-image: bool,
+    round: bool,
+    owner: string,
+    owner-key: string,
+    owner-image: image,
+    owner-has-image: bool,
+    /// Text after the owner: "12 tracks · 48 min".
+    meta: string,
+    pill: string,
+    pill-symbol: string,
+    /// Second meta line (profile: full name · location).
+    line: string,
+    /// A profile's banner image once loaded (the header draws a gradient until then, and for
+    /// users without one).
+    banner-ready: bool,
+    banner: image,
+    description: string,
+    /// The description is Markdown (a profile's bio): `Pages.description` draws it.
+    markdown: bool,
+    stats: [StatItem],
+    /// Profile: followers / following / tracks, bold numbers.
+    counts: [StatItem],
+    own: bool,
+    liked: bool,
+    reposted: bool,
+    following: bool,
+    /// The player's track is this one (track page) / plays from this page.
+    current: bool,
+    playing: bool,
+    can-play: bool,
+    duration: string,
+}
+
+export struct FeedItem {
+    actor: string,
+    actor-key: string,
+    actor-image: image,
+    actor-has-image: bool,
+    actor-verified: bool,
+    verb: string,
+    ago: string,
+    repost: bool,
+    caption: string,
+    /// Index into Pages.main-tracks of the track card, -1 for a playlist card.
+    track: int,
+    playlist: Card,
+    playlist-kind: string,
+    playlist-owner: string,
+    playlist-count: string,
+}
+
+export struct GenreTile {
+    name: string,
+    top: color,
+    bottom: color,
+}
+
+/// One of the people the account follows who liked the track (TrackPage's liked-by line).
+export struct LikerItem {
+    image: image,
+    has-image: bool,
+    name: string,
+    key: string,
+}
+
+export struct CommentItem {
+    user: string,
+    user-key: string,
+    image: image,
+    has-image: bool,
+    verified: bool,
+    at: string,
+    ago: string,
+    body: string,
+    likes: string,
+    /// The signed-in account likes it (the heart is filled).
+    liked: bool,
+    reply: bool,
+    mine: bool,
+    /// The comment's id and its position in ms, for the callbacks (empty: none).
+    key: string,
+    at-ms: string,
+}
+
+/// One line of the Unavailable page: a group's title (`header`), or one of its tracks. The
+/// page is one flat list so only the lines near the window exist (RowWindow), and a track's
+/// cover is looked up per visible line (`Pages.cover("unavail", line, …)`).
+export struct UnavailableRow {
+    header: bool,
+    /// The group's title and count for a header; the track's title otherwise.
+    title: string,
+    subtitle: string,
+    known: bool,
+    blocked: bool,
+    noticed: string,
+    downloaded: bool,
+    /// Index into Pages.main-tracks when it can still play (downloaded).
+    playable: int,
+    /// The group (0 is Liked Tracks) and the track's place in it: the menu's callbacks.
+    group: int,
+    index: int,
+    playlist: bool,
+    /// The group's last track: no separator below it.
+    last: bool,
+}
+
+export struct DownloadRow {
+    title: string,
+    image: image,
+    has-image: bool,
+    /// queued | downloading | paused | failed
+    state: string,
+    status: string,
+    progress: float,
+}
+
+export struct EqBandItem {
+    kind: string,
+    frequency: string,
+    gain: string,
+    q: string,
+    q-label: string,
+    /// 0…1 slider positions (frequency and Q log-scaled) and the point on the graph.
+    f01: float,
+    g01: float,
+    q01: float,
+    x01: float,
+    y01: float,
+}
+
+export struct EqGridLine {
+    /// 0…1 across (frequency lines) or down (gain lines).
+    at: float,
+    label: string,
+    zero: bool,
+}
+
+export struct EqView {
+    enabled: bool,
+    status: string,
+    presets: [Chip],
+    bands: [EqBandItem],
+    selected: int,
+    /// SVG path commands in a 1000 x 300 viewbox: the response and its fill to 0 dB.
+    curve: string,
+    fill: string,
+    /// The selected band's own response (dashed).
+    solo: string,
+    hz-lines: [EqGridLine],
+    db-lines: [EqGridLine],
+    preamp: string,
+    preamp01: float,
+    /// Preamp line position (0…1 down), -1 hides it.
+    preamp-y: float,
+    edited: bool,
+    /// The saved preset being edited ("Update “name”"); empty: none.
+    update-name: string,
+    can-add: bool,
+    kinds: [Chip],
+}
+
+export struct QueueRow {
+    title: string,
+    artist: string,
+    duration: string,
+    image: image,
+    has-image: bool,
+    current: bool,
+}
+
+export struct LabeledValue {
+    /// Settings tab: 0 Account, 1 Playback, 2 Storage.
+    tab: int,
+    label: string,
+    value: string,
+    /// Monospaced value (keyboard shortcuts).
+    mono: bool,
+}
+
+/// Settings > Storage's downloads-folder section (src/pages/settings.rs fills it).
+export struct StorageView {
+    /// The folder, with the home directory as "~".
+    location: string,
+    /// "Show in Finder" / "Show in Folder" (the platform's file manager).
+    reveal: string,
+    /// The downloads are moving: `progress` 0…1.
+    moving: bool,
+    progress: float,
+    /// The folder isn't the default one ("Use Default").
+    can-default: bool,
+    /// "Most downloads weren't found in this folder…" / "This folder isn't available…".
+    looks-wrong: bool,
+    unavailable: bool,
+    /// "Couldn't move downloads: …".
+    error: string,
+    /// Something is downloaded (Remove All Downloads… is enabled).
+    can-remove: bool,
+    /// The engine has a downloads folder (Change… and friends work).
+    available: bool,
+}
+
+export struct AccountRow {
+    username: string,
+    handle: string,
+    image: image,
+    has-image: bool,
+    active: bool,
+}
+
+/// A confirmation dialog (SwiftUI's confirmationDialog): `title` empty means closed.
+export struct ConfirmInfo {
+    title: string,
+    message: string,
+    /// The destructive button; the other one is `cancel`.
+    confirm: string,
+    cancel: string,
+}
+
+export global Pages {
+    in property <PageKind> kind;
+    /// Debug override (--state): 0 content, 1 loading, 2 error.
+    in property <int> phase;
+    in property <string> error-text: "SoundCloud didn't respond.";
+    /// What the loading state says ("Opening link…"); empty: the page's own.
+    in property <string> loading-label;
+    in property <bool> signed-in: true;
+    /// The engine can download (the row menu offers Download / Remove Download).
+    in property <bool> downloads-enabled;
+    in property <ConfirmInfo> confirm;
+    callback confirm-answered(bool);
+    in property <EmptyInfo> empty;
+
+    in property <string> title;
+    in property <string> subtitle;
+    /// Lists: "main", "side", "extra" in the callbacks.
+    in property <[PageTrack]> main-tracks;
+    in property <[PageTrack]> side-tracks;
+    in property <[PageTrack]> extra-tracks;
+    in property <length> number-width: 26px;
+    in property <bool> numbered;
+    in property <int> picked-count;
+    /// The select-all bar over the page's list: 0 none, 1 all, 2 some, and its label.
+    in property <int> select-all-state;
+    in property <string> select-all-label;
+    in property <string> note;
+    /// A track's description / a profile's bio, written as Markdown (src/markdown.rs).
+    in property <styled-text> description;
+    in property <bool> has-description;
+    /// A playlist's missing tracks: 0 none, 2 loading, 3 failed, and "N tracks".
+    in property <int> playlist-more;
+    in property <string> playlist-more-count;
+    in property <string> sort-title: "Recently Added";
+    /// The player's progress (app.slint mirrors it): waveforms of the current track.
+    in-out property <float> progress;
+    in-out property <string> elapsed;
+    in property <string> nav-title;
+    /// The toolbar's Refresh (Home and Feed, with the engine), and that it is working.
+    in property <bool> refresh-shown;
+    in property <bool> refresh-busy;
+
+    in property <[Chip]> chips;
+    in property <[Card]> cards;
+    in property <[ShelfData]> shelves;
+    in property <HeroData> hero;
+    /// The hero's cover reduced to a few pixels (drawn smooth: a blurred backdrop).
+    in property <image> backdrop;
+    in property <[StatItem]> actions;
+
+    // Page specifics.
+    in property <[FeedItem]> feed;
+    in property <[string]> genres;
+    in property <int> genre;
+    in property <string> query;
+    in property <[string]> recent;
+    in property <[GenreTile]> genre-tiles;
+    in property <[float]> peaks;
+    /// The track page's waveform: the track's length in ms and its timed comments.
+    in property <int> wave-ms;
+    in property <[WaveComment]> wave-comments;
+    in property <[string]> tags;
+    /// The page's paged list (profile tab, user list): 0 nothing more, 1 more (idle),
+    /// 2 loading, 3 failed (with `paged-error`); `page-more` asks for the next page.
+    in property <int> paged;
+    in property <string> paged-error;
+    /// Minimum card width of the user grid (Following 140, Followers / Following 130).
+    in property <length> grid-min: 140px;
+    /// The track page's related tracks are on their way.
+    in property <bool> related-loading;
+    in property <[CommentItem]> comments;
+    in property <string> comments-title;
+    /// "X, Y and 27.5K others like this track": the followings who liked it (their faces)
+    /// and the sentence, one wrapping text with the names bold and linked to their
+    /// profiles; no faces: no line.
+    in property <[LikerItem]> liked-by;
+    in property <styled-text> liked-by-line;
+    /// Paged lists from the engine: 0 nothing more, 1 more (idle), 2 loading, 3 failed.
+    in property <int> feed-more;
+    in property <int> comments-more;
+    /// The first page of comments is on its way.
+    in property <bool> comments-loading;
+    in property <string> comment-prompt: "Write a comment…";
+    /// Who the composer replies to (empty: a new comment) and a counter that moves the
+    /// focus to the field.
+    in property <string> comment-replying;
+    /// This track is playing: the field says "Comment at <elapsed>…".
+    in property <bool> comment-at;
+    in property <int> comment-focus;
+    /// The text a failed post keeps (and the field shows again when the token moves), and
+    /// the post on its way (the send button waits).
+    in property <string> comment-draft;
+    in property <int> comment-draft-token;
+    in property <bool> comment-posting;
+    in property <[UnavailableRow]> unavailable;
+    /// Unavailable's "Check Now" / "Remove All…" are running.
+    /// Something is left that Remove All… can touch (downloaded ones are kept).
+    in property <bool> unavailable-removable;
+    in property <bool> unavailable-checking;
+    in property <bool> unavailable-removing;
+    /// Local Files: a folder is being imported, and one hovers over the window.
+    in property <bool> importing;
+    in property <bool> drop-targeted;
+    /// The platform's file manager ("Show in Finder" / "Show in Folder").
+    in property <string> reveal-label: "Show in Folder";
+    in property <[DownloadRow]> downloads;
+    in property <string> downloads-header;
+    in property <string> downloads-symbol;
+    in property <bool> downloads-running;
+    in property <EqView> eq;
+
+    // Queue panel, sheets.
+    in-out property <bool> show-queue;
+    /// The full-screen player is open (player bar expand button, ⌘⇧F), and whether it shows
+    /// Up Next beside the cover when the window is wide (its own switch, on by default).
+    in-out property <bool> show-now-playing;
+    in-out property <bool> np-queue: true;
+    /// The playing track's timed comments (avatars on Now Playing's waveform), and the
+    /// player opening: it asks for them.
+    in property <[WaveComment]> np-comments;
+    callback now-playing-opened();
+    in property <string> queue-title;
+    in property <[QueueRow]> queue-now;
+    in property <[QueueRow]> queue-next;
+    /// 0 none, 1 sign in, 2 account center, 3 settings, 4 text prompt (new playlist,
+    /// rename), 5 confirm (delete playlist), 6 pick a playlist (add tracks).
+    in-out property <int> sheet;
+    /// The official-API connection ("Continue with SoundCloud") the sheets show.
+    in property <bool> official-connected;
+    in property <string> official-name;
+    in property <bool> official-connecting;
+    /// The quiet pass is reading the browsers for a session.
+    in property <bool> official-reading;
+    // Dialog sheets 4-6 (src/pages/dialogs.rs fills them).
+    in property <string> dialog-title;
+    in property <string> dialog-note;
+    in property <string> dialog-field;
+    in property <string> dialog-placeholder;
+    in property <string> dialog-ok;
+    in property <bool> dialog-private-option;
+    in property <bool> dialog-destructive;
+    in property <[string]> dialog-choices;
+    /// The own playlist this page is: its track menus offer Remove from it.
+    in property <string> remove-from;
+    in property <[AccountRow]> accounts;
+    /// The sign-in sheet's browsers (display names; the engine fills the installed ones) and
+    /// the one being imported (-1: none).
+    in property <[string]> browsers: ["Firefox", "Chrome"];
+    in property <int> browser-busy: -1;
+    /// The line under the browser rows: what is read, and which prompt to expect.
+    in property <string> browser-note;
+    /// A pasted token is being checked.
+    in property <bool> token-busy;
+    /// An account switch is under way (the account sheet's rows wait for it).
+    in property <bool> switching;
+    /// Why the last browser import or pasted token failed (the sheet's red line), and why
+    /// the broker's callback failed (under "Continue with SoundCloud"); "" none.
+    in property <string> signin-error;
+    /// That error is macOS refusing access to a browser's data: the sheet then offers to open
+    /// System Settings' Files & Folders.
+    in property <bool> signin-error-privacy;
+    in property <string> official-error;
+    /// A quiet line under the connect button: the connect worked, this is what's left
+    /// (not an error — the rows under it are the next step).
+    in property <string> official-note;
+    in property <[LabeledValue]> settings;
+    in property <StorageView> storage;
+    /// Settings > Account: "Signed in" / "Session expired, reconnect to keep syncing" /
+    /// "Signed out", and whether the session expired (red, with a Reconnect button).
+    in property <string> account-status;
+    in property <bool> session-expired;
+    /// No network (the footer says "Offline. Downloads still play").
+    in property <bool> offline;
+    /// Keep playing similar tracks when the queue ends (Player.autoplay): the switch in Up
+    /// Next, the full-screen player and Settings. `autoplay-toggled` saves and applies it.
+    in-out property <bool> autoplay: true;
+    callback autoplay-toggled(bool);
+    /// Skip the (often long) digital silence at the start of tracks: the switch in
+    /// Settings > Playback. `skip-silence-toggled` saves and applies it.
+    in-out property <bool> skip-silence: true;
+    callback skip-silence-toggled(bool);
+
+    /// The Settings sheet's tab (0 Account, 1 Playback, 2 Storage, 3 About): the menus open
+    /// it on the one they mean (Help › Keyboard Shortcuts, About SwiftCloud).
+    in-out property <int> settings-tab;
+    /// Settings › About: "SwiftCloud 1.2.0" and where it runs ("macOS · Apple Silicon").
+    in property <string> app-version;
+    in property <string> app-platform;
+    /// What the updater last found ("Up to date", "1.3.0 is ready — restart to install").
+    in property <string> update-status;
+    /// Look for updates on its own; `auto-updates-toggled` saves and applies it.
+    in-out property <bool> auto-updates: true;
+    callback auto-updates-toggled(bool);
+    /// This run keeps a log file (Help › Show Log File).
+    in property <bool> has-log;
+    /// Settings › Playback: Discord Rich Presence (shown when this build has a Discord
+    /// application); `discord-toggled` saves and applies it.
+    in property <bool> discord-available;
+    in-out property <bool> discord-presence: true;
+    callback discord-toggled(bool);
+    /// Up Next is looking for similar tracks.
+    in property <bool> finding-similar;
+
+    /// Right-click menus built in Rust (ContextMenu in context-menu.slint): entries and
+    /// the index of a destructive one (-1 none), prepared on open, answered by index.
+    in property <[string]> context-entries;
+    in property <int> context-destructive: -1;
+    /// A menu or popover is open (ContextMenu keeps it; the window's Escape handling reads it).
+    in-out property <bool> menu-open;
+    /// One of the menu bar's own menus is open (AppMenu keeps it): the only thing, with
+    /// Alt or Ctrl, that holds the drawn bar up. A track's … menu must not.
+    in-out property <bool> app-menu-open;
+    callback context-prepare(string, string, int);
+    callback context-activated(int);
+
+    /// Drag to reorder. The main list's rows can be dragged (an own playlist in its natural
+    /// order); a drop calls `reorder(list, row, gap)` once, the gap counted before the move
+    /// (0 above the first row, n below the last).
+    in property <bool> reorderable;
+    callback reorder(string, int, int);
+    /// Up Next: the upcoming row and the gap among the upcoming rows.
+    callback queue-reorder(int, int);
+    /// A track row is being dragged out toward a sidebar playlist (TrackList's draggable +
+    /// the playlists' dropDestination): its title, the pointer's window position, and the
+    /// sidebar entry under it (-1: none; the entries set it while the pointer is over
+    /// them). `drop-track(list, row, entry)` adds the row's track to that playlist.
+    in-out property <bool> drag-out;
+    in-out property <string> drag-label;
+    in-out property <length> drag-x;
+    in-out property <length> drag-y;
+    in-out property <int> drop-target: -1;
+    callback drop-track(string, int, int);
+
+    /// Row selection of a list (src/selection.rs): a click (list, row, shift, ctrl), the
+    /// right-click that keeps a selection it lands in, ↑ / ↓ (step, extend) and Return.
+    /// `reveal-row` of `reveal-list` is scrolled into view when `reveal-token` moves; the
+    /// scrollers follow `scroll-token` by `scroll-delta`.
+    in property <int> selected-count;
+    callback select(string, int, bool, bool);
+    callback select-for-menu(string, int);
+    callback select-move(int, bool);
+    callback select-activate();
+    in property <string> reveal-list;
+    in property <int> reveal-row;
+    in-out property <int> reveal-token;
+    in-out property <length> scroll-delta;
+    in-out property <int> scroll-token;
+    /// The window's height (app.slint mirrors it): where a dragged row starts scrolling
+    /// the page.
+    in-out property <length> window-height;
+    /// While a row is dragged near the page's top or bottom edge: how far the page
+    /// scrolls per 16 ms tick (negative: up); the page's scroller follows it.
+    in-out property <float> drag-scroll;
+    /// The arithmetic is Rust's (src/reorder.rs, unit-tested): the gap nearest to a pointer
+    /// `y` below the list's top for `n` rows of `row-height`; the auto-scroll speed for a
+    /// pointer at window y over a scroller from `top` to `bottom`.
+    pure callback drop-gap(length, length, int) -> int;
+    pure callback edge-scroll(length, length, length) -> float;
+
+    /// Long lists instantiate only the rows near the window (RowWindow), and a row asks
+    /// for its cover here: list name ("main", "likes", …), row, `art-generation`. The Rust
+    /// side keeps the images of the rows in view (src/covers.rs); the generation moves
+    /// when covers land so the visible rows ask again.
+    pure callback cover(string, int, int) -> image;
+    /// The rows of a list to instantiate: count, row height, the list's top and the page's
+    /// top and height (window y), overscan; and the row instance k shows (first, slots, k).
+    pure callback row-span(int, length, length, length, length, int) -> RowSpan;
+    pure callback row-of(int, int, int) -> int;
+    in-out property <int> art-generation;
+    /// How many rows the Unavailable list has instantiated and which is the first (written
+    /// by the list; read by the tests and `--bench-scroll`).
+    in-out property <int> live-rows;
+    in-out property <int> first-row;
+    /// The page's scroll offset (PageScroll and Liked Tracks' scroller mirror it). Row
+    /// windows read it so they look where their list is again when the page scrolls
+    /// (`absolute-position` doesn't follow a Flickable by itself).
+    in-out property <length> scroll-y;
+    /// The page's (PageScroll's) visible height and content height, published by
+    /// PageScroll so PageHost can draw the scrollbar the PageScroll tree can't hold
+    /// (a Slint 1.18 inheritance bug leaves its conditional child without a tree slot).
+    in-out property <length> page-height;
+    in-out property <length> page-content-height;
+
+    callback open(string);
+    callback play(string, int);
+    callback like(string, int);
+    callback pick(string, int);
+    /// The page's select-all bar: pick, or unpick, every track of the list.
+    callback toggle-select-all();
+    callback menu(string, int, int);
+    callback play-card(string);
+    callback chip(int);
+    callback genre-picked(int);
+    callback action(string);
+    callback eq-band(int, int, float);
+    /// A band's point dragged on the graph: band, x and y as 0…1 of the graph's frame.
+    callback eq-point(int, float, float);
+    callback eq-select(int);
+    callback eq-kind(int);
+    callback eq-preamp(float);
+    callback queue-jump(int);
+    callback download(int, string);
+    callback sheet-action(string);
+    /// Sheets 4 and 5: the text and the Private switch.
+    callback dialog-submit(string, bool);
+    /// Sheet 6: 0 is New Playlist…, then the choices.
+    callback dialog-pick(int);
+}

@@ -1,0 +1,148 @@
+[package]
+name = "swiftcloud"
+version = "1.0.0"
+edition = "2021"
+publish = false
+description = "SwiftCloud desktop UI (Slint) — first slice: Liked Tracks"
+
+[[bin]]
+name = "swiftcloud"
+path = "src/main.rs"
+
+[dependencies]
+slint = { version = "=1.18.1", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-skia", "renderer-femtovg", "unstable-winit-030"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# The full-screen player's backdrop reads the cover file itself (an Image Slint has drawn
+# can't give its pixels back); the crate is Slint's own decoder, already in the tree.
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# The clipboard (Copy Link, Copy Track ID, Copy Text). Slint's winit backend already
+# uses it; the same crate and features, so nothing new is built.
+arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }
+# Ink bounds of the Lucide icons (usvg, for centring a symbol's ink in a button). Slint's SVG
+# loader already builds this exact version and feature set, so nothing new is compiled.
+resvg = { version = "=0.48.1", default-features = false, features = ["text", "raster-images", "svgz"] }
+# The engine (separate workspace in engine/): API, streams, decoding, EQ, output.
+swiftcloud-core = { path = "../engine/crates/swiftcloud-core" }
+# The window's active state on Linux/Windows (src/main.rs): the slint facade doesn't
+# re-export it, the core crate does (the same version, already in the tree).
+i-slint-core = { version = "=1.18.1", default-features = false, features = ["std"] }
+
+# MPRIS (media keys, the desktop's Now Playing). Already in the tree through Slint's
+# winit backend; blocking-api adds no crates.
+[target.'cfg(target_os = "linux")'.dependencies]
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
+# The Skia surface on Linux: the umbrella `renderer-skia` feature ships only wgpu +
+# softbuffer (CPU); this crate's `opengl` surface adds a glow/EGL candidate that the
+# winit backend tries first, so Linux draws on the GPU (the CPU raster is the wheel
+# scroll's ~200 ms frame). macOS keeps its CG/software path (the vendor patch) and
+# Windows stays on the default: features unify per target, and the dep is Linux-only.
+i-slint-renderer-skia = { path = "vendor/i-slint-renderer-skia", features = ["opengl"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", features = ["NSWindow", "NSView", "NSToolbar", "NSResponder", "NSAppearance", "NSColorSpace", "NSApplication", "NSRunningApplication", "NSButton", "NSControl", "NSVisualEffectView", "NSGraphics", "NSMenu", "NSMenuItem", "NSImage", "NSColor", "block2"] }
+objc2-foundation = { version = "0.3", features = ["NSString", "NSGeometry", "NSAppleEventDescriptor", "NSDictionary", "NSValue", "NSURL", "NSObject", "NSUserDefaults"] }
+# Now Playing / media keys (src/macos_media.rs), the Dock menu (src/dockmenu.rs) and the
+# AirPlay route picker (src/airplay.rs).
+block2 = "0.6"
+objc2-core-foundation = "0.3"
+objc2-media-player = { version = "0.3", features = ["MPNowPlayingInfoCenter", "MPRemoteCommandCenter", "MPRemoteCommand", "MPRemoteCommandEvent", "MPMediaItem", "objc2-app-kit", "objc2-core-foundation", "block2"] }
+objc2-av-kit = { version = "0.3", features = ["AVRoutePickerView"] }
+raw-window-handle = "0.6"
+
+# Windows media keys and the system media overlay (src/smtc.rs): WinRT's
+# SystemMediaTransportControls. This version is already in the tree (through Slint).
+# backdrop.rs reads the build number (Registry) and draws DWM's acrylic (Graphics_Dwm,
+# UI_Controls for the frame margins); raw-window-handle reaches the HWND through winit,
+# the version Slint's winit backend already uses.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Foundation", "Media", "Media_Playback", "Storage_Streams", "Win32_UI_Shell", "UI", "UI_ViewManagement", "Win32_Graphics_Dwm", "Win32_System_Registry", "Win32_UI_Controls"] }
+raw-window-handle = "0.6"
+
+[dev-dependencies]
+# Headless window with a mocked clock, for the tooltip timing test (src/tooltip_tests.rs).
+# `internal` is for configure_test_fonts(), which swaps the app's (here uninstalled) SF Pro
+# for embedded NotoSans: without it every changed string is shaped through the system fonts.
+i-slint-backend-testing = { version = "=1.18.1", features = ["internal"] }
+# Reads back the text Slint made from the Markdown we wrote (src/markdown.rs tests).
+i-slint-core = { version = "=1.18.1", default-features = false, features = ["std"] }
+
+[build-dependencies]
+slint-build = "=1.18.1"
+# The Windows exe's own icon and version info (build.rs): what the taskbar's jump list shows.
+winresource = "0.1"
+
+# Small patches to Slint 1.18.1 and softbuffer 0.4.8 (vendor/, diff in vendor/swiftcloud-slint.patch):
+#  - text uses the optical-size axis at the point size (opsz), in shaping (i-slint-core)
+#    and rendering (i-slint-renderer-skia). CoreText does this for SF Pro; without it
+#    SFNS.ttf lays out at its opsz 28 (Display) default and Inter at 14.
+#  - Skia applies the faux-italic skew fontique asks for (Inter Variable is upright only), so
+#    StyledText's italic (Markdown descriptions) slants.
+#  - a family "Name#tnum" (or "#tnum") applies OpenType features: SwiftUI's
+#    .monospacedDigit() for counters and times.
+#  - Skia's font cache keeps one base typeface per font and clones each weight / opsz from
+#    it, reading the bytes where fontique holds them: it loaded a fresh 21 MB copy of SF
+#    Pro per variation (over 200 MB after a minute).
+#  - the Skia software renderer keeps the scene's alpha in a transparent window and
+#    softbuffer presents it on macOS (it drops it upstream): the window's native
+#    materials show through (src/materials.rs). Opaque windows render as before.
+#  - the headless test backend (vendored, from crates.io) can't include its screenshot
+#    fonts: `internal`'s configure_test_fonts() points outside the published crate. The
+#    fonts come with it in vendor/i-slint-backend-testing/fonts; the paths point there.
+#  - softbuffer's Wayland buffers carry alpha (ARGB, not XRGB): the translucent sidebar
+#    blends with the wallpaper as on macOS (an XRGB buffer turns it opaque).
+#  - the winit backend forces an opaque window when a native menu bar exists (Slint's
+#    #8793, translucency in fullscreen): only for a window that itself wants one, so the
+#    Windows backdrop can show through the sidebar (src/backdrop.rs).
+#  - Windows and Linux keep the last frame and repaint only what changed (partial rendering;
+#    macOS repaints whole frames). Pixels the system threw away stayed broken until the next
+#    full frame (a resize): now a new size or scale factor, a redraw the system asked for
+#    (expose, WM_PAINT), or Windows' own invalid region repaints or presents everything;
+#    softbuffer's Wayland buffers forget their age when resized; layers drop on a scale change.
+[patch.crates-io]
+i-slint-core = { path = "vendor/i-slint-core" }
+i-slint-renderer-skia = { path = "vendor/i-slint-renderer-skia" }
+i-slint-backend-testing = { path = "vendor/i-slint-backend-testing" }
+i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
+softbuffer = { path = "vendor/softbuffer" }
+
+# The engine's decode path is optimised in debug builds too (as in engine/Cargo.toml):
+# unoptimised, it underruns the output.
+[profile.dev.package.swiftcloud-core]
+opt-level = 2
+[profile.dev.package.symphonia-core]
+opt-level = 2
+[profile.dev.package.symphonia-codec-aac]
+opt-level = 2
+[profile.dev.package.symphonia-bundle-mp3]
+opt-level = 2
+[profile.dev.package.symphonia-bundle-flac]
+opt-level = 2
+[profile.dev.package.symphonia-codec-vorbis]
+opt-level = 2
+[profile.dev.package.symphonia-codec-alac]
+opt-level = 2
+[profile.dev.package.symphonia-codec-pcm]
+opt-level = 2
+[profile.dev.package.opus-decoder]
+opt-level = 2
+[profile.dev.package.rubato]
+opt-level = 2
+[profile.dev.package.rustfft]
+opt-level = 2
+[profile.dev.package.realfft]
+opt-level = 2
+
+# `cargo build --profile fast`: for iterating on the UI. Dependencies (Skia, Slint, symphonia,
+# the engine) are built as in release, once; only the app crate, which holds all the compiled
+# .slint code, gets a light optimisation and incremental builds, so a UI change rebuilds in
+# seconds instead of minutes. Release stays for tests and the bundle. (A `package."*"`
+# override would also reach the proc-macro crates and breaks slint_macros: E0463.)
+[profile.fast]
+inherits = "release"
+incremental = true
+
+[profile.fast.package.swiftcloud]
+opt-level = 1
+codegen-units = 256

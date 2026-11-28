@@ -1,0 +1,592 @@
+// Source-list sidebar: search field, sections, rows with icon / label / badge, the
+// selection pill and the floating account card (NativeCloud/Navigation/Sidebar.swift).
+// Geometry follows design/measurements (sidebar size Large: 40 pt rows, 15 pt text;
+// Medium: 32 / 13). The sidebar runs behind the player bar like the AppKit one does.
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+import { ContextMenu } from "context-menu.slint";
+import { Pages } from "pages/data.slint";
+import { TipTouch } from "tooltip.slint";
+
+export enum SidebarKind { header, item, avatar, playlist }
+
+export struct SidebarEntry {
+    kind: SidebarKind,
+    label: string,
+    /// SF Symbol name (items), unused for avatar / playlist rows.
+    symbol: string,
+    badge: string,
+    selected: bool,
+    image: image,
+    has-image: bool,
+    /// Section headers after the first get the 13 pt gap above them.
+    first: bool,
+    /// Playlists header: "Playlists ⌄" + a trailing plus.
+    disclosure: bool,
+    /// The section is collapsed ("Playlists ›", no playlist rows).
+    collapsed: bool,
+}
+
+export struct Account {
+    username: string,
+    handle: string,
+    avatar: image,
+    has-avatar: bool,
+}
+
+component Avatar inherits Rectangle {
+    in property <image> source;
+    in property <bool> has-source;
+    in property <length> radius: self.width / 2;
+    Rectangle {
+        border-radius: radius;
+        clip: true;
+        background: Theme.quaternary;
+        if has-source : Image {
+            width: 100%;
+            height: 100%;
+            source: root.source;
+            image-fit: cover;
+        }
+        if !has-source : Icon {
+            width: 100%;
+            height: 100%;
+            name: "person.fill";
+            size: root.width / 1px * 0.48;
+            weight: "light";
+            color: Theme.tertiary;
+        }
+    }
+    // Artwork.swift: 1 pt primary-8 % stroke centred on the edge.
+    Rectangle {
+        x: -0.5px;
+        y: -0.5px;
+        width: root.width + 1px;
+        height: root.height + 1px;
+        border-radius: radius + 0.5px;
+        border-width: 1px;
+        border-color: Theme.label.with-alpha(0.068);
+    }
+}
+
+component SidebarRow inherits Rectangle {
+    in property <SidebarEntry> entry;
+    /// The row's index in the entries (Rust maps it to its section for the context menu).
+    in property <int> index;
+    callback clicked();
+    callback plus();
+    /// The Playlists title: show / hide the section.
+    callback toggle();
+    /// A track dragged from a list is over this playlist (the drop target).
+    property <bool> drop-hover: Pages.drag-out && entry.kind == SidebarKind.playlist
+        && Pages.drag-x >= root.absolute-position.x && Pages.drag-x < root.absolute-position.x + root.width
+        && Pages.drag-y >= root.absolute-position.y && Pages.drag-y < root.absolute-position.y + root.height;
+    changed drop-hover => {
+        if root.drop-hover {
+            Pages.drop-target = root.index;
+        } else if Pages.drop-target == root.index {
+            Pages.drop-target = -1;
+        }
+    }
+    property <length> row-h: Theme.sidebar-row-height-current;
+    property <bool> large: Theme.sidebar-size-mode == 3;
+    height: entry.kind == SidebarKind.header ? (entry.first ? 0px : Theme.sidebar-section-gap) + Theme.sidebar-section-header-height
+        : row-h;
+
+    if entry.kind == SidebarKind.header : Rectangle {
+        y: parent.height - Theme.sidebar-section-header-height;
+        height: Theme.sidebar-section-header-height;
+        header := UText {
+            x: Theme.sidebar-section-header-text-x;
+            y: 2.5px;
+            height: 14px;
+            text: entry.label;
+            style: Theme.sidebar-section-header;
+            color: Look.sidebar-header;
+        }
+        if entry.disclosure : Icon {
+            x: header.x + header.preferred-width + 5px;
+            y: 2.5px;
+            width: self.preferred-width;
+            height: 14px;
+            name: entry.collapsed ? "chevron.right" : "chevron.down";
+            size: 10;
+            weight: "semibold";
+            color: Look.sidebar-header;
+        }
+        // The title row toggles the section (Sidebar.swift's disclosure button).
+        if entry.disclosure : TipTouch {
+            tip: entry.collapsed ? "Show Playlists" : "Hide Playlists";
+            x: header.x;
+            y: 0;
+            width: header.preferred-width + 5px + 10px;
+            height: parent.height;
+            mouse-cursor: pointer;
+            clicked => { root.toggle(); }
+        }
+        if entry.disclosure : Rectangle {
+            width: parent.width;
+            height: parent.height;
+            // The plus's pill, like the rows' hover (a button among buttons; pressed it
+            // darkens like the toolbar's).
+            plus-pill := Rectangle {
+                x: plus-ta.x;
+                y: plus-ta.y;
+                width: plus-ta.width;
+                height: plus-ta.height;
+                border-radius: 7px;
+                background: plus-ta.pressed ? Theme.hover-fill.darker(0.06)
+                    : plus-ta.has-hover ? Theme.hover-fill : transparent;
+            }
+            plus-icon := Icon {
+                // The header spans the full list width; with the 14 pt trailing padding the
+                // plus lands 16 pt from the sidebar edge (measured).
+                x: root.width - Theme.sidebar-playlists-header-plus-trailing - 2px - self.width;
+                y: 2.5px;
+                width: self.preferred-width;
+                height: 14px;
+                name: "plus";
+                size: 11;
+                weight: "semibold";
+                color: plus-ta.has-hover || plus-ta.pressed ? Theme.label : Look.sidebar-header;
+            }
+            // New Playlist…: a hit area a little larger than the glyph.
+            plus-ta := TipTouch {
+                tip: "New Playlist";
+                x: plus-icon.x - 6px;
+                y: plus-icon.y - 4px;
+                width: plus-icon.width + 12px;
+                height: plus-icon.height + 8px;
+                mouse-cursor: pointer;
+                clicked => { root.plus(); }
+            }
+        }
+    }
+
+    if entry.kind != SidebarKind.header : Rectangle {
+        // Selection pill: full cell width, one point shorter than the row.
+        if entry.selected : Rectangle {
+            x: Theme.sidebar-selection-x;
+            y: Theme.sidebar-selection-inset-y;
+            width: root.width - 2 * Theme.sidebar-selection-x;
+            height: root.height - 1px;
+            border-radius: large ? 10px : 8px;
+            background: Look.sidebar-selection;
+        }
+        if hover.has-hover && !entry.selected : Rectangle {
+            x: Theme.sidebar-selection-x;
+            y: Theme.sidebar-selection-inset-y;
+            width: root.width - 2 * Theme.sidebar-selection-x;
+            height: root.height - 1px;
+            border-radius: large ? 10px : 8px;
+            background: Theme.hover-fill;
+        }
+        if entry.kind == SidebarKind.item : Icon {
+            x: 10px;
+            width: 40px;
+            height: root.height;
+            name: entry.symbol;
+            size: Theme.sidebar-icon-size-current / 1px;
+            large-scale: true;
+            color: entry.selected ? Look.sidebar-icon-selected : Look.sidebar-icon;
+        }
+        if entry.kind == SidebarKind.avatar : Avatar {
+            x: 30px - Theme.sidebar-row-avatar-size / 2;
+            y: (root.height - self.height) / 2;
+            width: Theme.sidebar-row-avatar-size;
+            height: Theme.sidebar-row-avatar-size;
+            source: entry.image;
+            has-source: entry.has-image;
+        }
+        // The playlist a dragged track would be added to (`Theme.accentSoft` in Sidebar.swift).
+        if root.drop-hover : Rectangle {
+            x: Theme.sidebar-selection-x;
+            y: Theme.sidebar-selection-inset-y;
+            width: root.width - 2 * Theme.sidebar-selection-x;
+            height: root.height - 1px;
+            border-radius: 5px;
+            background: Theme.accent-soft;
+        }
+        if entry.kind == SidebarKind.playlist : Avatar {
+            x: 30px - Theme.sidebar-row-avatar-size / 2;
+            y: (root.height - self.height) / 2;
+            width: Theme.sidebar-row-avatar-size;
+            height: Theme.sidebar-row-avatar-size;
+            radius: Theme.radius-sidebar-playlist-artwork;
+            source: entry.image;
+            has-source: entry.has-image;
+        }
+        label := UText {
+            // tokens' textX is the measured ink start; the glyph origin sits 1 pt left.
+            x: Theme.sidebar-text-x-current - 1px;
+            width: (entry.badge != "" ? badge.x - 8px : root.width - Theme.sidebar-cell-inset-x - 10px) - self.x;
+            height: root.height;
+            text: entry.label;
+            style: entry.selected ? Theme.sidebar-item-selected : Theme.sidebar-item;
+            color: entry.selected ? Look.sidebar-text-selected : Look.sidebar-text;
+        }
+        badge := UText {
+            x: root.width - (Theme.sidebar-width - Theme.sidebar-badge-right-x) - self.width;
+            width: self.preferred-width;
+            height: root.height;
+            text: entry.badge;
+            // The source list badge sets proportional digits (the capture is 1.5 pt
+            // narrower than tabular ones), although tokens mark it tabular.
+            style: { family: Theme.sidebar-badge.family, size: Theme.sidebar-badge.size, weight: Theme.sidebar-badge.weight,
+                     letter-spacing: Theme.sidebar-badge.letter-spacing, line-height: Theme.sidebar-badge.line-height, tabular: false };
+            color: entry.selected && Look.active ? #ffffff : Look.sidebar-badge;
+            horizontal-alignment: right;
+        }
+        hover := TouchArea {
+            clicked => { root.clicked(); }
+            pointer-event(e) => {
+                // Right-click on a playlist: Play, Shuffle, Add to Queue… (PlaylistMenu).
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down
+                    && root.entry.kind == SidebarKind.playlist {
+                    ctx.open(self.mouse-x, self.mouse-y);
+                }
+            }
+        }
+        ctx := ContextMenu {
+            x: 0px;
+            y: 0px;
+            kind: "sidebar";
+            index: root.index;
+        }
+    }
+}
+
+/// Capsule search field at the top of the sidebar (`.searchable(placement: .sidebar)`).
+export component SidebarSearchField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder: "Search or paste a link";
+    out property <bool> focused: input.has-focus;
+    /// Put the cursor in the field (⌘F).
+    public function focus-field() {
+        input.focus();
+    }
+    callback accepted(string);
+    /// Every keystroke (suggestions follow it).
+    callback edited(string);
+    /// ↓ / ↑ (+1 / -1) while suggestions show; Escape (0). Return true when handled.
+    callback navigate(int) -> bool;
+    border-radius: self.height / 2;
+    background: Look.search-fill;
+    border-width: 0.5px;
+    border-color: Look.search-border;
+    Icon {
+        x: 8px;
+        width: self.preferred-width;
+        height: parent.height;
+        name: "magnifyingglass";
+        size: 13;
+        color: Look.search-icon;
+    }
+    UText {
+        x: 28px;
+        width: parent.width - self.x - 10px;
+        height: parent.height;
+        visible: input.text == "";
+        text: placeholder;
+        style: Theme.body;
+        color: Look.search-placeholder;
+    }
+    input := TextInput {
+        // Selected text in the system's highlight colour, as in an AppKit field.
+        selection-background-color: Look.system-highlight;
+        selection-foreground-color: self.color;
+        x: 28px;
+        width: parent.width - self.x - 10px;
+        height: parent.height;
+        text <=> root.text;
+        font-family: Look.family(Theme.body.family, false);
+        font-size: Theme.body.size;
+        font-weight: Look.font-weight(Theme.body.weight);
+        letter-spacing: Theme.body.letter-spacing + Look.sf-tracking(Theme.body.size);
+        color: Theme.label;
+        vertical-alignment: center;
+        single-line: true;
+        accepted => { root.accepted(self.text); }
+        edited => { root.edited(self.text); }
+        key-pressed(e) => {
+            if e.text == Key.DownArrow && root.navigate(1) { return accept; }
+            if e.text == Key.UpArrow && root.navigate(-1) { return accept; }
+            if e.text == Key.Escape && root.navigate(0) { return accept; }
+            reject
+        }
+    }
+}
+
+/// The suggestions under the sidebar field (`.searchSuggestions`): a magnifier and the
+/// text per row, the highlighted one in the accent colour.
+component SuggestionList inherits Rectangle {
+    in property <[string]> items;
+    in property <int> highlighted: -1;
+    callback picked(int);
+    callback hovered(int);
+    property <length> row-h: 26px;
+    height: items.length * row-h + 2 * 5px;
+    border-radius: Theme.radius-m;
+    background: Look.card-fill;
+    border-width: 1px;
+    border-color: Look.card-border;
+    drop-shadow-blur: 7px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: Theme.account-card-shadow;
+    for q[i] in root.items : Rectangle {
+        x: 5px;
+        y: 5px + i * root.row-h;
+        width: parent.width - 10px;
+        height: root.row-h;
+        border-radius: 6px;
+        background: i == root.highlighted ? Look.system-accent : transparent;
+        Icon {
+            x: 6px;
+            width: self.preferred-width;
+            height: parent.height;
+            name: "magnifyingglass";
+            size: 11;
+            color: i == root.highlighted ? white : Theme.secondary;
+        }
+        UText {
+            x: 26px;
+            width: parent.width - self.x - 6px;
+            height: parent.height;
+            text: q;
+            style: Theme.body;
+            color: i == root.highlighted ? white : Theme.label;
+        }
+        TouchArea {
+            clicked => { root.picked(i); }
+            changed has-hover => { if self.has-hover { root.hovered(i); } }
+        }
+    }
+}
+
+component AccountCard inherits Rectangle {
+    in property <Account> account;
+    /// Room above the card's row for the offline line (0: none).
+    in property <length> top: 0px;
+    border-radius: Theme.radius-m;
+    background: Look.card-fill;
+    border-width: 1px;
+    border-color: Look.card-border;
+    drop-shadow-blur: 7px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: Theme.account-card-shadow;
+    // The offline line sits above the Divider (AccountFooter).
+    if Pages.offline : HorizontalLayout {
+        x: Theme.sidebar-account-footer-padding-x;
+        y: 1px;
+        height: root.top;
+        spacing: 5px;
+        alignment: start;
+        VerticalLayout { alignment: center; Icon { name: "wifi.slash"; size: 11; color: Theme.secondary; } }
+        UText { text: "Offline. Downloads still play"; style: Theme.caption; color: Theme.secondary; }
+    }
+    // Divider() at the top of the footer stack.
+    Rectangle {
+        x: 1px;
+        y: root.top + 0.5px;
+        width: parent.width - 2px;
+        height: 0px;
+    }
+    Avatar {
+        x: Theme.sidebar-account-footer-padding-x;
+        y: root.top + 1px + Theme.sidebar-account-footer-padding-y;
+        width: Theme.sidebar-account-footer-avatar;
+        height: Theme.sidebar-account-footer-avatar;
+        source: account.avatar;
+        has-source: account.has-avatar;
+    }
+    UText {
+        x: Theme.sidebar-account-footer-padding-x + Theme.sidebar-account-footer-avatar + Theme.sidebar-account-footer-spacing;
+        y: root.top + 1px + Theme.sidebar-account-footer-padding-y;
+        height: 15px;
+        width: parent.width - self.x - 40px;
+        text: account.username;
+        style: Theme.account-name;
+        color: Theme.label;
+    }
+    UText {
+        x: Theme.sidebar-account-footer-padding-x + Theme.sidebar-account-footer-avatar + Theme.sidebar-account-footer-spacing;
+        y: root.top + 1px + Theme.sidebar-account-footer-padding-y + 15px;
+        height: 13px;
+        width: parent.width - self.x - 40px;
+        // An expired session says so, in red (AccountFooter).
+        text: Pages.session-expired ? "Session expired" : "@" + account.handle;
+        style: Theme.account-handle;
+        color: Pages.session-expired ? Theme.system-red : Theme.secondary;
+    }
+    Icon {
+        x: parent.width - Theme.sidebar-account-footer-padding-x - self.width;
+        y: root.top + 1px + Theme.sidebar-account-footer-padding-y;
+        width: self.preferred-width;
+        height: Theme.sidebar-account-footer-avatar;
+        name: "person.2";
+        size: 10;
+        color: Theme.tertiary;
+    }
+}
+
+export component Sidebar inherits Rectangle {
+    in property <[SidebarEntry]> entries;
+    in property <Account> account;
+    in property <bool> signed-in: true;
+    /// Height of the bar that runs across the window bottom (the list scrolls under it).
+    in property <length> bottom-bar-height: Theme.player-bar-height;
+    in-out property <string> search-text;
+    /// Autocomplete for the field (src/pages/search.rs fills it).
+    in property <[string]> search-suggestions;
+    callback select(int);
+    callback search(string);
+    /// Every keystroke in the search field.
+    callback search-edited(string);
+    callback toggle-sidebar();
+    callback account-clicked();
+    callback sign-in();
+    /// The Playlists header's plus, and its title (hide / show the section).
+    callback new-playlist();
+    callback toggle-playlists();
+    background: Look.sidebar-background;
+
+    /// ⌘F.
+    public function focus-search() {
+        field.focus-field();
+    }
+    property <int> highlighted: -1;
+    property <bool> suggesting: root.search-suggestions.length > 0 && field.focused && !root.dismissed;
+    // Escape closes the list until the text changes again.
+    property <bool> dismissed;
+    field := SidebarSearchField {
+        x: Theme.sidebar-search-field-x;
+        y: Theme.sidebar-search-field-y;
+        width: root.width - 2 * Theme.sidebar-search-field-x;
+        height: Theme.sidebar-search-field-h;
+        text <=> root.search-text;
+        accepted(t) => {
+            // Return picks the highlighted suggestion, else searches what is typed.
+            if root.suggesting && root.highlighted >= 0 && root.highlighted < root.search-suggestions.length {
+                root.search(root.search-suggestions[root.highlighted]);
+            } else {
+                root.search(t);
+            }
+        }
+        edited(t) => {
+            root.highlighted = -1;
+            root.dismissed = false;
+            root.search-edited(t);
+        }
+        navigate(d) => {
+            if !root.suggesting { return false; }
+            if d == 0 { root.dismissed = true; return true; }
+            root.highlighted = max(-1, min(root.search-suggestions.length - 1, root.highlighted + d));
+            return true;
+        }
+    }
+
+    // The list: rows under the account card are masked by the card, rows under the
+    // player bar by the bar.
+    Rectangle {
+        y: Theme.sidebar-list-top;
+        height: root.height - self.y - bottom-bar-height;
+        clip: true;
+        list := Flickable {
+            content-height: column.preferred-height + Theme.sidebar-account-footer-list-bottom-padding;
+            column := VerticalLayout {
+                alignment: start;
+                for e[i] in root.entries : SidebarRow {
+                    entry: e;
+                    index: i;
+                    clicked => { root.select(i); }
+                    plus => { root.new-playlist(); }
+                    toggle => { root.toggle-playlists(); }
+                }
+            }
+        }
+    }
+
+    if signed-in : AccountCard {
+        x: Theme.sidebar-account-footer-inset-x;
+        width: root.width - 2 * Theme.sidebar-account-footer-inset-x;
+        top: Pages.offline ? 24px : 0px;
+        height: self.top + 1px + 2 * Theme.sidebar-account-footer-padding-y + Theme.sidebar-account-footer-avatar;
+        y: root.height - bottom-bar-height - Theme.sidebar-account-footer-bottom-above-player-bar - self.height;
+        account: root.account;
+        // Click: the Account center (switch / add / sign out); right-click: the quick menu
+        // (Your Profile, Account…, Add Account…, Open on SoundCloud, Settings…, Sign Out).
+        TipTouch {
+            tip: "Account center: switch, add or sign out";
+            clicked => { root.account-clicked(); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                    account-menu.open(self.mouse-x, self.mouse-y);
+                }
+            }
+        }
+        account-menu := ContextMenu {
+            x: 0px;
+            y: 0px;
+            kind: "account";
+        }
+    }
+    // Signed out: the prominent "Sign In to SoundCloud" button in the same card.
+    if !signed-in : Rectangle {
+        x: Theme.sidebar-account-footer-inset-x;
+        width: root.width - 2 * Theme.sidebar-account-footer-inset-x;
+        property <length> top: Pages.offline ? 24px : 0px;
+        height: self.top + 1px + 2 * Theme.space-m + 28px;
+        y: root.height - bottom-bar-height - Theme.sidebar-account-footer-bottom-above-player-bar - self.height;
+        border-radius: Theme.radius-m;
+        background: Look.card-fill;
+        border-width: 1px;
+        border-color: Look.card-border;
+        drop-shadow-blur: 7px;
+        drop-shadow-offset-y: 2px;
+        drop-shadow-color: Theme.account-card-shadow;
+        if Pages.offline : HorizontalLayout {
+            x: Theme.space-m;
+            y: 1px;
+            height: parent.top;
+            spacing: 5px;
+            alignment: start;
+            VerticalLayout { alignment: center; Icon { name: "wifi.slash"; size: 11; color: Theme.secondary; } }
+            UText { text: "Offline. Downloads still play"; style: Theme.caption; color: Theme.secondary; }
+        }
+        Rectangle {
+            x: Theme.space-m;
+            y: parent.top + Theme.space-m;
+            width: parent.width - 2 * Theme.space-m;
+            height: 28px;
+            border-radius: 14px;
+            background: sign-in-ta.pressed ? Theme.accent.darker(0.12) : Theme.accent;
+            HorizontalLayout {
+                alignment: center;
+                spacing: 6px;
+                Icon {
+                    name: "person.crop.circle.badge.plus";
+                    size: 13;
+                    color: white;
+                }
+                UText {
+                    text: "Sign In to SoundCloud";
+                    style: Theme.button;
+                    color: white;
+                }
+            }
+            sign-in-ta := TouchArea { clicked => { root.sign-in(); } }
+        }
+    }
+
+    // Above everything else in the sidebar.
+    if root.suggesting : SuggestionList {
+        x: Theme.sidebar-search-field-x;
+        y: Theme.sidebar-search-field-y + Theme.sidebar-search-field-h + 4px;
+        width: root.width - 2 * Theme.sidebar-search-field-x;
+        items: root.search-suggestions;
+        highlighted: root.highlighted;
+        picked(i) => { root.search(root.search-suggestions[i]); }
+        hovered(i) => { root.highlighted = i; }
+    }
+}

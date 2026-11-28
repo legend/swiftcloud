@@ -1,0 +1,3255 @@
+{
+  "images" : {
+    "arrow.2.squarepath@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 19,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "arrow.2.squarepath@13-regular.png",
+        "arrow.2.squarepath@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 19
+      },
+      "ink" : {
+        "h" : 12,
+        "w" : 15.75,
+        "x" : 1.5,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "arrow.2.squarepath",
+      "weight" : "regular"
+    },
+    "arrow.clockwise.circle@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "arrow.clockwise.circle@13-regular.png",
+        "arrow.clockwise.circle@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "arrow.clockwise.circle",
+      "weight" : "regular"
+    },
+    "arrow.clockwise@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 13.5,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "arrow.clockwise@13-regular.png",
+        "arrow.clockwise@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 14
+      },
+      "ink" : {
+        "h" : 14,
+        "w" : 11.5,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "arrow.clockwise",
+      "weight" : "regular"
+    },
+    "arrow.counterclockwise@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 13.5,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "arrow.counterclockwise@13-regular.png",
+        "arrow.counterclockwise@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 14
+      },
+      "ink" : {
+        "h" : 14,
+        "w" : 11.5,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "arrow.counterclockwise",
+      "weight" : "regular"
+    },
+    "arrow.down.circle.fill@10-regular" : {
+      "alignmentRect" : {
+        "h" : 7,
+        "w" : 12,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "arrow.down.circle.fill@10-regular.png",
+        "arrow.down.circle.fill@10-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 12,
+        "w" : 12
+      },
+      "ink" : {
+        "h" : 10,
+        "w" : 10,
+        "x" : 0.75,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 10,
+      "symbol" : "arrow.down.circle.fill",
+      "weight" : "regular"
+    },
+    "arrow.down.circle@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "arrow.down.circle@13-regular.png",
+        "arrow.down.circle@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "arrow.down.circle",
+      "weight" : "regular"
+    },
+    "arrow.down.circle@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 20,
+        "x" : 0,
+        "y" : 5
+      },
+      "files" : [
+        "arrow.down.circle@13-regular-large.png",
+        "arrow.down.circle@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 20,
+        "w" : 20
+      },
+      "ink" : {
+        "h" : 16.75,
+        "w" : 16.75,
+        "x" : 1.5,
+        "y" : 1.75
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "arrow.down.circle",
+      "weight" : "regular"
+    },
+    "arrow.down.circle@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 22.5,
+        "x" : 0,
+        "y" : 5.5
+      },
+      "files" : [
+        "arrow.down.circle@15-regular-large.png",
+        "arrow.down.circle@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 23,
+        "w" : 23
+      },
+      "ink" : {
+        "h" : 19,
+        "w" : 19,
+        "x" : 1.75,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "arrow.down.circle",
+      "weight" : "regular"
+    },
+    "arrow.left.arrow.right.circle@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "arrow.left.arrow.right.circle@13-regular.png",
+        "arrow.left.arrow.right.circle@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "arrow.left.arrow.right.circle",
+      "weight" : "regular"
+    },
+    "arrow.up.left.and.arrow.down.right@13-semibold" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15.5,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "arrow.up.left.and.arrow.down.right@13-semibold.png",
+        "arrow.up.left.and.arrow.down.right@13-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 12.25,
+        "w" : 12.25,
+        "x" : 1.5,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "arrow.up.left.and.arrow.down.right",
+      "weight" : "semibold"
+    },
+    "arrow.up.right@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 12.5,
+        "x" : 0,
+        "y" : 1
+      },
+      "files" : [
+        "arrow.up.right@13-regular.png",
+        "arrow.up.right@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 12,
+        "w" : 13
+      },
+      "ink" : {
+        "h" : 9.5,
+        "w" : 9.5,
+        "x" : 1.5,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "arrow.up.right",
+      "weight" : "regular"
+    },
+    "arrowshape.turn.up.left.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16.5,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "arrowshape.turn.up.left.fill@13-regular.png",
+        "arrowshape.turn.up.left.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 17
+      },
+      "ink" : {
+        "h" : 12,
+        "w" : 14,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "arrowshape.turn.up.left.fill",
+      "weight" : "regular"
+    },
+    "backward.fill@14-semibold" : {
+      "alignmentRect" : {
+        "h" : 10,
+        "w" : 22,
+        "x" : 0,
+        "y" : 1.5
+      },
+      "files" : [
+        "backward.fill@14-semibold.png",
+        "backward.fill@14-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 22
+      },
+      "ink" : {
+        "h" : 11.25,
+        "w" : 19.75,
+        "x" : 0.25,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 14,
+      "symbol" : "backward.fill",
+      "weight" : "semibold"
+    },
+    "chart.line.uptrend.xyaxis@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 22,
+        "x" : 0,
+        "y" : 4.5
+      },
+      "files" : [
+        "chart.line.uptrend.xyaxis@13-regular-large.png",
+        "chart.line.uptrend.xyaxis@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 19,
+        "w" : 22
+      },
+      "ink" : {
+        "h" : 15.25,
+        "w" : 17.5,
+        "x" : 2,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "chart.line.uptrend.xyaxis",
+      "weight" : "regular"
+    },
+    "chart.line.uptrend.xyaxis@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 25.5,
+        "x" : 0,
+        "y" : 5
+      },
+      "files" : [
+        "chart.line.uptrend.xyaxis@15-regular-large.png",
+        "chart.line.uptrend.xyaxis@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 21,
+        "w" : 26
+      },
+      "ink" : {
+        "h" : 17.5,
+        "w" : 20.25,
+        "x" : 2.5,
+        "y" : 1.75
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "chart.line.uptrend.xyaxis",
+      "weight" : "regular"
+    },
+    "checkmark.circle.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "checkmark.circle.fill@13-regular.png",
+        "checkmark.circle.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "checkmark.circle.fill",
+      "weight" : "regular"
+    },
+    "checkmark.circle@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "checkmark.circle@13-regular.png",
+        "checkmark.circle@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "checkmark.circle",
+      "weight" : "regular"
+    },
+    "checkmark.seal.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 17,
+        "x" : 0,
+        "y" : 4
+      },
+      "files" : [
+        "checkmark.seal.fill@13-regular.png",
+        "checkmark.seal.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 17
+      },
+      "ink" : {
+        "h" : 14.5,
+        "w" : 14.5,
+        "x" : 1.25,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "checkmark.seal.fill",
+      "weight" : "regular"
+    },
+    "checkmark.square.fill@15-regular" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 17.5,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "checkmark.square.fill@15-regular.png",
+        "checkmark.square.fill@15-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 18
+      },
+      "ink" : {
+        "h" : 14.5,
+        "w" : 14.5,
+        "x" : 1.75,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 15,
+      "symbol" : "checkmark.square.fill",
+      "weight" : "regular"
+    },
+    "checkmark@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 14,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "checkmark@13-regular.png",
+        "checkmark@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 13,
+        "w" : 14
+      },
+      "ink" : {
+        "h" : 10.75,
+        "w" : 11,
+        "x" : 1.5,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "checkmark",
+      "weight" : "regular"
+    },
+    "chevron.down@10-semibold" : {
+      "alignmentRect" : {
+        "h" : 7,
+        "w" : 11,
+        "x" : 0,
+        "y" : 0
+      },
+      "files" : [
+        "chevron.down@10-semibold.png",
+        "chevron.down@10-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 8,
+        "w" : 11
+      },
+      "ink" : {
+        "h" : 5.75,
+        "w" : 8,
+        "x" : 1.25,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 10,
+      "symbol" : "chevron.down",
+      "weight" : "semibold"
+    },
+    "chevron.left@10-semibold" : {
+      "alignmentRect" : {
+        "h" : 7,
+        "w" : 8,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "chevron.left@10-semibold.png",
+        "chevron.left@10-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 11,
+        "w" : 8
+      },
+      "ink" : {
+        "h" : 8.75,
+        "w" : 5.25,
+        "x" : 0.5,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 10,
+      "symbol" : "chevron.left",
+      "weight" : "semibold"
+    },
+    "chevron.right@10-semibold" : {
+      "alignmentRect" : {
+        "h" : 7,
+        "w" : 8,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "chevron.right@10-semibold.png",
+        "chevron.right@10-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 11,
+        "w" : 8
+      },
+      "ink" : {
+        "h" : 8.75,
+        "w" : 5.25,
+        "x" : 2,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 10,
+      "symbol" : "chevron.right",
+      "weight" : "semibold"
+    },
+    "chevron.right@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 10,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "chevron.right@13-regular.png",
+        "chevron.right@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 10
+      },
+      "ink" : {
+        "h" : 11.25,
+        "w" : 6.5,
+        "x" : 2.5,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "chevron.right",
+      "weight" : "regular"
+    },
+    "clock.arrow.circlepath@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 19.5,
+        "x" : 0.5,
+        "y" : 5
+      },
+      "files" : [
+        "clock.arrow.circlepath@13-regular-large.png",
+        "clock.arrow.circlepath@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 20,
+        "w" : 20
+      },
+      "ink" : {
+        "h" : 16.75,
+        "w" : 18,
+        "x" : 0.25,
+        "y" : 1.75
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "clock.arrow.circlepath",
+      "weight" : "regular"
+    },
+    "clock.arrow.circlepath@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 22.5,
+        "x" : 0.5,
+        "y" : 5.5
+      },
+      "files" : [
+        "clock.arrow.circlepath@15-regular-large.png",
+        "clock.arrow.circlepath@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 23,
+        "w" : 23
+      },
+      "ink" : {
+        "h" : 19,
+        "w" : 20.75,
+        "x" : 0.25,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "clock.arrow.circlepath",
+      "weight" : "regular"
+    },
+    "doc.on.doc@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16,
+        "x" : 0,
+        "y" : 4.5
+      },
+      "files" : [
+        "doc.on.doc@13-regular.png",
+        "doc.on.doc@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 18,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 16,
+        "w" : 13,
+        "x" : 1.5,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "doc.on.doc",
+      "weight" : "regular"
+    },
+    "dot.radiowaves.left.and.right@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 19,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "dot.radiowaves.left.and.right@13-regular.png",
+        "dot.radiowaves.left.and.right@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 19
+      },
+      "ink" : {
+        "h" : 11.75,
+        "w" : 16.75,
+        "x" : 1,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "dot.radiowaves.left.and.right",
+      "weight" : "regular"
+    },
+    "ellipsis.circle@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "ellipsis.circle@13-regular.png",
+        "ellipsis.circle@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "ellipsis.circle",
+      "weight" : "regular"
+    },
+    "ellipsis@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 14,
+        "x" : 0,
+        "y" : -2.5
+      },
+      "files" : [
+        "ellipsis@13-regular.png",
+        "ellipsis@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 5,
+        "w" : 14
+      },
+      "ink" : {
+        "h" : 2.5,
+        "w" : 11.75,
+        "x" : 1,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "ellipsis",
+      "weight" : "regular"
+    },
+    "ellipsis@13-semibold" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 14.5,
+        "x" : 0,
+        "y" : -2
+      },
+      "files" : [
+        "ellipsis@13-semibold.png",
+        "ellipsis@13-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 5,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 2.25,
+        "w" : 12.25,
+        "x" : 1.25,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "ellipsis",
+      "weight" : "semibold"
+    },
+    "exclamationmark.circle.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "exclamationmark.circle.fill@13-regular.png",
+        "exclamationmark.circle.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "exclamationmark.circle.fill",
+      "weight" : "regular"
+    },
+    "exclamationmark.triangle.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16.5,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "exclamationmark.triangle.fill@13-regular.png",
+        "exclamationmark.triangle.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 17
+      },
+      "ink" : {
+        "h" : 12.25,
+        "w" : 13.25,
+        "x" : 1.5,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "exclamationmark.triangle.fill",
+      "weight" : "regular"
+    },
+    "exclamationmark.triangle@12-regular" : {
+      "alignmentRect" : {
+        "h" : 8.5,
+        "w" : 14.5,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "exclamationmark.triangle@12-regular.png",
+        "exclamationmark.triangle@12-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 11.25,
+        "w" : 12.25,
+        "x" : 1.25,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 12,
+      "symbol" : "exclamationmark.triangle",
+      "weight" : "regular"
+    },
+    "exclamationmark.triangle@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 20.5,
+        "x" : 0,
+        "y" : 4.5
+      },
+      "files" : [
+        "exclamationmark.triangle@13-regular-large.png",
+        "exclamationmark.triangle@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 19,
+        "w" : 21
+      },
+      "ink" : {
+        "h" : 15.75,
+        "w" : 17.25,
+        "x" : 1.5,
+        "y" : 1.75
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "exclamationmark.triangle",
+      "weight" : "regular"
+    },
+    "exclamationmark.triangle@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 24,
+        "x" : 0,
+        "y" : 5
+      },
+      "files" : [
+        "exclamationmark.triangle@15-regular-large.png",
+        "exclamationmark.triangle@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 21,
+        "w" : 24
+      },
+      "ink" : {
+        "h" : 17,
+        "w" : 19.75,
+        "x" : 2,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "exclamationmark.triangle",
+      "weight" : "regular"
+    },
+    "externaldrive.badge.exclamationmark@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 18.5,
+        "x" : 1.5,
+        "y" : 3.5
+      },
+      "files" : [
+        "externaldrive.badge.exclamationmark@13-regular.png",
+        "externaldrive.badge.exclamationmark@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 20
+      },
+      "ink" : {
+        "h" : 12.25,
+        "w" : 17.75,
+        "x" : 0.75,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "externaldrive.badge.exclamationmark",
+      "weight" : "regular"
+    },
+    "folder.badge.plus@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 17.5,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "folder.badge.plus@13-regular.png",
+        "folder.badge.plus@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 20
+      },
+      "ink" : {
+        "h" : 12,
+        "w" : 17,
+        "x" : 1.5,
+        "y" : 2
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "folder.badge.plus",
+      "weight" : "regular"
+    },
+    "folder@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 17.5,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "folder@13-regular.png",
+        "folder@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 18
+      },
+      "ink" : {
+        "h" : 12,
+        "w" : 14.5,
+        "x" : 1.5,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "folder",
+      "weight" : "regular"
+    },
+    "forward.fill@14-semibold" : {
+      "alignmentRect" : {
+        "h" : 10,
+        "w" : 22,
+        "x" : 0,
+        "y" : 1.5
+      },
+      "files" : [
+        "forward.fill@14-semibold.png",
+        "forward.fill@14-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 22
+      },
+      "ink" : {
+        "h" : 11.25,
+        "w" : 19.75,
+        "x" : 1.75,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 14,
+      "symbol" : "forward.fill",
+      "weight" : "semibold"
+    },
+    "gearshape@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "gearshape@13-regular.png",
+        "gearshape@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 13.75,
+        "w" : 13.75,
+        "x" : 1,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "gearshape",
+      "weight" : "regular"
+    },
+    "globe@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "globe@13-regular.png",
+        "globe@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "globe",
+      "weight" : "regular"
+    },
+    "heart.fill@13-medium" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "heart.fill@13-medium.png",
+        "heart.fill@13-medium@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 11,
+        "w" : 12.75,
+        "x" : 1.5,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "heart.fill",
+      "weight" : "medium"
+    },
+    "heart.fill@14-medium" : {
+      "alignmentRect" : {
+        "h" : 10,
+        "w" : 17,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "heart.fill@14-medium.png",
+        "heart.fill@14-medium@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 17
+      },
+      "ink" : {
+        "h" : 11.75,
+        "w" : 13,
+        "x" : 1.75,
+        "y" : 2
+      },
+      "scale" : "medium",
+      "size" : 14,
+      "symbol" : "heart.fill",
+      "weight" : "medium"
+    },
+    "heart.slash@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "heart.slash@13-regular.png",
+        "heart.slash@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 12.75,
+        "w" : 13.5,
+        "x" : 0.75,
+        "y" : 2.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "heart.slash",
+      "weight" : "regular"
+    },
+    "heart@13-medium" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "heart@13-medium.png",
+        "heart@13-medium@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 11,
+        "w" : 12.75,
+        "x" : 1.5,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "heart",
+      "weight" : "medium"
+    },
+    "heart@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "heart@13-regular.png",
+        "heart@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 12,
+        "w" : 13,
+        "x" : 1.5,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "heart",
+      "weight" : "regular"
+    },
+    "heart@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 20.5,
+        "x" : 0,
+        "y" : 4.5
+      },
+      "files" : [
+        "heart@13-regular-large.png",
+        "heart@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 18,
+        "w" : 21
+      },
+      "ink" : {
+        "h" : 14.75,
+        "w" : 16.25,
+        "x" : 2,
+        "y" : 1.75
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "heart",
+      "weight" : "regular"
+    },
+    "heart@14-medium" : {
+      "alignmentRect" : {
+        "h" : 10,
+        "w" : 17,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "heart@14-medium.png",
+        "heart@14-medium@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 17
+      },
+      "ink" : {
+        "h" : 11.75,
+        "w" : 13,
+        "x" : 1.75,
+        "y" : 2
+      },
+      "scale" : "medium",
+      "size" : 14,
+      "symbol" : "heart",
+      "weight" : "medium"
+    },
+    "heart@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 24,
+        "x" : 0,
+        "y" : 5
+      },
+      "files" : [
+        "heart@15-regular-large.png",
+        "heart@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 21,
+        "w" : 24
+      },
+      "ink" : {
+        "h" : 17,
+        "w" : 18.5,
+        "x" : 2.5,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "heart",
+      "weight" : "regular"
+    },
+    "house@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 23.5,
+        "x" : 0,
+        "y" : 5.5
+      },
+      "files" : [
+        "house@13-regular-large.png",
+        "house@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 21,
+        "w" : 24
+      },
+      "ink" : {
+        "h" : 17.25,
+        "w" : 19.5,
+        "x" : 2,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "house",
+      "weight" : "regular"
+    },
+    "house@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 27.5,
+        "x" : 0,
+        "y" : 6
+      },
+      "files" : [
+        "house@15-regular-large.png",
+        "house@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 23,
+        "w" : 28
+      },
+      "ink" : {
+        "h" : 18.75,
+        "w" : 22,
+        "x" : 2.5,
+        "y" : 2.5
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "house",
+      "weight" : "regular"
+    },
+    "internaldrive@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 23.5,
+        "x" : 0,
+        "y" : 4
+      },
+      "files" : [
+        "internaldrive@13-regular-large.png",
+        "internaldrive@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 24
+      },
+      "ink" : {
+        "h" : 13.75,
+        "w" : 19.5,
+        "x" : 2,
+        "y" : 1.75
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "internaldrive",
+      "weight" : "regular"
+    },
+    "internaldrive@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 27.5,
+        "x" : 0,
+        "y" : 4
+      },
+      "files" : [
+        "internaldrive@15-regular-large.png",
+        "internaldrive@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 19,
+        "w" : 28
+      },
+      "ink" : {
+        "h" : 15,
+        "w" : 22,
+        "x" : 2.5,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "internaldrive",
+      "weight" : "regular"
+    },
+    "line.3.horizontal.decrease@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16,
+        "x" : 0,
+        "y" : 0
+      },
+      "files" : [
+        "line.3.horizontal.decrease@13-regular.png",
+        "line.3.horizontal.decrease@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 10,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 7.75,
+        "w" : 12.75,
+        "x" : 1.5,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "line.3.horizontal.decrease",
+      "weight" : "regular"
+    },
+    "link@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16.5,
+        "x" : 0,
+        "y" : 3.5
+      },
+      "files" : [
+        "link@13-regular.png",
+        "link@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 17
+      },
+      "ink" : {
+        "h" : 13.75,
+        "w" : 14,
+        "x" : 1.25,
+        "y" : 2
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "link",
+      "weight" : "regular"
+    },
+    "list.bullet@13-semibold" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16.5,
+        "x" : 0,
+        "y" : 1.5
+      },
+      "files" : [
+        "list.bullet@13-semibold.png",
+        "list.bullet@13-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 12,
+        "w" : 17
+      },
+      "ink" : {
+        "h" : 9,
+        "w" : 13.25,
+        "x" : 1.5,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "list.bullet",
+      "weight" : "semibold"
+    },
+    "lock.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 13,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "lock.fill@13-regular.png",
+        "lock.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 13
+      },
+      "ink" : {
+        "h" : 12.5,
+        "w" : 9,
+        "x" : 2,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "lock.fill",
+      "weight" : "regular"
+    },
+    "lock@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 13,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "lock@13-regular.png",
+        "lock@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 13
+      },
+      "ink" : {
+        "h" : 12.5,
+        "w" : 9,
+        "x" : 2,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "lock",
+      "weight" : "regular"
+    },
+    "magnifyingglass@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15.5,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "magnifyingglass@13-regular.png",
+        "magnifyingglass@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 12.75,
+        "w" : 12.5,
+        "x" : 1.5,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "magnifyingglass",
+      "weight" : "regular"
+    },
+    "magnifyingglass@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 20,
+        "x" : 0,
+        "y" : 5
+      },
+      "files" : [
+        "magnifyingglass@13-regular-large.png",
+        "magnifyingglass@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 20,
+        "w" : 20
+      },
+      "ink" : {
+        "h" : 16.25,
+        "w" : 16,
+        "x" : 2,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "magnifyingglass",
+      "weight" : "regular"
+    },
+    "magnifyingglass@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 22.5,
+        "x" : 0,
+        "y" : 5.5
+      },
+      "files" : [
+        "magnifyingglass@15-regular-large.png",
+        "magnifyingglass@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 22,
+        "w" : 23
+      },
+      "ink" : {
+        "h" : 18.5,
+        "w" : 18.25,
+        "x" : 2.25,
+        "y" : 1.75
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "magnifyingglass",
+      "weight" : "regular"
+    },
+    "minus.circle.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "minus.circle.fill@13-regular.png",
+        "minus.circle.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "minus.circle.fill",
+      "weight" : "regular"
+    },
+    "minus.circle@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "minus.circle@13-regular.png",
+        "minus.circle@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "minus.circle",
+      "weight" : "regular"
+    },
+    "minus.square.fill@15-regular" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 17.5,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "minus.square.fill@15-regular.png",
+        "minus.square.fill@15-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 18
+      },
+      "ink" : {
+        "h" : 14.5,
+        "w" : 14.5,
+        "x" : 1.75,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 15,
+      "symbol" : "minus.square.fill",
+      "weight" : "regular"
+    },
+    "music.note.list@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "music.note.list@13-regular.png",
+        "music.note.list@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 12.75,
+        "w" : 13,
+        "x" : 1.5,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "music.note.list",
+      "weight" : "regular"
+    },
+    "music.note.list@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 20.5,
+        "x" : 0,
+        "y" : 5
+      },
+      "files" : [
+        "music.note.list@13-regular-large.png",
+        "music.note.list@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 20,
+        "w" : 21
+      },
+      "ink" : {
+        "h" : 16.25,
+        "w" : 16.5,
+        "x" : 2,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "music.note.list",
+      "weight" : "regular"
+    },
+    "music.note.list@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 24.5,
+        "x" : 0,
+        "y" : 6
+      },
+      "files" : [
+        "music.note.list@15-regular-large.png",
+        "music.note.list@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 22,
+        "w" : 25
+      },
+      "ink" : {
+        "h" : 17.75,
+        "w" : 19,
+        "x" : 2.5,
+        "y" : 2.5
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "music.note.list",
+      "weight" : "regular"
+    },
+    "music.note@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 11,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "music.note@13-regular.png",
+        "music.note@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 11
+      },
+      "ink" : {
+        "h" : 12.75,
+        "w" : 8,
+        "x" : 1.5,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "music.note",
+      "weight" : "regular"
+    },
+    "music.note@13.4-light" : {
+      "alignmentRect" : {
+        "h" : 9.5,
+        "w" : 11,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "music.note@13.4-light.png",
+        "music.note@13.4-light@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 11
+      },
+      "ink" : {
+        "h" : 11.75,
+        "w" : 7.25,
+        "x" : 1.5,
+        "y" : 2
+      },
+      "scale" : "medium",
+      "size" : 13.4,
+      "symbol" : "music.note",
+      "weight" : "light"
+    },
+    "paperplane.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16,
+        "x" : 0,
+        "y" : 3.5
+      },
+      "files" : [
+        "paperplane.fill@13-regular.png",
+        "paperplane.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 13.25,
+        "w" : 13.25,
+        "x" : 1,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "paperplane.fill",
+      "weight" : "regular"
+    },
+    "pause.circle.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "pause.circle.fill@13-regular.png",
+        "pause.circle.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "pause.circle.fill",
+      "weight" : "regular"
+    },
+    "pause.circle@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "pause.circle@13-regular.png",
+        "pause.circle@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "pause.circle",
+      "weight" : "regular"
+    },
+    "pause.fill@13-bold" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 12,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "pause.fill@13-bold.png",
+        "pause.fill@13-bold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 12
+      },
+      "ink" : {
+        "h" : 11.5,
+        "w" : 8.75,
+        "x" : 1.5,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "pause.fill",
+      "weight" : "bold"
+    },
+    "pause.fill@13.6-bold" : {
+      "alignmentRect" : {
+        "h" : 9.5,
+        "w" : 12.5,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "pause.fill@13.6-bold.png",
+        "pause.fill@13.6-bold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 13
+      },
+      "ink" : {
+        "h" : 11,
+        "w" : 9.25,
+        "x" : 1.75,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13.6,
+      "symbol" : "pause.fill",
+      "weight" : "bold"
+    },
+    "pencil@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 13.5,
+        "x" : 0,
+        "y" : 1.5
+      },
+      "files" : [
+        "pencil@13-regular.png",
+        "pencil@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 13,
+        "w" : 14
+      },
+      "ink" : {
+        "h" : 10.25,
+        "w" : 10.5,
+        "x" : 1.5,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "pencil",
+      "weight" : "regular"
+    },
+    "person.2@10-regular" : {
+      "alignmentRect" : {
+        "h" : 7,
+        "w" : 16,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "person.2@10-regular.png",
+        "person.2@10-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 12,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 9,
+        "w" : 12.75,
+        "x" : 1.25,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 10,
+      "symbol" : "person.2",
+      "weight" : "regular"
+    },
+    "person.2@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 27,
+        "x" : 0,
+        "y" : 5.5
+      },
+      "files" : [
+        "person.2@13-regular-large.png",
+        "person.2@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 20,
+        "w" : 27
+      },
+      "ink" : {
+        "h" : 15.25,
+        "w" : 23,
+        "x" : 2,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "person.2",
+      "weight" : "regular"
+    },
+    "person.2@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 31.5,
+        "x" : 0,
+        "y" : 6
+      },
+      "files" : [
+        "person.2@15-regular-large.png",
+        "person.2@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 22,
+        "w" : 32
+      },
+      "ink" : {
+        "h" : 16.5,
+        "w" : 26.25,
+        "x" : 2.5,
+        "y" : 2.75
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "person.2",
+      "weight" : "regular"
+    },
+    "person.badge.minus@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 14.5,
+        "x" : 0,
+        "y" : 5.5
+      },
+      "files" : [
+        "person.badge.minus@13-regular.png",
+        "person.badge.minus@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 17
+      },
+      "ink" : {
+        "h" : 14.25,
+        "w" : 14.5,
+        "x" : 1.5,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "person.badge.minus",
+      "weight" : "regular"
+    },
+    "person.badge.plus@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 14.5,
+        "x" : 0,
+        "y" : 5.5
+      },
+      "files" : [
+        "person.badge.plus@13-regular.png",
+        "person.badge.plus@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 17
+      },
+      "ink" : {
+        "h" : 14.25,
+        "w" : 14.5,
+        "x" : 1.5,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "person.badge.plus",
+      "weight" : "regular"
+    },
+    "person.crop.circle.badge.plus@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15.5,
+        "x" : 2,
+        "y" : 4
+      },
+      "files" : [
+        "person.crop.circle.badge.plus@13-regular.png",
+        "person.crop.circle.badge.plus@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 18
+      },
+      "ink" : {
+        "h" : 13.25,
+        "w" : 15.75,
+        "x" : 0.75,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "person.crop.circle.badge.plus",
+      "weight" : "regular"
+    },
+    "person.crop.circle@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "person.crop.circle@13-regular.png",
+        "person.crop.circle@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "person.crop.circle",
+      "weight" : "regular"
+    },
+    "person.crop.circle@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 20,
+        "x" : 0,
+        "y" : 5
+      },
+      "files" : [
+        "person.crop.circle@13-regular-large.png",
+        "person.crop.circle@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 20,
+        "w" : 20
+      },
+      "ink" : {
+        "h" : 16.75,
+        "w" : 16.75,
+        "x" : 1.5,
+        "y" : 1.75
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "person.crop.circle",
+      "weight" : "regular"
+    },
+    "person.crop.circle@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 22.5,
+        "x" : 0,
+        "y" : 5.5
+      },
+      "files" : [
+        "person.crop.circle@15-regular-large.png",
+        "person.crop.circle@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 23,
+        "w" : 23
+      },
+      "ink" : {
+        "h" : 19,
+        "w" : 19,
+        "x" : 1.75,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "person.crop.circle",
+      "weight" : "regular"
+    },
+    "person.crop.rectangle.stack@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16.5,
+        "x" : 0,
+        "y" : 4.5
+      },
+      "files" : [
+        "person.crop.rectangle.stack@13-regular.png",
+        "person.crop.rectangle.stack@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 18,
+        "w" : 17
+      },
+      "ink" : {
+        "h" : 14.25,
+        "w" : 13.25,
+        "x" : 1.5,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "person.crop.rectangle.stack",
+      "weight" : "regular"
+    },
+    "person.fill@5.04-light" : {
+      "alignmentRect" : {
+        "h" : 3.5,
+        "w" : 5.5,
+        "x" : 0,
+        "y" : 1
+      },
+      "files" : [
+        "person.fill@5.04-light.png",
+        "person.fill@5.04-light@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 6,
+        "w" : 6
+      },
+      "ink" : {
+        "h" : 4.5,
+        "w" : 4.25,
+        "x" : 0.75,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 5.04,
+      "symbol" : "person.fill",
+      "weight" : "light"
+    },
+    "person.fill@13.4-light" : {
+      "alignmentRect" : {
+        "h" : 9.5,
+        "w" : 14,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "person.fill@13.4-light.png",
+        "person.fill@13.4-light@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 14
+      },
+      "ink" : {
+        "h" : 11,
+        "w" : 10.25,
+        "x" : 1.75,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13.4,
+      "symbol" : "person.fill",
+      "weight" : "light"
+    },
+    "person@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 14.5,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "person@13-regular.png",
+        "person@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 11.75,
+        "w" : 11.25,
+        "x" : 1.5,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "person",
+      "weight" : "regular"
+    },
+    "play.circle@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "play.circle@13-regular.png",
+        "play.circle@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "play.circle",
+      "weight" : "regular"
+    },
+    "play.fill@10-regular" : {
+      "alignmentRect" : {
+        "h" : 7,
+        "w" : 8.5,
+        "x" : 0,
+        "y" : 1.5
+      },
+      "files" : [
+        "play.fill@10-regular.png",
+        "play.fill@10-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 11,
+        "w" : 9
+      },
+      "ink" : {
+        "h" : 9.25,
+        "w" : 7.25,
+        "x" : 1.25,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 10,
+      "symbol" : "play.fill",
+      "weight" : "regular"
+    },
+    "play.fill@13-bold" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 12,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "play.fill@13-bold.png",
+        "play.fill@13-bold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 12
+      },
+      "ink" : {
+        "h" : 11,
+        "w" : 9.5,
+        "x" : 1.5,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "play.fill",
+      "weight" : "bold"
+    },
+    "play.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 11.5,
+        "x" : 0,
+        "y" : 1.5
+      },
+      "files" : [
+        "play.fill@13-regular.png",
+        "play.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 13,
+        "w" : 12
+      },
+      "ink" : {
+        "h" : 11,
+        "w" : 9.5,
+        "x" : 1.5,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "play.fill",
+      "weight" : "regular"
+    },
+    "play.fill@13.6-bold" : {
+      "alignmentRect" : {
+        "h" : 9.5,
+        "w" : 12.5,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "play.fill@13.6-bold.png",
+        "play.fill@13.6-bold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 13
+      },
+      "ink" : {
+        "h" : 12.25,
+        "w" : 11,
+        "x" : 1.75,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 13.6,
+      "symbol" : "play.fill",
+      "weight" : "bold"
+    },
+    "plus@11-semibold" : {
+      "alignmentRect" : {
+        "h" : 8,
+        "w" : 12.5,
+        "x" : 0,
+        "y" : 1.5
+      },
+      "files" : [
+        "plus@11-semibold.png",
+        "plus@11-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 12,
+        "w" : 13
+      },
+      "ink" : {
+        "h" : 9,
+        "w" : 9.75,
+        "x" : 1.25,
+        "y" : 2
+      },
+      "scale" : "medium",
+      "size" : 11,
+      "symbol" : "plus",
+      "weight" : "semibold"
+    },
+    "plus@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 13.5,
+        "x" : 0,
+        "y" : 1.5
+      },
+      "files" : [
+        "plus@13-regular.png",
+        "plus@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 13,
+        "w" : 14
+      },
+      "ink" : {
+        "h" : 10.5,
+        "w" : 10.5,
+        "x" : 1.5,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "plus",
+      "weight" : "regular"
+    },
+    "questionmark.circle@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "questionmark.circle@13-regular.png",
+        "questionmark.circle@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "questionmark.circle",
+      "weight" : "regular"
+    },
+    "questionmark@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 10,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "questionmark@13-regular.png",
+        "questionmark@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 10
+      },
+      "ink" : {
+        "h" : 12.5,
+        "w" : 7,
+        "x" : 1.5,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "questionmark",
+      "weight" : "regular"
+    },
+    "rectangle.portrait.and.arrow.right@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 18,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "rectangle.portrait.and.arrow.right@13-regular.png",
+        "rectangle.portrait.and.arrow.right@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 18
+      },
+      "ink" : {
+        "h" : 14,
+        "w" : 15,
+        "x" : 1.5,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "rectangle.portrait.and.arrow.right",
+      "weight" : "regular"
+    },
+    "rectangle.stack@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 21,
+        "x" : 0,
+        "y" : 7
+      },
+      "files" : [
+        "rectangle.stack@13-regular-large.png",
+        "rectangle.stack@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 23,
+        "w" : 21
+      },
+      "ink" : {
+        "h" : 18.25,
+        "w" : 17.25,
+        "x" : 1.75,
+        "y" : 2
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "rectangle.stack",
+      "weight" : "regular"
+    },
+    "rectangle.stack@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 25,
+        "x" : 0,
+        "y" : 8
+      },
+      "files" : [
+        "rectangle.stack@15-regular-large.png",
+        "rectangle.stack@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 26,
+        "w" : 25
+      },
+      "ink" : {
+        "h" : 20.75,
+        "w" : 20,
+        "x" : 2.25,
+        "y" : 2
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "rectangle.stack",
+      "weight" : "regular"
+    },
+    "repeat.1@14-semibold" : {
+      "alignmentRect" : {
+        "h" : 10,
+        "w" : 18.5,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "repeat.1@14-semibold.png",
+        "repeat.1@14-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 19
+      },
+      "ink" : {
+        "h" : 13.25,
+        "w" : 15.5,
+        "x" : 1.75,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 14,
+      "symbol" : "repeat.1",
+      "weight" : "semibold"
+    },
+    "repeat@14-semibold" : {
+      "alignmentRect" : {
+        "h" : 10,
+        "w" : 18.5,
+        "x" : 0,
+        "y" : 2.5
+      },
+      "files" : [
+        "repeat@14-semibold.png",
+        "repeat@14-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 19
+      },
+      "ink" : {
+        "h" : 13.25,
+        "w" : 15.5,
+        "x" : 1.75,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 14,
+      "symbol" : "repeat",
+      "weight" : "semibold"
+    },
+    "shuffle@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 18,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "shuffle@13-regular.png",
+        "shuffle@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 18
+      },
+      "ink" : {
+        "h" : 10.75,
+        "w" : 14.5,
+        "x" : 1.5,
+        "y" : 2
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "shuffle",
+      "weight" : "regular"
+    },
+    "shuffle@14-semibold" : {
+      "alignmentRect" : {
+        "h" : 10,
+        "w" : 20,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "shuffle@14-semibold.png",
+        "shuffle@14-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 20
+      },
+      "ink" : {
+        "h" : 13.25,
+        "w" : 15.75,
+        "x" : 1.75,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 14,
+      "symbol" : "shuffle",
+      "weight" : "semibold"
+    },
+    "slider.vertical.3@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 19,
+        "x" : 0,
+        "y" : 3.5
+      },
+      "files" : [
+        "slider.vertical.3@13-regular-large.png",
+        "slider.vertical.3@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 18,
+        "w" : 19
+      },
+      "ink" : {
+        "h" : 14.5,
+        "w" : 15,
+        "x" : 2,
+        "y" : 2
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "slider.vertical.3",
+      "weight" : "regular"
+    },
+    "slider.vertical.3@13-semibold" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15.5,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "slider.vertical.3@13-semibold.png",
+        "slider.vertical.3@13-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 10.75,
+        "w" : 12.25,
+        "x" : 1.5,
+        "y" : 2
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "slider.vertical.3",
+      "weight" : "semibold"
+    },
+    "slider.vertical.3@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 22,
+        "x" : 0,
+        "y" : 4
+      },
+      "files" : [
+        "slider.vertical.3@15-regular-large.png",
+        "slider.vertical.3@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 20,
+        "w" : 22
+      },
+      "ink" : {
+        "h" : 16.5,
+        "w" : 17,
+        "x" : 2.5,
+        "y" : 1.75
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "slider.vertical.3",
+      "weight" : "regular"
+    },
+    "speaker.fill@11-regular" : {
+      "alignmentRect" : {
+        "h" : 8,
+        "w" : 11,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "speaker.fill@11-regular.png",
+        "speaker.fill@11-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 12,
+        "w" : 11
+      },
+      "ink" : {
+        "h" : 9.5,
+        "w" : 6,
+        "x" : 1.5,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 11,
+      "symbol" : "speaker.fill",
+      "weight" : "regular"
+    },
+    "speaker.slash.fill@13-semibold" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 14,
+        "x" : 0,
+        "y" : 4
+      },
+      "files" : [
+        "speaker.slash.fill@13-semibold.png",
+        "speaker.slash.fill@13-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 12.25,
+        "w" : 12.25,
+        "x" : 1,
+        "y" : 2.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "speaker.slash.fill",
+      "weight" : "semibold"
+    },
+    "speaker.wave.1.fill@13-semibold" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "speaker.wave.1.fill@13-semibold.png",
+        "speaker.wave.1.fill@13-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 11.5,
+        "w" : 12,
+        "x" : 2,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "speaker.wave.1.fill",
+      "weight" : "semibold"
+    },
+    "speaker.wave.2.fill@13-semibold" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 19.5,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "speaker.wave.2.fill@13-semibold.png",
+        "speaker.wave.2.fill@13-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 20
+      },
+      "ink" : {
+        "h" : 11.5,
+        "w" : 15.25,
+        "x" : 2,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "speaker.wave.2.fill",
+      "weight" : "semibold"
+    },
+    "speaker.wave.3.fill@13-semibold" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 22.5,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "speaker.wave.3.fill@13-semibold.png",
+        "speaker.wave.3.fill@13-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 23
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 18.25,
+        "x" : 2,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "speaker.wave.3.fill",
+      "weight" : "semibold"
+    },
+    "square.and.arrow.down@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 14.5,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "square.and.arrow.down@13-regular.png",
+        "square.and.arrow.down@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13.5,
+        "w" : 11.25,
+        "x" : 1.5,
+        "y" : 2.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "square.and.arrow.down",
+      "weight" : "regular"
+    },
+    "square.stack@13-regular-large" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 18,
+        "x" : 0,
+        "y" : 7.5
+      },
+      "files" : [
+        "square.stack@13-regular-large.png",
+        "square.stack@13-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 23,
+        "w" : 18
+      },
+      "ink" : {
+        "h" : 18.75,
+        "w" : 14.25,
+        "x" : 1.75,
+        "y" : 1.5
+      },
+      "scale" : "large",
+      "size" : 13,
+      "symbol" : "square.stack",
+      "weight" : "regular"
+    },
+    "square.stack@15-regular-large" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 21.5,
+        "x" : 0,
+        "y" : 8.5
+      },
+      "files" : [
+        "square.stack@15-regular-large.png",
+        "square.stack@15-regular-large@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 27,
+        "w" : 22
+      },
+      "ink" : {
+        "h" : 21.5,
+        "w" : 17,
+        "x" : 2.5,
+        "y" : 2.25
+      },
+      "scale" : "large",
+      "size" : 15,
+      "symbol" : "square.stack",
+      "weight" : "regular"
+    },
+    "square@15-regular" : {
+      "alignmentRect" : {
+        "h" : 10.5,
+        "w" : 17.5,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "square@15-regular.png",
+        "square@15-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 18
+      },
+      "ink" : {
+        "h" : 14.5,
+        "w" : 14.5,
+        "x" : 1.75,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 15,
+      "symbol" : "square",
+      "weight" : "regular"
+    },
+    "text.badge.plus@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 16,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "text.badge.plus@13-regular.png",
+        "text.badge.plus@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 14,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 11,
+        "w" : 12.75,
+        "x" : 1.5,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "text.badge.plus",
+      "weight" : "regular"
+    },
+    "text.bubble.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 17,
+        "x" : 0,
+        "y" : 3.5
+      },
+      "files" : [
+        "text.bubble.fill@13-regular.png",
+        "text.bubble.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 17
+      },
+      "ink" : {
+        "h" : 13.25,
+        "w" : 14,
+        "x" : 1.5,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "text.bubble.fill",
+      "weight" : "regular"
+    },
+    "text.line.first.and.arrowtriangle.forward@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 17.5,
+        "x" : 1,
+        "y" : 2
+      },
+      "files" : [
+        "text.line.first.and.arrowtriangle.forward@13-regular.png",
+        "text.line.first.and.arrowtriangle.forward@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 19
+      },
+      "ink" : {
+        "h" : 12.25,
+        "w" : 16.75,
+        "x" : 0,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "text.line.first.and.arrowtriangle.forward",
+      "weight" : "regular"
+    },
+    "text.line.last.and.arrowtriangle.forward@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 17.5,
+        "x" : 1,
+        "y" : 3.5
+      },
+      "files" : [
+        "text.line.last.and.arrowtriangle.forward@13-regular.png",
+        "text.line.last.and.arrowtriangle.forward@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 19
+      },
+      "ink" : {
+        "h" : 12.5,
+        "w" : 16.75,
+        "x" : 0,
+        "y" : 1.25
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "text.line.last.and.arrowtriangle.forward",
+      "weight" : "regular"
+    },
+    "trash@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 14.5,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "trash@13-regular.png",
+        "trash@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 17,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 14.5,
+        "w" : 12.25,
+        "x" : 1,
+        "y" : 1.5
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "trash",
+      "weight" : "regular"
+    },
+    "waveform@13-semibold" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15.5,
+        "x" : 0,
+        "y" : 3.5
+      },
+      "files" : [
+        "waveform@13-semibold.png",
+        "waveform@13-semibold@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 16,
+        "w" : 16
+      },
+      "ink" : {
+        "h" : 12.75,
+        "w" : 12.25,
+        "x" : 1.5,
+        "y" : 2
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "waveform",
+      "weight" : "semibold"
+    },
+    "wifi.slash@10-regular" : {
+      "alignmentRect" : {
+        "h" : 7,
+        "w" : 13.5,
+        "x" : 0,
+        "y" : 2
+      },
+      "files" : [
+        "wifi.slash@10-regular.png",
+        "wifi.slash@10-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 13,
+        "w" : 14
+      },
+      "ink" : {
+        "h" : 10,
+        "w" : 11,
+        "x" : 1,
+        "y" : 1.75
+      },
+      "scale" : "medium",
+      "size" : 10,
+      "symbol" : "wifi.slash",
+      "weight" : "regular"
+    },
+    "xmark.circle.fill@13-regular" : {
+      "alignmentRect" : {
+        "h" : 9,
+        "w" : 15,
+        "x" : 0,
+        "y" : 3
+      },
+      "files" : [
+        "xmark.circle.fill@13-regular.png",
+        "xmark.circle.fill@13-regular@2x.png"
+      ],
+      "imageSize" : {
+        "h" : 15,
+        "w" : 15
+      },
+      "ink" : {
+        "h" : 13,
+        "w" : 13,
+        "x" : 1,
+        "y" : 1
+      },
+      "scale" : "medium",
+      "size" : 13,
+      "symbol" : "xmark.circle.fill",
+      "weight" : "regular"
+    }
+  },
+  "note" : "SF Symbols: Apple platforms only. Never commit or ship."
+}
