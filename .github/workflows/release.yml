@@ -92,7 +92,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: windows
-          path: build/windows/SwiftCloud-*-setup.exe
+          path: |
+            build/windows/SwiftCloud-*-setup.exe
+            build/windows/SwiftCloud-*-setup-arm64.exe
           if-no-files-found: error
 
   macos:

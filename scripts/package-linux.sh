@@ -68,7 +68,12 @@ if [ "$BUILD" = 1 ]; then
 fi
 [ -x "$BIN" ] || { echo "✗ $BIN missing (build first)"; exit 1; }
 
-rm -rf "$OUT"
+# Clear this architecture's outputs and the shared staging dirs, but leave any other
+# architecture's packages: the cross-compile run (CI builds arm64 after x64) must not
+# delete them.
+rm -rf "$OUT"/deb "$OUT"/tarball "$OUT"/SwiftCloud.AppDir "$OUT"/tools
+rm -f "$OUT/${NAME}_${VERSION}_${ARCH}.deb" "$OUT/${NAME}-${VERSION}-${UNAME_ARCH}.tar.gz" \
+      "$OUT/SwiftCloud-$VERSION-${UNAME_ARCH}.AppImage" "$OUT/appimagetool.log"
 mkdir -p "$OUT"
 
 # Shared file layout (deb root and AppDir/usr).
