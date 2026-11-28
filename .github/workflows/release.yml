@@ -137,7 +137,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: macos
-          path: build/macos/SwiftCloud-*-macos.zip
+          path: |
+            build/macos/SwiftCloud-*-macos.zip
+            build/macos/SwiftCloud-*-macos.dmg
           if-no-files-found: error
 
   publish:
