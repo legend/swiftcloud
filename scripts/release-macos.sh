@@ -2,7 +2,8 @@
 # The macOS release: a universal (Apple Silicon + Intel) SwiftCloud.app, signed with Developer
 # ID and the hardened runtime, notarized and stapled, zipped for download and for the updater:
 #
-#   build/macos/SwiftCloud-<version>-macos.zip
+#   build/macos/SwiftCloud-<version>-macos.zip     for the updater and the release page
+#   build/macos/SwiftCloud-<version>-macos.dmg    for the release page (drag to /Applications)
 #
 #   scripts/release-macos.sh
 #
@@ -70,3 +71,16 @@ fi
 zip=$out/SwiftCloud-$version-macos.zip
 ditto -c -k --keepParent "$app" "$zip"
 echo "✓ $zip"
+
+# A drag-to-install disk image for people downloading by hand: the app next to a link to
+# /Applications. The updater keeps using the zip (it unpacks that itself); this one is only
+# for the release page, like the Linux debs.
+echo "▸ Disk image"
+dmg=$out/SwiftCloud-$version-macos.dmg
+dmgstage=$out/dmg
+mkdir -p "$dmgstage"
+cp -R "$app" "$dmgstage/"
+ln -s /Applications "$dmgstage/Applications"
+hdiutil create -volname SwiftCloud -srcfolder "$dmgstage" -format UDZO -ov "$dmg" >/dev/null
+rm -rf "$dmgstage"
+echo "✓ $dmg"
