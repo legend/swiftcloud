@@ -99,7 +99,7 @@ export component DiscordSettings inherits VerticalLayout {
             }
             UText {
                 width: root.available - 2 * Theme.space-m;
-                text: "Sends scbot the track you're playing and where you are in it. Only /sc on Discord uses it. Local files are never sent and private tracks never shown.";
+                text: "When you use /sc on Discord, scbot asks SwiftCloud what's playing. Nothing is sent otherwise. Local files are never sent and private tracks never shown.";
                 style: Theme.caption;
                 color: Theme.secondary;
                 wrap: word-wrap;

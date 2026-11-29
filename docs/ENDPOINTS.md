@@ -105,20 +105,27 @@ Do NOT guess endpoints or shapes — use this document. Raw registry: `recon/bun
 - `GET /resolve?url=<permalink>` — any URL → object.
 - `GET /users/<id>/relatedartists`.
 
-## Now-playing signal (ours: SwiftCloud → scbot, not SoundCloud's)
-scbot is the project's Discord bot; its `/sc` shows a person's latest play. The app tells it what
-plays now (`now_playing.rs`, `desktop/src/scbot.rs`; Settings › Playback, `pref.scbot.share`).
-- `POST <origin of the auth broker>/swiftcloud/now-playing`, `Authorization: OAuth <official access
-  token>` (never the api-v2 session token, never in the URL, redirects not followed). The origin is
-  the broker's scheme, host and port, so `SWIFTCLOUD_AUTH_BROKER` moves it too; https, or loopback.
-- Body `{"v":1,"trackId":int,"positionMs":int,"durationMs":int,"state":"playing"|"paused"|"stopped"}`
-  (stopped: `trackId` 0). No title or artist: the server looks the track up itself.
-- 204 ok · 401/403 bad token (that token isn't offered again) · 429 slow down (`Retry-After`) ·
-  404/5xx not there (backoff 30 s doubling to 5 min). The server drops an entry 90 s after its last signal.
-- Sent on track change, play, pause, seek (after 1 s without another) and every 30 s while playing;
-  `stopped` at the queue's end, sign-out / account switch (with the old account's token), quit, and
-  when switched off. Never for local files, private tracks, or runs that aren't the person's own
-  window on their own library (copies, the fixture, `--parity`, null audio, `--api-base`).
+## scbot connection (ours: SwiftCloud ↔ scbot, not SoundCloud's)
+scbot is the project's Discord bot; its `/sc` shows a person's latest play. The bot asks, the app
+answers (`now_playing.rs`, `desktop/src/scbot.rs`; Settings › Playback, `pref.scbot.share`).
+- WebSocket `wss://<host of the auth broker>/swiftcloud/rpc`, subprotocol `swiftcloud-rpc.1`,
+  `Authorization: OAuth <official access token>` on the opening request (never the api-v2 session
+  token, never in the URL, redirects not followed). The host is the broker's, so
+  `SWIFTCLOUD_AUTH_BROKER` moves it too; https, or loopback.
+- Refused before it opens: 403 not linked to scbot (asked again every 30 min while playing; every
+  2 min for 10 min after Add to Discord) · 401 bad token (not offered again) · 404 not there
+  (30 min) · 429/503 (backoff 30 s doubling to 10 min).
+- Bot: `{"v":1,"id":n,"method":"now-playing"}`. App: `{"v":1,"id":n,"result":{"trackId":int,
+  "positionMs":int,"durationMs":int,"state":"playing"|"paused"|"stopped"}}` (stopped: `trackId` 0).
+  No title or artist: the bot looks the track up itself, and shows no private one. It waits 1.5 s.
+  Nothing else is ever sent but the bot's ping every 60 s and its pong.
+- Opened by playing, kept 10 min through a pause and 1 min through a stop. The bot closes with 4003
+  when the link ends, 4008 for the oldest of more than four, 1012 when it restarts or after 12 h
+  (the app comes back within 30 s, spread out).
+- Never for local files, private tracks, or runs that aren't the person's own window on their own
+  library (copies, the fixture, `--parity`, null audio, `--api-base`).
+- 1.1 instead posted every 30 s to `/swiftcloud/now-playing`. The bot still takes those; an account
+  that isn't linked gets 429 with `Retry-After: 300`.
 
 ## Player queue semantics (from web app)
 The web client keeps its own queue; "next up" is client-side. Queue source sets are just

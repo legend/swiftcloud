@@ -5000,6 +5000,7 @@ dependencies = [
  "rtrb",
  "rubato",
  "rusqlite",
+ "rustls",
  "rusty_aac",
  "serde",
  "serde_json",
@@ -5008,6 +5009,7 @@ dependencies = [
  "tungstenite",
  "ureq",
  "url",
+ "webpki-roots 0.26.11",
  "widevine",
 ]
 

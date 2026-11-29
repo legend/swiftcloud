@@ -1,11 +1,15 @@
-//! Where the signal goes, when it goes (an injected clock) and what it carries (a mock).
+//! When the app is connected (an injected clock) and what is said (a WebSocket server here).
+
+use std::net::TcpListener;
+use std::sync::mpsc::{channel, Receiver, Sender};
+
+use tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tungstenite::protocol::frame::coding::CloseCode;
+use tungstenite::protocol::CloseFrame;
 
 use super::*;
 use crate::auth::{storage_key, DEFAULT_BROKER};
-use crate::mock_http::{MockServer, Recorded, Reply};
 use crate::test_stores::sync_store;
-
-const PATH: &str = "/swiftcloud/now-playing";
 
 fn s(secs: f64) -> Duration {
     Duration::from_secs_f64(secs)
@@ -19,244 +23,194 @@ fn playing(track_id: i64, position_ms: i64) -> Snapshot {
     snap(track_id, position_ms, State::Playing)
 }
 
-/// A pacer told track 7 at `t`.
-fn told(t: Instant) -> Pacer {
-    let mut p = Pacer::new(true);
-    p.observe(t, playing(7, 0), false);
-    assert_eq!(p.take(t), Some(playing(7, 0)));
-    p.outcome(t, Outcome::Sent);
+#[test]
+fn the_endpoint_is_the_brokers_host_and_nothing_else() {
+    assert_eq!(endpoint(DEFAULT_BROKER).unwrap(), "wss://162.33.178.26:8721/swiftcloud/rpc");
+    assert_eq!(endpoint("https://u:p@host.example/a/?x=1#f").unwrap(), "wss://host.example/swiftcloud/rpc");
+    // A dead or mock address on this computer stays there.
+    assert_eq!(endpoint("http://127.0.0.1:9/nativecloud/").unwrap(), "ws://127.0.0.1:9/swiftcloud/rpc");
+    assert_eq!(endpoint("http://[::1]:9/").unwrap(), "ws://[::1]:9/swiftcloud/rpc");
+    assert_eq!(endpoint("http://localhost:9/").unwrap(), "ws://localhost:9/swiftcloud/rpc");
+    // The token never travels in the clear, or to what isn't a web address.
+    for bad in ["http://host.example/", "http://127.0.0.1.example/", "file:///tmp/x", "dead"] {
+        assert_eq!(endpoint(bad), None, "{bad}");
+    }
+}
+
+/// A policy with a track playing since `t`, connected.
+fn connected(t: Instant) -> Policy {
+    let mut p = Policy::new(true, t);
+    p.observe(t, playing(7, 0));
+    assert!(p.should_open(t));
+    p.opening(t);
+    p.opened();
     p
 }
 
 #[test]
-fn the_endpoint_is_the_brokers_host_and_nothing_else() {
-    assert_eq!(endpoint(DEFAULT_BROKER).unwrap(), "https://162.33.178.26:8721/swiftcloud/now-playing");
-    assert_eq!(endpoint("https://host.example/a/b/?x=1#f").unwrap(), "https://host.example/swiftcloud/now-playing");
-    assert_eq!(endpoint("https://u:p@host.example/").unwrap(), "https://host.example/swiftcloud/now-playing");
-    // A dead or mock address on this computer stays there.
-    assert_eq!(endpoint("http://127.0.0.1:9/nativecloud/").unwrap(), "http://127.0.0.1:9/swiftcloud/now-playing");
-    assert_eq!(endpoint("http://[::1]:9/").unwrap(), "http://[::1]:9/swiftcloud/now-playing");
-    assert_eq!(endpoint("http://localhost:9/").unwrap(), "http://localhost:9/swiftcloud/now-playing");
-    // The token never travels in the clear, or to what isn't a web address.
-    assert_eq!(endpoint("http://host.example/"), None);
-    assert_eq!(endpoint("http://127.0.0.1.example/"), None);
-    assert_eq!(endpoint("file:///tmp/x"), None);
-    assert_eq!(endpoint("dead"), None);
+fn only_playing_opens_a_connection() {
+    let t = Instant::now();
+    let mut p = Policy::new(true, t);
+    for state in [State::Stopped, State::Paused] {
+        p.observe(t, snap(7, 0, state));
+        assert!(!p.should_open(t + s(9e3)), "{state:?}");
+        assert_eq!(p.due(), None);
+    }
+    p.observe(t, playing(7, 0));
+    assert!(p.should_open(t));
+    p.opening(t);
+    assert!(!p.should_open(t), "one at a time");
+    let mut off = Policy::new(false, t);
+    off.observe(t, playing(7, 0));
+    assert!(!off.should_open(t));
+    assert_eq!(off.due(), None);
 }
 
 #[test]
-fn the_body_is_the_protocols() {
+fn a_playing_connection_stays_without_anything_to_do() {
+    let t = Instant::now();
+    let mut p = connected(t);
+    for i in 1..10_000 {
+        assert!(!p.observe(t + s(0.25) * i, playing(7, 250)), "a tick wakes nobody");
+    }
+    assert!(!p.observe(t + s(2500.0), playing(8, 0)), "nor does the next track");
+    assert!(!p.should_close(t + s(1e6)));
+    assert_eq!(p.due(), None);
+}
+
+#[test]
+fn a_long_pause_and_a_stop_end_it() {
+    let t = Instant::now();
+    for (state, keeps) in [(State::Paused, PAUSE_KEEPS), (State::Stopped, STOP_KEEPS)] {
+        let mut p = connected(t);
+        assert!(p.observe(t + s(5.0), snap(7, 0, state)));
+        // Further publishes of the same state don't put it off.
+        p.observe(t + s(30.0), snap(7, 0, state));
+        let end = t + s(5.0) + keeps;
+        assert_eq!(p.due(), Some(end));
+        assert!(!p.should_close(end - s(0.1)));
+        assert!(p.should_close(end));
+        // Playing again in time keeps it.
+        p.observe(end - s(1.0), playing(7, 0));
+        assert!(!p.should_close(end));
+    }
+}
+
+#[test]
+fn the_switch_ends_it_at_once_and_silences_it() {
+    let t = Instant::now();
+    let mut p = connected(t);
+    p.set_enabled(false, t);
+    assert!(p.should_close(t));
+    assert_eq!(p.answer(t), Snapshot::STOPPED);
+    p.closed();
+    p.set_enabled(true, t);
+    assert!(p.should_open(t));
+}
+
+#[test]
+fn an_unlinked_account_is_asked_about_every_half_hour() {
+    let t = Instant::now();
+    let mut p = connected(t);
+    p.refused(t, Refusal::NotLinked, 0.5);
+    assert_eq!(p.due(), Some(t + RECHECK));
+    assert!(!p.should_open(t + RECHECK - s(0.1)));
+    assert!(p.should_open(t + RECHECK));
+    // Not while nothing plays.
+    p.observe(t, snap(7, 0, State::Paused));
+    assert!(!p.should_open(t + RECHECK));
+    assert_eq!(p.due(), None);
+}
+
+#[test]
+fn add_to_discord_looks_sooner_for_a_while() {
+    let t = Instant::now();
+    let mut p = connected(t);
+    p.refused(t, Refusal::NotLinked, 0.5);
+    p.nudge(t + s(10.0));
+    assert_eq!(p.due(), Some(t + s(10.0) + NUDGED_RECHECK));
+    p.opening(t + s(130.0));
+    p.refused(t + s(130.0), Refusal::NotLinked, 0.5);
+    assert_eq!(p.due(), Some(t + s(130.0) + NUDGED_RECHECK));
+    p.refused(t + s(10.0) + NUDGE, Refusal::NotLinked, 0.5);
+    assert_eq!(p.due(), Some(t + s(10.0) + NUDGE + RECHECK));
+    // A failing server isn't asked sooner for it.
+    let mut p = connected(t);
+    p.refused(t, Refusal::Failed { status: 503 }, 0.0);
+    p.nudge(t);
+    assert_eq!(p.due(), Some(t + BACKOFF));
+}
+
+#[test]
+fn failures_wait_longer_each_time_up_to_the_cap() {
+    let t = Instant::now();
+    let mut p = connected(t);
+    for want in [30, 60, 120, 240, 480, 600, 600] {
+        p.opening(t);
+        p.refused(t, Refusal::Failed { status: 503 }, 0.0);
+        assert_eq!(p.due(), Some(t + Duration::from_secs(want)));
+    }
+    for _ in 0..100 {
+        p.refused(t, Refusal::Failed { status: 0 }, 1.0);
+    }
+    assert!(p.due().unwrap() <= t + BACKOFF_CAP.mul_f64(1.25));
+    p.opening(t);
+    p.refused(t, Refusal::NotHere, 0.0);
+    assert_eq!((p.failures(), p.due()), (0, Some(t + RECHECK)));
+}
+
+#[test]
+fn a_lost_connection_comes_back_spread_out_and_a_flapping_one_backs_off() {
+    let t = Instant::now();
+    let mut p = connected(t);
+    p.refused(t + s(100.0), Refusal::Lost, 0.5);
+    assert_eq!((p.due(), p.failures()), (Some(t + s(100.0) + RECONNECT / 2), 0));
+    for n in 1..4 {
+        p.opening(t);
+        p.refused(t + s(1.0), Refusal::Lost, 0.0);
+        assert_eq!(p.failures(), n);
+    }
+    assert_eq!(p.due(), Some(t + s(1.0) + BACKOFF * 4));
+    assert!((0..50).map(|_| spread()).all(|v| (0.0..=1.0).contains(&v)));
+}
+
+#[test]
+fn another_account_starts_afresh() {
+    let t = Instant::now();
+    let mut p = connected(t);
+    p.refused(t, Refusal::NotLinked, 0.0);
+    p.account_changed(t);
+    assert!(p.should_open(t));
+    let mut p = connected(t);
+    p.account_changed(t);
+    assert!(p.should_open(t), "an open one too");
+}
+
+#[test]
+fn the_answer_is_where_playback_is_now() {
+    let t = Instant::now();
+    let mut p = connected(t);
+    p.observe(t, playing(7, 1_000));
+    assert_eq!(p.answer(t + s(2.5)), playing(7, 3_500));
+    assert_eq!(p.answer(t + s(1e4)), playing(7, 200_000));
+    p.observe(t, snap(7, 4_000, State::Paused));
+    assert_eq!(p.answer(t + s(60.0)), snap(7, 4_000, State::Paused));
+    p.observe(t, snap(7, 4_000, State::Stopped));
+    assert_eq!(p.answer(t), Snapshot::STOPPED);
     assert_eq!(
         playing(7, 1500).body(),
-        json!({"v": 1, "trackId": 7, "positionMs": 1500, "durationMs": 200_000, "state": "playing"})
-    );
-    assert_eq!(snap(7, 0, State::Paused).body()["state"], "paused");
-    assert_eq!(
-        Snapshot::STOPPED.body(),
-        json!({"v": 1, "trackId": 0, "positionMs": 0, "durationMs": 0, "state": "stopped"})
+        json!({"trackId": 7, "positionMs": 1500, "durationMs": 200_000, "state": "playing"})
     );
 }
 
-#[test]
-fn playing_is_told_at_once_and_again_every_half_minute() {
-    let t = Instant::now();
-    let mut p = told(t);
-    // Ticks tell nothing.
-    for i in 1..80 {
-        p.observe(t + s(0.25) * i, playing(7, 250 * i64::from(i)), false);
-        assert_eq!(p.take(t + s(0.25) * i), None);
-    }
-    assert_eq!(p.due(), Some(t + HEARTBEAT));
-    // The position is where playback is by then, even with no tick since.
-    assert_eq!(p.take(t + HEARTBEAT), Some(playing(7, 30_000)));
-    p.outcome(t + HEARTBEAT, Outcome::Sent);
-    assert_eq!(p.due(), Some(t + HEARTBEAT * 2));
-}
+// ---------------------------------------------------------------- over a socket
 
-#[test]
-fn a_heartbeat_never_passes_the_tracks_end() {
-    let t = Instant::now();
-    let mut p = Pacer::new(true);
-    p.observe(t, playing(7, 199_000), false);
-    assert_eq!(p.take(t + s(5.0)).unwrap().position_ms, 200_000);
-}
-
-#[test]
-fn pause_is_told_once_and_then_nothing() {
-    let t = Instant::now();
-    let mut p = told(t);
-    let paused = snap(7, 5_000, State::Paused);
-    p.observe(t + s(5.0), paused, false);
-    assert_eq!(p.take(t + s(5.0)), Some(paused));
-    p.outcome(t + s(5.0), Outcome::Sent);
-    assert_eq!(p.due(), None, "no heartbeat while paused");
-    p.observe(t + s(60.0), playing(7, 5_000), false);
-    assert_eq!(p.take(t + s(60.0)), Some(playing(7, 5_000)), "resume is told at once");
-}
-
-#[test]
-fn a_restored_track_that_never_played_is_not_told() {
-    let t = Instant::now();
-    let mut p = Pacer::new(true);
-    p.observe(t, snap(7, 9_000, State::Paused), false);
-    p.observe(t + s(1.0), snap(7, 12_000, State::Paused), true);
-    assert_eq!(p.due(), None);
-    p.set_enabled(false, t);
-    assert_eq!(p.due(), None, "and there is nothing to take back");
-}
-
-#[test]
-fn skipping_through_tracks_keeps_a_second_between_signals() {
-    let t = Instant::now();
-    let mut p = told(t);
-    for i in 1..=8 {
-        p.observe(t + s(0.1) * i, playing(7 + i64::from(i), 0), false);
-        assert_eq!(p.take(t + s(0.1) * i), None);
-    }
-    assert_eq!(p.due(), Some(t + MIN_GAP));
-    assert_eq!(p.take(t + MIN_GAP).unwrap().track_id, 15, "the latest wins");
-}
-
-#[test]
-fn seeks_wait_for_the_last_one() {
-    let t = Instant::now();
-    let mut p = told(t);
-    for i in 0..20 {
-        let at = t + s(5.0) + s(0.1) * i;
-        p.observe(at, playing(7, 1_000 * i64::from(i)), true);
-        assert_eq!(p.take(at), None);
-    }
-    let last = t + s(5.0) + s(0.1) * 19;
-    assert_eq!(p.due(), Some(last + SEEK_SETTLE));
-    assert_eq!(p.take(last + SEEK_SETTLE), Some(playing(7, 20_000)), "where playback is by then");
-}
-
-#[test]
-fn scrubbing_while_paused_is_one_signal() {
-    let t = Instant::now();
-    let mut p = told(t);
-    p.observe(t + s(2.0), snap(7, 2_000, State::Paused), false);
-    p.take(t + s(2.0)).unwrap();
-    p.outcome(t + s(2.0), Outcome::Sent);
-    for i in 0..10 {
-        p.observe(t + s(3.0) + s(0.1) * i, snap(7, 50_000 + i64::from(i), State::Paused), true);
-    }
-    let due = p.due().unwrap();
-    assert_eq!(p.take(due).unwrap().position_ms, 50_009);
-    p.outcome(due, Outcome::Sent);
-    assert_eq!(p.due(), None);
-}
-
-#[test]
-fn a_stall_is_corrected_but_not_every_tick() {
-    let t = Instant::now();
-    let mut p = told(t);
-    for i in 1..=20 {
-        p.observe(t + s(0.25) * i, playing(7, 0), false);
-    }
-    assert_eq!(p.due(), Some(t + DRIFT_EVERY));
-    assert_eq!(p.take(t + DRIFT_EVERY).unwrap().position_ms, 5_000, "from the last tick (5 s in, still at 0)");
-}
-
-#[test]
-fn the_end_of_the_queue_and_the_switch_tell_stopped_once() {
-    let t = Instant::now();
-    let mut p = told(t);
-    p.observe(t + s(0.1), Snapshot::STOPPED, false);
-    assert_eq!(p.take(t + s(0.1)), Some(Snapshot::STOPPED), "no gap to wait out");
-    assert_eq!(p.due(), None);
-
-    let mut p = told(t);
-    p.set_enabled(false, t + s(0.1));
-    assert_eq!(p.take(t + s(0.1)), Some(Snapshot::STOPPED));
-    p.observe(t + s(2.0), playing(8, 0), false);
-    assert_eq!(p.due(), None, "off: nothing is told");
-    p.set_enabled(true, t + s(3.0));
-    assert_eq!(p.take(t + s(3.0)).unwrap().track_id, 8, "on again: what plays now");
-}
-
-#[test]
-fn what_the_server_already_forgot_needs_no_stop() {
-    let t = Instant::now();
-    let mut p = told(t);
-    p.observe(t + s(1.0), snap(7, 1_000, State::Paused), false);
-    p.take(t + s(1.0)).unwrap();
-    p.outcome(t + s(1.0), Outcome::Sent);
-    p.set_enabled(false, t + s(300.0));
-    assert_eq!(p.take(t + s(300.0)), None);
-    assert_eq!(p.due(), None);
-}
-
-/// Switched off while a signal was on its way: it landed, so it is taken back.
-#[test]
-fn a_signal_that_lands_after_the_switch_is_taken_back() {
-    let t = Instant::now();
-    let mut p = Pacer::new(true);
-    p.observe(t, playing(7, 0), false);
-    p.take(t).unwrap();
-    p.set_enabled(false, t);
-    assert_eq!(p.take(t), None);
-    p.outcome(t + s(1.0), Outcome::Sent);
-    assert_eq!(p.take(t + s(1.0)), Some(Snapshot::STOPPED));
-}
-
-#[test]
-fn failures_back_off_to_five_minutes_and_recover() {
-    let t = Instant::now();
-    let mut p = Pacer::new(true);
-    p.observe(t, playing(7, 0), false);
-    let mut at = t;
-    for wait in [30, 60, 120, 240, 300, 300, 300] {
-        p.take(at).expect("due");
-        p.outcome(at, Outcome::Failed { status: 503, retry_after: None });
-        // A change doesn't jump the wait.
-        p.observe(at + s(1.0), playing(8, 0), false);
-        assert_eq!(p.due(), Some(at + Duration::from_secs(wait)));
-        assert_eq!(p.take(at + Duration::from_secs(wait) - s(0.1)), None);
-        at += Duration::from_secs(wait);
-    }
-    assert_eq!(p.failures(), 7);
-    p.take(at).unwrap();
-    p.outcome(at, Outcome::Sent);
-    assert_eq!((p.failures(), p.due()), (0, Some(at + HEARTBEAT)));
-    // Very long streaks don't overflow.
-    p.failures = 4_000;
-    p.outcome(at, Outcome::Failed { status: 404, retry_after: None });
-    assert_eq!(p.due(), Some(at + BACKOFF_CAP));
-}
-
-#[test]
-fn too_many_requests_waits_what_the_server_says_up_to_the_cap() {
-    let t = Instant::now();
-    for (says, waits) in [(None, 30), (Some(5), 30), (Some(90), 90), (Some(86_400), 300)] {
-        let mut p = told(t);
-        p.outcome(t, Outcome::Failed { status: 429, retry_after: says.map(Duration::from_secs) });
-        assert_eq!(p.due(), Some(t + Duration::from_secs(waits)));
-    }
-}
-
-#[test]
-fn a_refused_signal_waits_and_holds_nothing_to_take_back() {
-    let t = Instant::now();
-    let mut p = told(t);
-    p.take(t + HEARTBEAT).unwrap();
-    p.outcome(t + HEARTBEAT, Outcome::Refused(401));
-    assert_eq!(p.due(), Some(t + HEARTBEAT * 2));
-    assert_eq!(p.failures(), 0);
-    p.account_changed(t + HEARTBEAT + s(1.0));
-    assert!(p.due().unwrap() <= t + HEARTBEAT + s(1.0), "a new sign-in is told at once");
-    p.set_enabled(false, t + HEARTBEAT + s(1.0));
-    assert_eq!(p.due(), None);
-}
-
-// ---------------------------------------------------------------- over the wire
-
-#[derive(Clone, Default)]
-struct Stub(Arc<Mutex<Option<(i64, String)>>>);
+#[derive(Default)]
+struct Stub(Mutex<Option<(i64, String)>>);
 
 impl Stub {
-    fn of(account: i64, token: &str) -> Self {
-        Self(Arc::new(Mutex::new(Some((account, token.into())))))
+    fn of(account: i64, token: &str) -> Arc<Self> {
+        Arc::new(Self(Mutex::new(Some((account, token.into())))))
     }
 
     fn set(&self, who: Option<(i64, &str)>) {
@@ -274,179 +228,275 @@ impl Login for Stub {
     }
 }
 
-fn server(reply: Reply) -> MockServer {
-    let m = MockServer::start();
-    m.on("POST", PATH, move |_| reply.clone());
-    m
+/// What a test tells the server's end of a connection to do.
+enum Do {
+    Ask(i64),
+    Say(String),
+    Close(u16),
 }
 
-fn start(m: &MockServer, login: &Stub) -> Reporter {
-    Reporter::start(endpoint(&m.url("nativecloud/")).unwrap(), Arc::new(login.clone()), true)
+enum Seen {
+    /// A request: its path, query and all, and its headers.
+    Opened(String, Vec<(String, String)>),
+    Text(Value),
+    Ended,
 }
 
-/// The requests, once there are `n` of them.
-fn requests(m: &MockServer, n: usize) -> Vec<Recorded> {
-    let until = Instant::now() + Duration::from_secs(5);
-    while m.requests().len() < n && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(5));
+struct Bot {
+    url: String,
+    seen: Receiver<Seen>,
+    tell: Sender<Do>,
+}
+
+impl Bot {
+    /// Answers each attempt with `statuses` in turn (101: accepted), the last one for good.
+    fn start(statuses: &'static [u16]) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = endpoint(&format!("http://{}/nativecloud/", listener.local_addr().unwrap())).unwrap();
+        let (tx, seen) = channel();
+        let (tell, told) = channel();
+        std::thread::spawn(move || {
+            for (i, conn) in listener.incoming().flatten().enumerate() {
+                let status = statuses[i.min(statuses.len() - 1)];
+                let tx2 = tx.clone();
+                #[allow(clippy::result_large_err)] // the library's signature
+                let callback = move |req: &Request, mut res: Response| {
+                    let headers = req
+                        .headers()
+                        .iter()
+                        .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
+                        .collect();
+                    let _ = tx2.send(Seen::Opened(req.uri().to_string(), headers));
+                    if status == 101 {
+                        res.headers_mut().insert("Sec-WebSocket-Protocol", HeaderValue::from_static(PROTOCOL));
+                        return Ok(res);
+                    }
+                    let mut no = ErrorResponse::new(None);
+                    *no.status_mut() = status.try_into().unwrap();
+                    no.headers_mut().insert("Location", HeaderValue::from_static("http://127.0.0.1:9/elsewhere"));
+                    Err(no)
+                };
+                let Ok(mut socket) = tungstenite::accept_hdr(conn, callback) else { continue };
+                socket.get_ref().set_read_timeout(Some(Duration::from_millis(10))).unwrap();
+                loop {
+                    match told.try_recv() {
+                        Ok(Do::Ask(id)) => {
+                            let ask = json!({"v": 1, "id": id, "method": "now-playing"}).to_string();
+                            let _ = socket.send(Message::text(ask));
+                        }
+                        Ok(Do::Say(text)) => {
+                            let _ = socket.send(Message::text(text));
+                        }
+                        Ok(Do::Close(code)) => {
+                            let _ = socket.close(Some(CloseFrame { code: CloseCode::from(code), reason: "".into() }));
+                        }
+                        Err(_) => {}
+                    }
+                    match socket.read() {
+                        Ok(Message::Text(t)) => {
+                            let _ = tx.send(Seen::Text(serde_json::from_str(&t).unwrap()));
+                        }
+                        Err(tungstenite::Error::Io(e))
+                            if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => {}
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                }
+                let _ = tx.send(Seen::Ended);
+            }
+        });
+        Self { url, seen, tell }
     }
-    let r = m.requests();
-    assert_eq!(r.len(), n, "{:?}", r.iter().map(Recorded::line).collect::<Vec<_>>());
-    r
-}
 
-fn says(r: &Recorded) -> (String, String) {
-    let state = r.json()["state"].as_str().unwrap_or_default().to_string();
-    (r.header("authorization").unwrap_or_default().to_string(), state)
-}
-
-#[test]
-fn the_token_goes_in_the_header_and_nowhere_else() {
-    let m = server(Reply::empty(204));
-    let login = Stub::of(77, "SECRET-TOKEN");
-    let r = start(&m, &login);
-    r.publish(playing(7, 1_000), false);
-    let got = requests(&m, 1);
-    assert_eq!(got[0].line(), format!("POST {PATH}"));
-    assert_eq!(got[0].header("authorization"), Some("OAuth SECRET-TOKEN"));
-    assert!(got[0].query.is_empty());
-    assert!(!String::from_utf8_lossy(&got[0].body).contains("SECRET"));
-    let elsewhere = got[0].headers.iter().filter(|(k, v)| k != "authorization" && v.contains("SECRET")).count();
-    assert_eq!(elsewhere, 0);
-    let body = got[0].json();
-    let mut keys: Vec<_> = body.as_object().unwrap().keys().cloned().collect();
-    keys.sort();
-    assert_eq!(keys, ["durationMs", "positionMs", "state", "trackId", "v"]);
-    assert_eq!(body["trackId"], 7);
-}
-
-#[test]
-fn a_redirect_is_not_followed() {
-    let other = MockServer::start();
-    let m = MockServer::start();
-    for code in [301, 302, 303, 307, 308] {
-        m.clear_log();
-        let to = other.url("steal");
-        m.on("POST", PATH, move |_| Reply::empty(code).with_header("Location", &to));
-        let sender = Sender::new(endpoint(m.base()).unwrap(), Arc::new(Stub::of(77, "T")));
-        assert_eq!(sender.send("T", &playing(7, 0)), Outcome::Failed { status: code, retry_after: None });
-        assert_eq!(m.requests().len(), 1);
+    fn next(&self) -> Seen {
+        self.seen.recv_timeout(Duration::from_secs(5)).expect("the app did something")
     }
-    assert!(other.requests().is_empty());
+
+    fn opened(&self) -> (String, Vec<(String, String)>) {
+        match self.next() {
+            Seen::Opened(uri, headers) => (uri, headers),
+            Seen::Text(t) => panic!("said {t}"),
+            Seen::Ended => panic!("ended"),
+        }
+    }
+
+    fn token(&self) -> String {
+        let (_, headers) = self.opened();
+        headers.into_iter().find(|(k, _)| k == "authorization").unwrap().1
+    }
+
+    fn ask(&self, id: i64) -> Value {
+        self.tell.send(Do::Ask(id)).unwrap();
+        match self.next() {
+            Seen::Text(t) => t,
+            _ => panic!("no answer"),
+        }
+    }
+
+    fn ended(&self) {
+        assert!(matches!(self.next(), Seen::Ended));
+    }
+
+    fn quiet(&self) {
+        assert!(self.seen.recv_timeout(Duration::from_millis(250)).is_err(), "nothing more was heard");
+    }
+
+    fn reporter(&self, login: &Arc<Stub>) -> Reporter {
+        Reporter::start(self.url.clone(), login.clone(), true)
+    }
+}
+
+/// Until the worker has it: an answer is only given on a connection it knows.
+fn settled() {
+    std::thread::sleep(Duration::from_millis(60));
 }
 
 #[test]
-fn answers_are_told_apart() {
-    let m = MockServer::start();
-    m.sequence(
-        "POST",
-        PATH,
-        vec![
-            Reply::empty(204),
-            Reply::empty(401),
-            Reply::empty(403),
-            Reply::empty(404),
-            Reply::empty(429).with_header("Retry-After", "40"),
-            Reply::empty(503),
-        ],
+fn the_bot_asks_and_the_app_answers_and_says_nothing_else() {
+    let bot = Bot::start(&[101]);
+    let r = bot.reporter(&Stub::of(77, "SECRET"));
+    bot.quiet();
+    r.publish(playing(7, 1_000));
+    let (uri, headers) = bot.opened();
+    assert_eq!(uri, "/swiftcloud/rpc", "no token in the address");
+    let has = |k: &str, v: &str| headers.iter().any(|(a, b)| a == k && b == v);
+    assert!(has("authorization", "OAuth SECRET") && has("sec-websocket-protocol", PROTOCOL));
+    assert_eq!(headers.iter().filter(|(_, v)| v.contains("SECRET")).count(), 1);
+    settled();
+    // Ticks, tracks, seeks and pauses are nobody's business until someone asks.
+    for i in 0..40 {
+        r.publish(playing(i % 3 + 1, i * 250));
+    }
+    r.publish(snap(9, 5_000, State::Paused));
+    bot.quiet();
+    assert_eq!(
+        bot.ask(41),
+        json!({"v": 1, "id": 41,
+            "result": {"trackId": 9, "positionMs": 5_000, "durationMs": 200_000, "state": "paused"}})
     );
-    let sender = Sender::new(endpoint(m.base()).unwrap(), Arc::new(Stub::default()));
-    let failed = |status, secs: Option<u64>| Outcome::Failed { status, retry_after: secs.map(Duration::from_secs) };
-    for want in [
-        Outcome::Sent,
-        Outcome::Refused(401),
-        Outcome::Refused(403),
-        failed(404, None),
-        failed(429, Some(40)),
-        failed(503, None),
-    ] {
-        assert_eq!(sender.send("T", &playing(7, 0)), want);
+    r.publish(Snapshot::STOPPED);
+    assert_eq!(bot.ask(42)["result"]["state"], "stopped");
+    // Questions it doesn't know get no answer and no hang-up.
+    for odd in ["{}", "nonsense", r#"{"v":2,"id":1,"method":"now-playing"}"#, r#"{"v":1,"id":1,"method":"token"}"#] {
+        bot.tell.send(Do::Say(odd.into())).unwrap();
     }
-    // Nobody there.
-    let dead = Sender::new("http://127.0.0.1:9/x".into(), Arc::new(Stub::default()));
-    assert_eq!(dead.send("T", &playing(7, 0)), failed(0, None));
+    bot.quiet();
+    assert_eq!(bot.ask(43)["id"], 43);
 }
 
 #[test]
-fn signed_out_nothing_is_sent() {
-    let m = server(Reply::empty(204));
-    let login = Stub::default();
-    let r = start(&m, &login);
-    r.publish(playing(7, 0), false);
-    std::thread::sleep(Duration::from_millis(100));
-    r.finish_quit(Duration::from_millis(300));
-    assert!(m.requests().is_empty());
+fn an_unlinked_account_is_left_alone() {
+    let bot = Bot::start(&[403, 101]);
+    let r = bot.reporter(&Stub::of(77, "A"));
+    r.publish(playing(7, 0));
+    bot.opened();
+    for i in 8..12 {
+        r.publish(snap(i, 0, State::Paused));
+        r.publish(playing(i, 0));
+        r.account_changed();
+    }
+    bot.quiet();
+    // Switching it off and on looks again.
+    r.set_enabled(false);
+    r.set_enabled(true);
+    bot.opened();
+    settled();
+    assert_eq!(bot.ask(1)["result"]["trackId"], 11);
+    // And a link that ends, ends it.
+    bot.tell.send(Do::Close(CLOSE_UNLINKED)).unwrap();
+    bot.ended();
+    bot.quiet();
 }
 
 #[test]
-fn sign_out_and_switch_take_the_entry_back_with_its_own_token() {
-    let m = server(Reply::empty(204));
+fn a_refused_token_is_offered_once_and_a_redirect_is_not_followed() {
+    let bot = Bot::start(&[401]);
     let login = Stub::of(77, "A");
-    let r = start(&m, &login);
-    r.publish(playing(7, 0), false);
-    requests(&m, 1);
+    let r = bot.reporter(&login);
+    r.publish(playing(7, 0));
+    assert_eq!(bot.token(), "OAuth A");
+    settled();
+    r.set_enabled(false);
+    r.set_enabled(true);
+    bot.quiet();
+    login.set(Some((77, "A2")));
+    r.set_enabled(false);
+    settled();
+    r.set_enabled(true);
+    assert_eq!(bot.token(), "OAuth A2", "a new one is");
+
+    for (status, want) in [
+        (302, Refusal::Failed { status: 302 }),
+        (429, Refusal::Failed { status: 429 }),
+        (503, Refusal::Failed { status: 503 }),
+        (404, Refusal::NotHere),
+        (403, Refusal::NotLinked),
+    ] {
+        let bot = Bot::start(Box::leak(Box::new([status])));
+        assert_eq!(connect(&bot.url, "T").err(), Some(want));
+        bot.opened();
+        bot.quiet();
+    }
+    assert_eq!(connect("ws://127.0.0.1:9/x", "T").err(), Some(Refusal::Failed { status: 0 }));
+}
+
+#[test]
+fn signed_out_nothing_is_opened_and_a_sign_in_is_noticed() {
+    let bot = Bot::start(&[101]);
+    let login = Arc::new(Stub::default());
+    let r = bot.reporter(&login);
+    r.publish(playing(7, 0));
+    bot.quiet();
+    login.set(Some((77, "A")));
+    r.account_changed();
+    assert_eq!(bot.token(), "OAuth A");
+}
+
+#[test]
+fn a_switch_and_a_sign_out_hang_up() {
+    let bot = Bot::start(&[101]);
+    let login = Stub::of(77, "A");
+    let r = bot.reporter(&login);
+    r.publish(playing(7, 0));
+    assert_eq!(bot.token(), "OAuth A");
+    settled();
     // An account event that changed nothing.
     r.account_changed();
+    bot.quiet();
     login.set(Some((8, "B")));
     r.account_changed();
-    let got = requests(&m, 3);
-    assert_eq!(says(&got[1]), ("OAuth A".into(), "stopped".into()));
-    assert_eq!(says(&got[2]), ("OAuth B".into(), "playing".into()));
+    bot.ended();
+    assert_eq!(bot.token(), "OAuth B");
+    settled();
     login.set(None);
     r.account_changed();
-    let got = requests(&m, 4);
-    assert_eq!(says(&got[3]), ("OAuth B".into(), "stopped".into()));
+    bot.ended();
+    bot.quiet();
 }
 
 #[test]
-fn a_refused_token_is_offered_once() {
-    let m = server(Reply::empty(401));
-    let login = Stub::of(77, "A");
-    let r = start(&m, &login);
-    r.publish(playing(7, 0), false);
-    requests(&m, 1);
-    std::thread::sleep(Duration::from_millis(50));
-    for i in 8..12 {
-        r.publish(playing(i, 0), false);
-        r.account_changed();
-        std::thread::sleep(Duration::from_millis(30));
-    }
-    requests(&m, 1);
-    login.set(Some((77, "A2")));
-    r.account_changed();
-    assert_eq!(says(&requests(&m, 2)[1]).0, "OAuth A2", "a new one is");
-}
-
-#[test]
-fn quitting_tells_stopped_and_never_waits_long() {
-    let m = server(Reply::empty(204));
-    let login = Stub::of(77, "A");
-    let r = start(&m, &login);
-    r.publish(playing(7, 0), false);
-    requests(&m, 1);
-    std::thread::sleep(Duration::from_millis(50));
-    r.begin_quit();
-    r.finish_quit(Duration::from_secs(2));
-    assert_eq!(says(&requests(&m, 2)[1]), ("OAuth A".into(), "stopped".into()));
-
-    // A server that doesn't answer holds nothing up.
-    let m = MockServer::start();
-    m.on("POST", PATH, |_| {
-        std::thread::sleep(Duration::from_secs(3));
-        Reply::empty(204)
-    });
-    let r = start(&m, &login);
-    r.publish(playing(7, 0), false);
-    std::thread::sleep(Duration::from_millis(50));
+fn the_switch_and_quitting_hang_up() {
+    let bot = Bot::start(&[101]);
+    let r = bot.reporter(&Stub::of(77, "A"));
+    r.publish(playing(7, 0));
+    bot.opened();
+    settled();
+    r.set_enabled(false);
+    bot.ended();
+    r.set_enabled(true);
+    bot.opened();
+    settled();
     let from = Instant::now();
-    r.finish_quit(Duration::from_millis(300));
-    assert!(from.elapsed() < Duration::from_millis(1_000), "{:?}", from.elapsed());
+    r.quit();
+    assert!(from.elapsed() < Duration::from_millis(100));
+    bot.ended();
+    r.publish(playing(8, 0));
+    bot.quiet();
 }
 
 /// The real session: the official token and only a live one, and no refresh on a copy.
 #[test]
 fn the_session_lends_its_own_live_token() {
-    let m = server(Reply::empty(204));
     let store = sync_store();
     let token = |expires: f64| {
         json!({"access": "OFFICIAL", "refresh": "R1", "expiresAt": expires, "userURN": "soundcloud:users:77"})
@@ -454,11 +504,11 @@ fn the_session_lends_its_own_live_token() {
     };
     store.set_value("session.token", "WEB-SESSION");
     store.set_value(&storage_key(77), &token(4e9));
-    let session = || OfficialSession::new(store.clone()).with_broker(&m.url("nativecloud/")).without_refresh();
+    let dead = "http://127.0.0.1:9/nativecloud/";
+    let session = || OfficialSession::new(store.clone()).with_broker(dead).without_refresh();
     let o = session();
     assert_eq!(o.connected_token(), None, "no account is in");
     o.set_active_account(Some(77));
-    assert_eq!(endpoint(o.broker()).unwrap(), m.url(PATH), "where the session's broker is");
     assert_eq!((o.connected_account(), o.connected_token()), (Some(77), Some((77, "OFFICIAL".into()))));
     o.set_active_account(Some(8));
     assert_eq!((o.connected_account(), o.connected_token()), (None, None), "another account's is not used");
@@ -467,5 +517,24 @@ fn the_session_lends_its_own_live_token() {
     let o = session();
     o.set_active_account(Some(77));
     assert_eq!(o.connected_token(), None, "expired, and a copy doesn't refresh");
-    assert!(m.requests().is_empty(), "the broker was never asked");
+}
+
+/// Against a bot running elsewhere (its own code, or the real host with a token that isn't
+/// one): `SWIFTCLOUD_RPC_URL`, `SWIFTCLOUD_RPC_TOKEN`, `SWIFTCLOUD_RPC_SECS`.
+#[test]
+#[ignore = "needs a bot to talk to"]
+fn live() {
+    let var = |k: &str| std::env::var(k).unwrap_or_default();
+    let (url, token) = (var("SWIFTCLOUD_RPC_URL"), var("SWIFTCLOUD_RPC_TOKEN"));
+    if let Err(why) = connect(&url, &token) {
+        println!("refused: {why:?}");
+        return;
+    }
+    let r = Reporter::start(url, Stub::of(42, &token), true);
+    for i in 0..var("SWIFTCLOUD_RPC_SECS").parse().unwrap_or(5) * 4 {
+        r.publish(playing(7, 60_000 + i * 250));
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    r.quit();
+    settled();
 }
