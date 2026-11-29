@@ -30,7 +30,6 @@ pub fn fallback(dark: bool) -> Accent {
     }
 }
 
-#[cfg_attr(target_os = "macos", allow(dead_code))] // macOS has its own highlight colour
 /// Where no platform highlight is known: the accent, light enough to keep text readable
 /// (Windows and GNOME select text in the accent colour).
 fn highlight_from(accent: Rgba) -> Rgba {
@@ -42,12 +41,44 @@ pub fn system(dark: bool) -> Option<Accent> {
     platform::read(dark)
 }
 
+thread_local! {
+    /// The last answer of the system, and the theme colour shown instead of it
+    /// (Settings > Appearance). UI thread only, like everything that sets them.
+    static SYSTEM: std::cell::Cell<Option<Accent>> = const { std::cell::Cell::new(None) };
+    static OVERRIDE: std::cell::Cell<Option<Rgba>> = const { std::cell::Cell::new(None) };
+}
+
+/// Show `accent` wherever the system's is inherited, whatever the system says meanwhile;
+/// None: the system's again (in a run that follows none, what the window had before).
+pub fn set_override(ui: &crate::AppWindow, accent: Option<Rgba>) {
+    use slint::ComponentHandle;
+    if accent.is_none() && OVERRIDE.get().is_none() {
+        return; // Nothing shown, nothing to take back: the window's own bindings stay.
+    }
+    let look = ui.global::<crate::Look>();
+    if SYSTEM.get().is_none() {
+        let rgba = |c: slint::Color| [c.red(), c.green(), c.blue(), c.alpha()];
+        let now = (look.get_system_accent(), look.get_system_highlight());
+        SYSTEM.set(Some(Accent { accent: rgba(now.0), highlight: rgba(now.1) }));
+    }
+    OVERRIDE.set(accent);
+    show(ui);
+}
+
 pub fn to_slint(c: Rgba) -> slint::Color {
     slint::Color::from_argb_u8(c[3], c[0], c[1], c[2])
 }
 
-fn apply(ui: &crate::AppWindow, a: Accent) {
+/// The system's colours, as just read.
+pub fn apply(ui: &crate::AppWindow, a: Accent) {
+    SYSTEM.set(Some(a));
+    show(ui);
+}
+
+fn show(ui: &crate::AppWindow) {
     use slint::ComponentHandle;
+    let chosen = OVERRIDE.get().map(|accent| Accent { accent, highlight: highlight_from(accent) });
+    let Some(a) = chosen.or(SYSTEM.get()) else { return };
     let look = ui.global::<crate::Look>();
     let (accent, highlight) = (to_slint(a.accent), to_slint(a.highlight));
     if look.get_system_accent() != accent {

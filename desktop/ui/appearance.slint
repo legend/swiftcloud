@@ -1,0 +1,456 @@
+// Settings > Appearance: the theme colour and the page's background (src/appearance.rs
+// keeps the choices and does the work; this draws them and the tab that edits them).
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { GlassButton } from "glass.slint";
+import { TabChips, AccentSlider } from "widgets.slint";
+import { TipTouch } from "tooltip.slint";
+
+/// A ready-made theme (tile) or a colour to pick (circle).
+export struct ThemeSwatch {
+    name: string,
+    /// The theme colour, or the colour the circle picks.
+    accent: color,
+    /// The tile's page: the background the theme brings.
+    page: color,
+    on: bool,
+}
+
+export global Appearance {
+    // What the page shows now.
+    /// A flat page colour (what a picture stands on while it is being prepared).
+    in property <color> page-color;
+    in property <image> picture;
+    in property <bool> has-picture;
+
+    // The tab.
+    /// 0 default, 1 colour, 2 picture.
+    in property <int> mode;
+    in property <[ThemeSwatch]> themes;
+    in property <[ThemeSwatch]> accents;
+    in property <[ThemeSwatch]> colors;
+    in property <string> accent-hex;
+    in property <string> color-hex;
+    /// The chosen colour was moved toward the look's own (light text needs a dark page).
+    in property <string> color-note;
+    in property <float> dim;
+    in property <float> blur;
+    /// A picture is being read in or prepared.
+    in property <bool> busy;
+    /// Anything differs from the defaults (Reset has something to do).
+    in property <bool> changed-from-default;
+
+    callback pick-theme(int);
+    callback pick-accent(int);
+    callback pick-color(int);
+    /// A typed colour; false: not one. (final: Return, so short forms count.)
+    callback type-accent(string, bool) -> bool;
+    callback type-color(string, bool) -> bool;
+    callback set-mode(int);
+    callback choose-picture();
+    callback set-dim(float);
+    callback set-blur(float);
+    callback reset();
+    /// The look (light / dark) or the window's size changed.
+    callback look-changed();
+    callback resized();
+}
+
+/// The chosen background, under everything but the sidebar: one picture over the whole
+/// window, seen through the detail column and the player bar's strip, so it neither jumps
+/// at the bar's edge nor rescales when the sidebar slides. Opaque wherever it paints: no
+/// material shows through it, and nothing scrolls under the bar (pages end above it).
+export component ContentBackground inherits Rectangle {
+    /// The sidebar's width now, and the bar's height (where the strip under it starts).
+    in property <length> sidebar-width;
+    property <bool> dark: Theme.dark;
+    changed dark => { Appearance.look-changed(); }
+    changed width => { Appearance.resized(); }
+    changed height => { Appearance.resized(); }
+    // The display's scale (known once the window is up, changed by another screen).
+    property <length> dot: 1phx;
+    changed dot => { Appearance.resized(); }
+    if Look.custom-background : Rectangle {
+        x: root.sidebar-width;
+        width: root.width - self.x;
+        height: root.height;
+        background: Appearance.page-color;
+        clip: true;
+        if Appearance.has-picture : Image {
+            x: -root.sidebar-width;
+            width: root.width;
+            height: root.height;
+            source: Appearance.picture;
+            image-fit: cover;
+        }
+    }
+    if Look.custom-background : Rectangle {
+        x: 0;
+        y: root.height - self.height;
+        width: root.sidebar-width;
+        height: Theme.player-bar-height;
+        background: Appearance.page-color;
+        clip: true;
+        if Appearance.has-picture : Image {
+            x: 0;
+            y: -(root.height - parent.height);
+            width: root.width;
+            height: root.height;
+            source: Appearance.picture;
+            image-fit: cover;
+        }
+    }
+}
+
+component Box inherits Rectangle {
+    border-radius: Theme.radius-m;
+    background: Theme.label.with-alpha(0.04);
+    border-width: 1px;
+    border-color: Theme.label.with-alpha(0.06);
+    height: inner.preferred-height;
+    inner := VerticalLayout {
+        padding: Theme.space-m;
+        spacing: Theme.space-s;
+        @children
+    }
+}
+
+/// A theme as a small window: its sidebar, its page, a few lines and the play button.
+component ThemeTile inherits Rectangle {
+    in property <ThemeSwatch> theme;
+    callback picked();
+    width: 59px;
+    height: 60px;
+    accessible-role: button;
+    accessible-label: theme.name;
+    accessible-checked: theme.on;
+    accessible-action-default => { root.picked(); }
+    // The selection ring, a hair outside the card.
+    Rectangle {
+        y: 0;
+        x: 0;
+        width: parent.width;
+        height: 44px;
+        border-radius: 10px;
+        border-width: 2px;
+        border-color: theme.on ? Theme.accent : transparent;
+    }
+    card := Rectangle {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: 38px;
+        border-radius: 7px;
+        clip: true;
+        background: theme.page;
+        Rectangle {
+            x: 0;
+            width: 15px;
+            background: Theme.sidebar-background;
+            for i in 3 : Rectangle {
+                x: 4px;
+                y: 7px + i * 7px;
+                width: i == 1 ? 5px : 7px;
+                height: 2px;
+                border-radius: 1px;
+                background: Theme.label.with-alpha(0.3);
+            }
+        }
+        for i in 2 : Rectangle {
+            x: 21px;
+            y: 8px + i * 6px;
+            width: i == 0 ? 24px : 16px;
+            height: 2.5px;
+            border-radius: 1.2px;
+            background: Theme.label.with-alpha(i == 0 ? 0.55 : 0.3);
+        }
+        Rectangle {
+            x: parent.width - self.width - 5px;
+            y: parent.height - self.height - 5px;
+            width: 11px;
+            height: 11px;
+            border-radius: 5.5px;
+            background: theme.accent;
+        }
+        Rectangle {
+            x: 21px;
+            y: parent.height - 11.5px;
+            width: 12px;
+            height: 2.5px;
+            border-radius: 1.2px;
+            background: theme.accent;
+        }
+    }
+    // The edge, over the card (a clipped card's own border would be covered).
+    Rectangle {
+        x: card.x;
+        y: card.y;
+        width: card.width;
+        height: card.height;
+        border-radius: 7px;
+        border-width: 1px;
+        border-color: Theme.label.with-alpha(ta.has-hover ? 0.28 : 0.12);
+    }
+    UText {
+        x: -6px;
+        y: 46px;
+        width: parent.width + 12px;
+        height: 14px;
+        text: theme.name;
+        style: Theme.caption;
+        color: theme.on ? Theme.label : Theme.secondary;
+        horizontal-alignment: center;
+    }
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+component ColorDot inherits Rectangle {
+    in property <ThemeSwatch> swatch;
+    callback picked();
+    width: 24px;
+    height: 24px;
+    accessible-role: button;
+    accessible-label: swatch.name;
+    accessible-checked: swatch.on;
+    accessible-action-default => { root.picked(); }
+    Rectangle {
+        border-radius: 12px;
+        border-width: 2px;
+        border-color: swatch.on ? Theme.label.with-alpha(0.55) : ta.has-hover ? Theme.label.with-alpha(0.2) : transparent;
+    }
+    Rectangle {
+        x: 4px;
+        y: 4px;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: swatch.accent;
+        border-width: 0.5px;
+        border-color: Theme.label.with-alpha(0.2);
+    }
+    ta := TipTouch {
+        tip: swatch.name;
+        mouse-cursor: pointer;
+        clicked => { root.picked(); }
+    }
+}
+
+/// A colour as #RRGGBB beside its well. What is typed applies as soon as it is a whole
+/// colour; a wrong one is marked, and the field goes back to the colour in use when left.
+component HexField inherits Rectangle {
+    in property <string> value;
+    in property <color> well;
+    in property <string> label;
+    callback typed(string, bool) -> bool;
+    property <bool> bad;
+    width: 92px;
+    height: 24px;
+    border-radius: 5px;
+    background: Theme.text-background;
+    border-width: 1px;
+    border-color: root.bad ? Theme.system-red : Theme.separator;
+    Rectangle {
+        x: 5px;
+        y: 5px;
+        width: 14px;
+        height: 14px;
+        border-radius: 3px;
+        background: root.well;
+        border-width: 0.5px;
+        border-color: Theme.label.with-alpha(0.2);
+    }
+    UText {
+        x: 25px;
+        visible: input.text == "";
+        text: "#RRGGBB";
+        style: Theme.body;
+        color: Theme.placeholder-text;
+    }
+    input := TextInput {
+        accessible-role: text-input;
+        accessible-label: root.label;
+        selection-background-color: Look.system-highlight;
+        selection-foreground-color: self.color;
+        x: 25px;
+        width: parent.width - 30px;
+        font-size: Theme.body.size;
+        color: Theme.label;
+        vertical-alignment: center;
+        single-line: true;
+        edited => { root.bad = !root.typed(self.text, false) && self.text != "" && self.text != "#" && self.text.character-count >= 7; }
+        accepted => {
+            root.bad = !root.typed(self.text, true);
+            if !root.bad { self.text = root.value; }
+        }
+        changed has-focus => {
+            if !self.has-focus {
+                self.text = root.value;
+                root.bad = false;
+            }
+        }
+    }
+    changed value => { if !input.has-focus { input.text = root.value; } }
+    init => { input.text = root.value; }
+}
+
+component SliderRow inherits HorizontalLayout {
+    in property <string> label;
+    in property <float> value;
+    callback changed(float);
+    height: 24px;
+    spacing: Theme.space-m;
+    UText { text: root.label; style: Theme.body; width: 40px; vertical-alignment: center; }
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        AccentSlider {
+            label: root.label;
+            value: root.value;
+            changed(v) => { root.changed(v); }
+        }
+    }
+    UText {
+        width: 40px;
+        text: Math.round(root.value * 100) + "%";
+        style: Theme.row-duration;
+        color: Theme.secondary;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+}
+
+component Heading inherits UText {
+    style: Theme.callout-medium;
+    color: Theme.secondary;
+}
+
+/// Settings' Appearance tab.
+export component AppearancePane inherits VerticalLayout {
+    spacing: Theme.space-m;
+    VerticalLayout {
+        spacing: Theme.space-s;
+        Heading { text: "Theme"; }
+        HorizontalLayout {
+            height: 62px;
+            alignment: space-between;
+            for t[i] in Appearance.themes : ThemeTile {
+                theme: t;
+                picked => { Appearance.pick-theme(i); }
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: Theme.space-s;
+        Heading { text: "Theme color"; }
+        Box {
+            HorizontalLayout {
+                height: 24px;
+                spacing: 8px;
+                for a[i] in Appearance.accents : ColorDot {
+                    swatch: a;
+                    picked => { Appearance.pick-accent(i); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                HexField {
+                    label: "Theme color";
+                    value: Appearance.accent-hex;
+                    well: Theme.accent;
+                    typed(t, done) => { return Appearance.type-accent(t, done); }
+                }
+            }
+        }
+    }
+    VerticalLayout {
+        spacing: Theme.space-s;
+        Heading { text: "Background"; }
+        Box {
+            TabChips {
+                chips: [
+                    { label: "Default", on: Appearance.mode == 0 },
+                    { label: "Color", on: Appearance.mode == 1 },
+                    { label: "Picture", on: Appearance.mode == 2 },
+                ];
+                picked(i) => { Appearance.set-mode(i); }
+            }
+            if Appearance.mode == 0 : UText {
+                text: "The page looks the way your system draws it.";
+                style: Theme.callout;
+                color: Theme.secondary;
+            }
+            if Appearance.mode == 1 : HorizontalLayout {
+                height: 24px;
+                spacing: 8px;
+                for c[i] in Appearance.colors : ColorDot {
+                    swatch: c;
+                    picked => { Appearance.pick-color(i); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                HexField {
+                    label: "Background color";
+                    value: Appearance.color-hex;
+                    well: Appearance.page-color;
+                    typed(t, done) => { return Appearance.type-color(t, done); }
+                }
+            }
+            if Appearance.mode == 1 : UText {
+                text: Appearance.color-note != "" ? Appearance.color-note : "The sidebar keeps its own background.";
+                style: Theme.caption;
+                color: Theme.secondary;
+            }
+            if Appearance.mode == 2 : HorizontalLayout {
+                spacing: Theme.space-m;
+                Rectangle {
+                    width: 72px;
+                    height: 46px;
+                    border-radius: Theme.radius-s;
+                    clip: true;
+                    background: Theme.placeholder-fill;
+                    if Appearance.has-picture : Image {
+                        width: 100%;
+                        height: 100%;
+                        source: Appearance.picture;
+                        image-fit: cover;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    UText {
+                        text: Appearance.busy ? "Preparing the picture…" : Appearance.has-picture ? "A copy is kept with your library." : "Choose a PNG, JPEG or WebP picture.";
+                        style: Theme.callout;
+                        color: Theme.secondary;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout {
+                    alignment: center;
+                    GlassButton {
+                        label: "Choose…";
+                        enabled: !Appearance.busy;
+                        clicked => { Appearance.choose-picture(); }
+                    }
+                }
+            }
+            if Appearance.mode == 2 && Appearance.has-picture : SliderRow {
+                label: "Dim";
+                value: Appearance.dim;
+                changed(v) => { Appearance.set-dim(v); }
+            }
+            if Appearance.mode == 2 && Appearance.has-picture : SliderRow {
+                label: "Blur";
+                value: Appearance.blur;
+                changed(v) => { Appearance.set-blur(v); }
+            }
+        }
+    }
+    HorizontalLayout {
+        Rectangle { horizontal-stretch: 1; }
+        GlassButton {
+            label: "Reset to Defaults";
+            enabled: Appearance.changed-from-default;
+            clicked => { Appearance.reset(); }
+        }
+    }
+}
