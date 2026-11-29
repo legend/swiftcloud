@@ -28,12 +28,12 @@ export component GlassSurface inherits Rectangle {
         height: root.height + 1px;
         border-radius: root.corner < 0 ? self.height / 2 : root.corner;
         background: tinted ? (pressed ? root.tint.darker(0.15) : root.tint)
-            : (pressed ? Look.glass-fill.darker(0.06) : hovered ? Look.glass-fill.darker(0.025) : Look.glass-fill);
+            : (pressed ? Look.button-fill-pressed : hovered ? Look.button-fill-hover : Look.button-fill);
         border-width: 0.5px;
-        border-color: tinted ? root.tint.darker(0.1) : Look.glass-border;
+        border-color: tinted ? root.tint.darker(0.1) : Look.button-border;
         drop-shadow-blur: Look.active ? 3px : 0px;
         drop-shadow-offset-y: 0.5px;
-        drop-shadow-color: Look.glass-shadow;
+        drop-shadow-color: tinted ? Look.glass-shadow : Look.button-shadow;
         // Specular top edge (only visible on the tinted glass of a key window).
         if Look.active : Rectangle {
             x: parent.border-radius * 0.6;
@@ -67,7 +67,7 @@ export component GlassButton inherits Rectangle {
     /// The control size: .regular (24 tall, 12 padding, a rounded rectangle) instead of .large.
     in property <bool> regular: false;
     property <length> pad: regular ? 12px : 14px;
-    property <color> fg: accent-content ? Theme.accent : prominent && Look.active ? #ffffff : has-label ? Look.glass-text : Look.glass-icon;
+    property <color> fg: accent-content ? Theme.accent : prominent && Look.active ? Theme.on-accent : has-label ? Look.glass-text : Look.glass-icon;
     height: root.regular ? 24px : 28px;
     // A disabled control is drawn faint, as AppKit does.
     opacity: root.enabled ? 1.0 : 0.4;
@@ -106,7 +106,7 @@ export component GlassButton inherits Rectangle {
         optical: !has-label || root.regular;
         width: self.optical ? self.info.layout-width : 17.5px;
         height: parent.height;
-        color: accent-content ? Theme.accent : has-label ? (prominent && Look.active ? #ffffff : Look.glass-icon) : fg;
+        color: accent-content ? Theme.accent : has-label ? (prominent && Look.active ? Theme.on-accent : Look.glass-icon) : fg;
     }
     text := UText {
         visible: has-label;
@@ -158,7 +158,7 @@ export component MoreMenu inherits Rectangle {
                         x: 10px;
                         text: entry;
                         style: Theme.body;
-                        color: ta.has-hover ? #ffffff : Theme.label;
+                        color: ta.has-hover ? Theme.on-accent : Theme.label;
                     }
                     ta := TouchArea { clicked => { root.activated(i); } }
                 }

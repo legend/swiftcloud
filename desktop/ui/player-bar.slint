@@ -187,7 +187,7 @@ component AirPlayGlyph inherits Rectangle {
     property <length> cy: 11.3px;
     // Over a material there is no backdrop colour to cut the gap with: the rings are
     // drawn as arcs that stop at the gap's edges instead (same geometry).
-    property <bool> cutout: Look.native-materials;
+    property <bool> cutout: Look.native-materials || Look.custom-background;
     // macOS: the real AVRoutePickerView sits over this glyph (invisible, so the drawn glyph
     // stays the picture) and catches the click.
     function place() {
@@ -349,7 +349,7 @@ export component PlayerBar inherits Rectangle {
     Rectangle {
         y: 0;
         height: 1px;
-        background: Theme.player-bar-divider;
+        background: Look.player-bar-divider;
     }
 
     // Now playing info.
@@ -524,7 +524,7 @@ export component PlayerBar inherits Rectangle {
                 name: now.playing ? "pause.fill" : "play.fill";
                 size: t-play / 1px * Theme.player-bar-transport-play-icon-factor;
                 weight: "bold";
-                color: white;
+                color: Theme.on-accent;
                 // SwiftUI nudges the play triangle by 3 % of the button.
                 dx: now.playing ? 0px : t-play * 0.03;
             }

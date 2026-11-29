@@ -119,9 +119,9 @@ export component Toolbar inherits Rectangle {
             visible: i == 0 || root.can-forward;
             width: 32px;
             border-radius: 16px;
-            background: nav-ta.pressed ? Look.toggle-fill.darker(0.06) : Look.toggle-fill;
+            background: nav-ta.pressed ? Look.toolbar-button-fill.darker(0.06) : Look.toolbar-button-fill;
             border-width: 0.5px;
-            border-color: Look.toggle-border;
+            border-color: Look.toolbar-button-border;
             opacity: d.on ? 1 : 0.45;
             Icon {
                 name: d.symbol;
@@ -146,9 +146,9 @@ export component Toolbar inherits Rectangle {
         width: 37px;
         height: 37px;
         border-radius: 18.5px;
-        background: refresh-touch.pressed && !root.refresh-busy ? Look.toggle-fill.darker(0.06) : Look.toggle-fill;
+        background: refresh-touch.pressed && !root.refresh-busy ? Look.toolbar-button-fill.darker(0.06) : Look.toolbar-button-fill;
         border-width: 0.5px;
-        border-color: Look.toggle-border;
+        border-color: Look.toolbar-button-border;
         opacity: root.refresh-busy ? 0.45 : 1;
         Icon {
             name: "arrow.clockwise";
