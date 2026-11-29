@@ -803,6 +803,7 @@ impl Navigator {
         on!(on_context_prepare, |nav, kind, key, index| nav.context_prepare(&kind, &key, index));
         on!(on_context_activated, |nav, i| nav.context_activated(i as usize));
         on!(on_play_card, |nav, key| nav.play_card(&key));
+        on!(on_play_tile, |nav, list, i| nav.play_tile(&list, i as usize));
         on!(on_chip, |nav, i| nav.chip(i as usize));
         on!(on_genre_picked, |nav, i| nav.genre(i as usize));
         on!(on_action, |nav, a| nav.action(&a));
@@ -1216,8 +1217,12 @@ impl Navigator {
         let same = {
             let st = self.0.state.borrow();
             let inner = self.0.inner.borrow();
-            is_playing_row(&inner.queue_context, context, shuffle, index.and_then(|i| tracks.get(i)), st.current)
+            let queue =
+                if build::plays_from(&inner.queue_context, &st, context) { context } else { &inner.queue_context };
+            is_playing_row(queue, context, shuffle, index.and_then(|i| tracks.get(i)), st.current)
         };
+        // Whatever plays now, a playlist still loading to play no longer should.
+        self.0.inner.borrow_mut().remote.play_when_loaded = None;
         if same {
             return self.act(|t| t.toggle_play());
         }
@@ -1234,6 +1239,10 @@ impl Navigator {
             t.context_title = title;
             t.replace(items, index, shuffle)
         });
+        // Another list starting with the track that already plays looks unchanged to the
+        // controller, but the cards and the hero follow the list.
+        let current = self.0.state.borrow().current;
+        self.playback_changed(current, current);
     }
 
     fn enqueue(&self, tracks: Vec<Track>, next: bool) {
@@ -1277,6 +1286,7 @@ impl Navigator {
         let Some(ui) = self.0.ui.upgrade() else { return };
         let g = ui.global::<crate::Pages>();
         build::refresh_hero_playing(&mut inner, &st, &g);
+        build::refresh_cards_playing(&inner, &st, &g);
     }
 
     /// The current track went through or missed the equalizer: the Equalizer page's status
@@ -1494,7 +1504,44 @@ impl Navigator {
         self.refresh_picks();
     }
 
+    /// Pause or resume what plays. False: there is nothing to resume (no player, nothing
+    /// current, or the queue played to its end, where a play button starts over).
+    fn toggle_current(&self) -> bool {
+        let mut done = false;
+        self.act(|t| {
+            if t.current().is_none() || t.status == crate::playback::Status::Ended {
+                return vec![];
+            }
+            done = true;
+            t.toggle_play()
+        });
+        if done {
+            self.0.inner.borrow_mut().remote.play_when_loaded = None;
+        }
+        done
+    }
+
+    /// A card's play button: what is playing pauses and resumes, anything else starts.
     fn play_card(&self, key: &str) {
+        let current = build::card_playing(&self.0.inner.borrow(), &self.0.state.borrow(), key).0;
+        if !(current && self.toggle_current()) {
+            self.start_card(key);
+        }
+    }
+
+    /// The play circle of a track tile (Jump Back In, Feed): it shows pause for the player's
+    /// track whichever list that came from, so it pauses it.
+    fn play_tile(&self, list: &str, i: usize) {
+        let current = {
+            let playing = self.0.state.borrow().current;
+            playing.is_some() && self.list_track(list, i).map(|t| t.id) == playing
+        };
+        if !(current && self.toggle_current()) {
+            self.play_list(list, Some(i), None);
+        }
+    }
+
+    fn start_card(&self, key: &str) {
         // A playlist card carries a few tracks: play from the full playlist (PlaylistCard.playAll).
         if let Some(Page::Pushed(Route::Playlist(id))) = Page::parse(key) {
             if self.load_before_playing(id) {
@@ -1898,7 +1945,11 @@ impl Navigator {
             match (own, entry) {
                 (true, 0) => self.rename_dialog(),
                 (true, 1) => self.toggle_privacy(),
-                (true, 5) => self.delete_dialog(),
+                (true, 5) => {
+                    if let Some(p) = self.current_playlist() {
+                        self.delete_dialog(p.id);
+                    }
+                }
                 (true, 2) | (false, 0) => self.enqueue(tracks, true),
                 (true, 3) | (false, 1) => self.enqueue(tracks, false),
                 (false, 2) => {
@@ -2026,7 +2077,12 @@ impl Navigator {
     /// The page's Play / Shuffle: its main list from the start.
     fn play_page(&self, shuffle: Option<bool>) {
         let Some(ui) = self.0.ui.upgrade() else { return };
-        let kind = ui.global::<crate::Pages>().get_kind();
+        let g = ui.global::<crate::Pages>();
+        // Play on the page that is playing pauses and resumes, like its card.
+        if shuffle == Some(false) && g.get_hero().current && self.toggle_current() {
+            return;
+        }
+        let kind = g.get_kind();
         if kind == PageKind::Profile || kind == PageKind::User {
             // A profile's play button plays the shown tab, or its popular tracks.
             return self.play_list("main", None, shuffle);
@@ -2133,6 +2189,9 @@ fn track_item(inner: &mut Inner, st: &State, t: &Track, number: Option<usize>, s
         selected: false,
     }
 }
+
+#[cfg(test)]
+mod card_tests;
 
 #[cfg(test)]
 mod play_tests {
