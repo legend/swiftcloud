@@ -107,6 +107,11 @@ impl LazyEngine {
 }
 
 impl Backend for LazyEngine {
+    /// Real sound only once the engine is open (scbot is told of nothing else).
+    fn audible(&self) -> bool {
+        self.inner.as_ref().is_some_and(|b| b.audible())
+    }
+
     fn apply(&mut self, effect: &Effect, events: &mut Vec<PlayerEvent>) {
         if let Some(b) = &mut self.inner {
             return b.apply(effect, events);
@@ -194,6 +199,27 @@ mod tests {
 
     const LAUNCH: Facts =
         Facts { engine: None, null_audio: false, token: false, services: true, ordinary: true, capture: false };
+
+    #[test]
+    fn the_lazy_engine_is_as_audible_as_the_engine_it_opened() {
+        struct Heard;
+        impl Backend for Heard {
+            fn audible(&self) -> bool {
+                true
+            }
+            fn apply(&mut self, _: &Effect, _: &mut Vec<PlayerEvent>) {}
+            fn poll(&mut self, _: &mut Vec<PlayerEvent>) {}
+            fn position(&self) -> f64 {
+                0.0
+            }
+            fn set_eq(&mut self, _: Option<EqPreset>) {}
+            fn set_skip_silence(&mut self, _: bool) {}
+        }
+        let mut e = LazyEngine::new(|| Ok(Box::new(Heard) as Box<dyn Backend>));
+        assert!(!e.audible(), "not open yet");
+        e.start();
+        assert!(e.audible());
+    }
 
     #[test]
     fn an_ordinary_launch_without_a_token_plays_for_real() {
