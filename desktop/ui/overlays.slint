@@ -11,6 +11,7 @@ import { Account } from "sidebar.slint";
 import { Switch, TabChips, Chip, LinkButton, LinkText, Spinner, ProgressBar } from "widgets.slint";
 import { Pages, QueueRow, AccountRow } from "pages/data.slint";
 import { ContextMenu } from "context-menu.slint";
+import { AppearancePane } from "appearance.slint";
 import { TipTouch, Tip } from "tooltip.slint";
 
 component QueueRowView inherits Rectangle {
@@ -542,7 +543,7 @@ component OfficialConnectRow inherits VerticalLayout {
     if !root.connected : Rectangle {
         height: 38px;
         border-radius: Theme.radius-m;
-        background: connect-ta.pressed ? Theme.accent.darker(0.1) : Theme.accent;
+        background: connect-ta.pressed ? Look.brand.darker(0.1) : Look.brand;
         HorizontalLayout {
             padding-left: Theme.space-m;
             padding-right: Theme.space-m;
@@ -626,7 +627,7 @@ export component SignInSheet inherits Sheet {
         spacing: Theme.space-l;
         HorizontalLayout {
             spacing: Theme.space-m;
-            VerticalLayout { alignment: center; SoundCloudLogo { logo-height: 26px; color: Theme.accent; } }
+            VerticalLayout { alignment: center; SoundCloudLogo { logo-height: 26px; color: Look.brand; } }
             VerticalLayout {
                 spacing: 2px;
                 UText {
@@ -679,7 +680,7 @@ export component SignInSheet inherits Sheet {
         HorizontalLayout {
             spacing: Theme.space-m;
             // SoundCloudLogo(height: 26) in the accent colour (SignInView's header).
-            VerticalLayout { alignment: center; SoundCloudLogo { logo-height: 26px; color: Theme.accent; } }
+            VerticalLayout { alignment: center; SoundCloudLogo { logo-height: 26px; color: Look.brand; } }
             VerticalLayout {
                 spacing: 2px;
                 UText {
@@ -1091,9 +1092,11 @@ export component SettingsSheet inherits Sheet {
                 { label: "Account", on: root.tab == 0 },
                 { label: "Playback", on: root.tab == 1 },
                 { label: "Storage", on: root.tab == 2 },
+                { label: "Appearance", on: root.tab == 4 },
                 { label: "About", on: root.tab == 3 },
             ];
-            picked(i) => { root.tab = i; }
+            // The tabs' numbers are names (Rust opens them by it), not the chips' order.
+            picked(i) => { root.tab = i < 3 ? i : i == 3 ? 4 : 3; }
         }
     }
 
@@ -1315,6 +1318,9 @@ export component SettingsSheet inherits Sheet {
             clicked => { Pages.sheet-action("remove-downloads"); }
         }
     }
+
+    // ---- Appearance (appearance.slint)
+    if root.tab == 4 : AppearancePane { }
 
     // ---- About: the version, updates, and where to go when something is wrong.
     if root.tab == 3 : VerticalLayout {
