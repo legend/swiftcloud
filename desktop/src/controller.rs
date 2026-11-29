@@ -65,6 +65,10 @@ pub trait Backend {
     fn set_eq(&mut self, preset: Option<EqPreset>);
     /// Skip the leading silence of a newly loaded track.
     fn set_skip_silence(&mut self, on: bool);
+    /// Something the person must hear about (no device, no sound), once, as an error toast.
+    fn take_notice(&mut self) -> Option<String> {
+        None
+    }
 }
 
 // ---------------------------------------------------------------- engine
@@ -172,11 +176,14 @@ pub struct SimBackend {
     since: Option<Instant>,
     /// The equalizer the engine would apply (nothing to process without audio).
     pub eq: Option<EqPreset>,
+    /// Playing says there is no sound (a run that didn't ask for the simulation).
+    pub warn: bool,
+    notice: Option<String>,
 }
 
 impl SimBackend {
     pub fn new(durations: HashMap<i64, f64>) -> Self {
-        Self { durations, loaded: None, base: 0.0, since: None, eq: None }
+        Self { durations, loaded: None, base: 0.0, since: None, eq: None, warn: false, notice: None }
     }
 
     fn now(&self) -> f64 {
@@ -201,6 +208,9 @@ impl Backend for SimBackend {
                 events.push(PlayerEvent::Loading { track_id: id });
                 events.push(PlayerEvent::Ready { track_id: id, duration });
                 if autoplay {
+                    if std::mem::take(&mut self.warn) {
+                        self.notice = Some("Playback is simulated in this window: there is no sound.".into());
+                    }
                     self.since = Some(Instant::now());
                     events.push(PlayerEvent::Playing);
                 }
@@ -256,6 +266,10 @@ impl Backend for SimBackend {
     }
 
     fn set_skip_silence(&mut self, _on: bool) {}
+
+    fn take_notice(&mut self) -> Option<String> {
+        self.notice.take()
+    }
 }
 
 // ---------------------------------------------------------------- controller
@@ -656,6 +670,10 @@ impl Controller {
             let what = if f.skipped { "Skipped" } else { "Couldn't play" };
             self.show_error_toast(&format!("{what} “{title}”: {}", f.message));
         }
+        let notice = self.0.borrow_mut().backend.take_notice();
+        if let Some(notice) = notice {
+            self.show_error_toast(&notice);
+        }
         let mut inner = self.0.borrow_mut();
         let inner = &mut *inner;
         let t = &inner.transport;
@@ -802,6 +820,20 @@ mod tests {
             t.on_event(&e);
         }
         assert_eq!(t.status, Status::Ended);
+    }
+
+    #[test]
+    fn a_simulation_nobody_asked_for_says_so_once_when_played() {
+        let play = Effect::Load { id: 5, autoplay: true };
+        for warn in [true, false] {
+            let mut sim = SimBackend::new(HashMap::new());
+            sim.warn = warn;
+            assert_eq!(sim.take_notice(), None, "nothing before a play");
+            sim.apply(&play, &mut Vec::new());
+            assert_eq!(sim.take_notice().is_some(), warn);
+            sim.apply(&play, &mut Vec::new());
+            assert_eq!(sim.take_notice(), None);
+        }
     }
 
     #[test]

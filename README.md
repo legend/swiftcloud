@@ -105,6 +105,15 @@ ready, offers to restart and install it. Each update is verified before it's app
 whole app is swapped at once rather than patched file by file, so a failed download can't leave
 it half-updated.
 
+## Log file
+
+Each launch writes `swiftcloud.log` (the previous one is kept next to it) and names its path in
+the first line. Help › Show Log File opens it. Folder names are case-sensitive on Linux:
+
+- **macOS:** `~/Library/Caches/SwiftCloud/Logs`
+- **Windows:** `%LOCALAPPDATA%\SwiftCloud\Logs`
+- **Linux:** `$XDG_CACHE_HOME/SwiftCloud/Logs`, usually `~/.cache/SwiftCloud/Logs`
+
 ## Build from source
 
 This section is for people working on the code. Start with [AGENTS.md](AGENTS.md), then

@@ -3469,6 +3469,86 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    type Asked = Arc<Mutex<Vec<(String, String)>>>;
+
+    /// api-v2 that answers `/me` by token ("first" is account 1, "second" account 2) and 404
+    /// to the rest. Records each path with the Authorization it carried.
+    fn account_api() -> (String, Asked) {
+        use std::io::{BufRead, BufReader, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        std::thread::spawn(move || {
+            for mut conn in listener.incoming().flatten() {
+                let (mut path, mut auth) = (String::new(), String::new());
+                for (i, line) in BufReader::new(&conn).lines().map_while(Result::ok).enumerate() {
+                    if line.is_empty() {
+                        break;
+                    } else if i == 0 {
+                        path = line.split([' ', '?']).nth(1).unwrap_or_default().to_string();
+                    } else if let Some((name, value)) = line.split_once(':') {
+                        if name.eq_ignore_ascii_case("authorization") {
+                            auth = value.trim().to_string();
+                        }
+                    }
+                }
+                let me = match (path.as_str(), auth.as_str()) {
+                    ("/me", "Bearer first") => Some(1),
+                    ("/me", "Bearer second") => Some(2),
+                    _ => None,
+                };
+                seen.lock().unwrap().push((path, auth));
+                let (status, body) = match me {
+                    Some(id) => ("200 OK", format!(r#"{{"id":{id},"username":"u{id}","permalink":"u{id}"}}"#)),
+                    None => ("404 Not Found", "{}".to_string()),
+                };
+                let length = body.len();
+                let _ =
+                    write!(conn, "HTTP/1.1 {status}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n{body}");
+            }
+        });
+        (base, asked)
+    }
+
+    /// A window opened signed out: the engine it plays with (through the app's own lazy
+    /// backend, kept for the whole run) asks for each track with the session of that moment,
+    /// across a sign-in, a sign-out and a sign-in to another account.
+    #[test]
+    fn a_session_that_arrives_after_launch_reaches_the_player() {
+        use crate::controller::{Backend, EngineBackend};
+        use crate::playback::Effect;
+        use swiftcloud_core::player::Output;
+        let (api, asked) = account_api();
+        let (services, _store, dir) = local_services_at("late-session", &api);
+        assert!(!services.has_token());
+        assert!(Arc::ptr_eq(&services.client, services.resolver.client()));
+        let resolver = services.resolver.clone();
+        let mut backend = crate::engine::LazyEngine::new(move || {
+            let output = Output::Null { sample_rate: 48_000, realtime: true };
+            EngineBackend::new(resolver.clone(), output).map(|b| Box::new(b) as Box<dyn Backend>)
+        });
+        let mut auth_of = |id: i64| {
+            backend.apply(&Effect::Load { id, autoplay: true }, &mut Vec::new());
+            let find = || asked.lock().unwrap().iter().find(|(p, _)| *p == format!("/tracks/{id}")).cloned();
+            wait_for("the track's request", || find().is_some());
+            find().unwrap().1
+        };
+        let sign_in = |token: &str| {
+            swiftcloud_core::session::sign_in(&services.client, &*services.store, token).unwrap();
+        };
+        assert_eq!(auth_of(101), "", "signed out: a public request");
+        sign_in("first");
+        assert_eq!(auth_of(102), "Bearer first");
+        services.sign_out_now();
+        assert_eq!(auth_of(103), "");
+        sign_in("second");
+        assert_eq!(auth_of(104), "Bearer second");
+        sign_in("first");
+        assert_eq!(auth_of(105), "Bearer first", "switched without a sign-out");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The real sign-in against the real browsers and this machine's app database — what
     /// "Continue with Brave" runs when the user clicks it, the sheet reading the result.
     /// The session and the cached likes are cleared first (a scratch copy of the database
