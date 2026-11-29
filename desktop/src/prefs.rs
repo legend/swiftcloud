@@ -207,6 +207,15 @@ impl Prefs {
         self.set(CHARTS_GENRE, Some(genre));
     }
 
+    /// Settings › Appearance (`appearance.rs` reads and writes the values).
+    pub fn appearance(&self, name: &str) -> Option<String> {
+        self.get(&format!("appearance.{name}"))
+    }
+
+    pub fn set_appearance(&self, name: &str, value: Option<&str>) {
+        self.set(&format!("appearance.{name}"), value);
+    }
+
     /// The folder the user chose for downloads (None: the default).
     pub fn downloads_root(&self) -> Option<PathBuf> {
         self.get(DOWNLOADS_ROOT).filter(|p| !p.is_empty()).map(PathBuf::from)

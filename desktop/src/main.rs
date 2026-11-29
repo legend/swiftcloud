@@ -60,6 +60,7 @@
 mod accent;
 #[cfg(target_os = "macos")]
 mod airplay;
+mod appearance;
 mod art;
 #[cfg(windows)]
 mod backdrop;
@@ -1823,6 +1824,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
         });
     }
+    // Settings › Appearance, before the first frame. Parity and forced-state captures are
+    // handed no settings; the fixture has none saved (SWIFTCLOUD_APPEARANCE dresses it).
+    {
+        let plain = opts.parity || opts.state.is_some();
+        let folders = appearance::Folders::for_run(
+            database.as_ref().and_then(|d| d.default_downloads_root().parent().map(PathBuf::from)).as_deref(),
+            database.as_ref().is_some_and(|d| !plain && d.can_save()),
+        );
+        let pages = pages.clone();
+        let a = appearance::install(&ui, (!plain).then(|| prefs.clone()), folders, move |t| pages.toast_error(t));
+        if let Ok(spec) = std::env::var("SWIFTCLOUD_APPEARANCE") {
+            if !plain && database.is_none() {
+                a.dress(&spec);
+            }
+        }
+    }
     ui.show()?;
     // The backdrop goes behind the window as soon as it exists (and is dropped again if
     // this Windows doesn't draw one).
@@ -1886,6 +1903,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     drop(active_timer);
     scbot.begin_quit();
     capture::flush_now();
+    appearance::finish();
     player.save_now();
     if listening {
         signin::cleanup();

@@ -22,10 +22,12 @@ import { AppMenuBar } from "menubar.slint";
 import { WelcomeSheet } from "welcome.slint";
 import { WaveComment } from "wave-hover.slint";
 import { QueuePanel, SignInSheet, AccountSheet, SettingsSheet, SheetMotion, ConfirmDialog, TextDialogSheet, ConfirmDialogSheet, PickPlaylistSheet } from "overlays.slint";
+import { Appearance, ContentBackground, ThemeSwatch } from "appearance.slint";
 import { Chip, EmptyInfo, EmptyState, LoadingState } from "widgets.slint";
 import "../assets/fonts/SF-Pro.ttf";
 
 export { Tip, Palette, CalibrationWindow, CalibRow, Theme, Look, Icons, IconInfo, WaveData, SidebarEntry, SidebarKind, Account, HeaderAction, TrackItem, NowPlaying, WaveComment }
+export { Appearance, ThemeSwatch }
 export { Pages, PageKind, PageTrack, RowSpan, Card, ShelfData, StatItem, HeroData, FeedItem, GenreTile, CommentItem, LikerItem, UnavailableRow, DownloadRow, EqBandItem, EqGridLine, EqView, QueueRow, LabeledValue, AccountRow, Chip, EmptyInfo }
 
 /// Liked Tracks' row menu: TrackMenuPopup at a point of the list (a popup can't sit in
@@ -419,6 +421,13 @@ export component AppWindow inherits Window {
         width: page-w;
         height: root.height;
         background: Theme.content-background;
+    }
+
+    // The colour or picture chosen in Settings > Appearance (nothing by default).
+    ContentBackground {
+        width: root.width;
+        height: root.height;
+        sidebar-width: shown-w;
     }
 
     // Every other page (src/pages); Liked Tracks keeps its parity-tuned layout below.

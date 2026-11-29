@@ -15,6 +15,12 @@ export global Theme {
     /// macOS sidebar size (System Settings > Appearance): 1 small, 2 medium, 3 large.
     in-out property <int> sidebar-size-mode: 2;
 
+    /// The theme colour (Settings > Appearance, src/appearance.rs): the app's own unless
+    /// one was chosen. Every accent below derives from it.
+    in-out property <color> accent-base: #ff5500;
+    /// Text and symbols on an accent fill: dark on a light theme colour (Rust decides).
+    in-out property <color> on-accent: #ffffff;
+
     out property <string> font-family: "SF Pro";
 
     // Spacing
@@ -35,8 +41,8 @@ export global Theme {
     out property <length> radius-sidebar-drop-target: 5px;
 
     // Colours (light / dark)
-    out property <color> accent: #ff5500;
-    out property <color> accent-soft: #ff550024;
+    out property <color> accent: accent-base;
+    out property <color> accent-soft: accent-base.with-alpha(36.2 / 255);
     out property <color> account-card-shadow: #00000038;
     out property <color> alternating-row-odd: dark ? #ffffff0c : #f4f5f5;
     out property <color> artwork-overlay: #00000073;

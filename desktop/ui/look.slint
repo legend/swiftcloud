@@ -21,6 +21,13 @@ export global Look {
     /// src/accent.rs: some Linux desktops report no accent).
     in-out property <color> system-accent: #8c8c8c;
     in-out property <color> system-highlight: Theme.dark ? #5a5a5a : #b8b8b8;
+    /// SoundCloud's own orange, for its marks (the logo, the Continue with SoundCloud button):
+    /// a theme colour leaves them alone.
+    out property <color> brand: #ff5500;
+    /// The page shows the colour or picture chosen in Settings > Appearance, painted under
+    /// the page, the toolbar and the player bar (ui/appearance.slint): those then lie on it
+    /// as washes instead of painting fills of their own. Never the sidebar.
+    in-out property <bool> custom-background: false;
     /// --calibrate: raw Slint layout, no tracking corrections.
     in-out property <bool> calibrating: false;
     /// A parity screenshot run: colours measured from the reference captures (set by Rust).
@@ -54,13 +61,22 @@ export global Look {
         return native-materials ? over : measured;
     }
 
+    /// `overlay` for what lies on the page (never the sidebar's): a chosen background wants
+    /// the see-through fill too.
+    pure function page-overlay(measured: color, over: color) -> color {
+        return native-materials || custom-background ? over : measured;
+    }
+
     // Without materials (Linux, Windows, parity) nothing paints the macOS window behind the
     // scene, so the page takes the material's measured result: the content colour. With the
     // Windows backdrop the DWM acrylic is what's behind the scene, so the root leaves it
     // clear and the detail column paints the content colour itself (ui/app.slint).
     out property <color> window-background: native-materials || backdrop ? transparent
         : Theme.content-background;
-    out property <color> player-bar-background: surface(Theme.player-bar-background);
+    out property <color> player-bar-background: custom-background ? (Theme.dark ? #00000038 : #ffffff66)
+        : surface(Theme.player-bar-background);
+    out property <color> player-bar-divider: custom-background ? (Theme.dark ? #ffffff19 : #00000019)
+        : Theme.player-bar-divider;
     /// The page scrolls under the player bar, whose fill hides it. A material lies behind
     /// the whole Slint scene and can't, so with materials the page ends at the bar (in
     /// SwiftUI the bar's material blurs the rows under it to near invisibility) and its
@@ -110,8 +126,8 @@ export global Look {
     // captures; active values follow the semantic colours.
     // Overlays: the alpha that composites to the measured fill over the measured surface
     // (sidebar #242c33 / #f2f2f3, toolbar #2f343a / #ffffff, page #272c30 / #ffffff).
-    out property <color> toolbar-background: surface(Theme.dark ? #2f343a : #ffffff);
-    out property <color> toolbar-separator: overlay(Theme.dark ? #363b40 : #e5e5e5, Theme.dark ? #ffffff08 : #0000001a);
+    out property <color> toolbar-background: custom-background ? transparent : surface(Theme.dark ? #2f343a : #ffffff);
+    out property <color> toolbar-separator: page-overlay(Theme.dark ? #363b40 : #e5e5e5, Theme.dark ? #ffffff08 : #0000001a);
     out property <color> toolbar-title: active ? Theme.label : (Theme.dark ? #71767d : #bdbdbd);
     // The sidebar's fill: the Mac's material is measured opaque; parity (materials off)
     // paints the window itself and matches that. Linux's compositor shows the wallpaper
@@ -126,11 +142,11 @@ export global Look {
             : (Theme.dark ? #242c33cc : #f2f2f3cc));
     out property <color> sidebar-selection: active ? system-accent : overlay(Theme.dark ? #333a41 : #e7e7e8, Theme.dark ? #ffffff11 : #0000000c);
     out property <color> sidebar-text: active ? Theme.label : (Theme.dark ? #727980 : #8c8c8d);
-    out property <color> sidebar-text-selected: active ? #ffffff : (Theme.dark ? #7f868d : #818182);
+    out property <color> sidebar-text-selected: active ? Theme.on-accent : (Theme.dark ? #7f868d : #818182);
     // Key window: the icons take the accent and the selection is an accent pill with white
     // text and icon (measured with Graphite and Blue against controlAccentColor).
     out property <color> sidebar-icon: active ? system-accent : (Theme.dark ? #596066 : #cbcbcc);
-    out property <color> sidebar-icon-selected: active ? #ffffff : (Theme.dark ? #676e74 : #c0c0c1);
+    out property <color> sidebar-icon-selected: active ? Theme.on-accent : (Theme.dark ? #676e74 : #c0c0c1);
     out property <color> sidebar-badge: active ? Theme.secondary : (Theme.dark ? #666d74 : #9a9a9b);
     out property <color> sidebar-header: active ? Theme.secondary : (Theme.dark ? #585f66 : #a6a6a7);
     out property <color> search-fill: overlay(Theme.dark ? #4a545c : #e3e3e4, Theme.dark ? #ffffff30 : #00000010);
@@ -158,15 +174,25 @@ export global Look {
     out property <color> glass-border: Theme.dark ? #1d2124 : #d4d4d4;
     out property <color> glass-highlight: Theme.dark ? #ffffff0a : #ffffffb0;
     out property <color> glass-shadow: Theme.dark ? #00000040 : #0000000f;
+    // A glass button's own fill: on a chosen background it is see-through glass (without the
+    // shadow, which would show through it).
+    out property <color> button-fill: custom-background ? (Theme.dark ? #ffffff1c : #ffffff8c) : glass-fill;
+    out property <color> button-fill-hover: custom-background ? (Theme.dark ? #ffffff28 : #ffffffb0) : glass-fill.darker(0.025);
+    out property <color> button-fill-pressed: custom-background ? (Theme.dark ? #ffffff12 : #ffffff66) : glass-fill.darker(0.06);
+    out property <color> button-border: custom-background ? (Theme.dark ? #ffffff14 : #00000024) : glass-border;
+    out property <color> button-shadow: custom-background ? transparent : glass-shadow;
+    // The toolbar's own circles (back, forward, Refresh); the sidebar toggle keeps its fill.
+    out property <color> toolbar-button-fill: custom-background ? (Theme.dark ? #ffffff18 : #ffffff80) : toggle-fill;
+    out property <color> toolbar-button-border: custom-background ? (Theme.dark ? #ffffff1c : #00000024) : toggle-border;
     out property <color> glass-icon: active ? Theme.label : (Theme.dark ? #6a6e72 : #b2b2b2);
     out property <color> glass-text: active ? Theme.label : (Theme.dark ? #6c7278 : #a4a4a4);
-    out property <color> popup-fill: overlay(Theme.dark ? #373c40 : #ececec, Theme.dark ? #ffffff13 : #00000013);
+    out property <color> popup-fill: page-overlay(Theme.dark ? #373c40 : #ececec, Theme.dark ? #ffffff13 : #00000013);
 
     // Tooltips (NSToolTip): an opaque card a step above the page, hairline edge.
     out property <color> tooltip-fill: Theme.dark ? #31373c : Theme.control-background;
     out property <color> tooltip-border: Theme.dark ? #ffffff1f : #00000026;
 
     // Player bar volume slider.
-    out property <color> slider-track: overlay(Theme.dark ? #3c4144 : #e6e6e6, Theme.dark ? #ffffff19 : #00000019);
+    out property <color> slider-track: page-overlay(Theme.dark ? #3c4144 : #e6e6e6, Theme.dark ? #ffffff19 : #00000019);
     out property <color> slider-thumb: Theme.dark ? #dfe0e0 : #ffffff;
 }

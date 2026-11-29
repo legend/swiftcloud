@@ -47,7 +47,7 @@ export component PlayCircle inherits Rectangle {
         name: root.playing ? "pause.fill" : "play.fill";
         size: root.width / 1px * Theme.buttons-play-circle-icon-factor;
         weight: "bold";
-        color: white;
+        color: Theme.on-accent;
         dx: root.playing ? 0px : root.width * 0.03;
     }
     touch := TouchArea {
@@ -460,14 +460,14 @@ export component MenuCard inherits Rectangle {
                 name: "checkmark";
                 size: 10;
                 weight: "semibold";
-                color: ta.has-hover ? #ffffff : Theme.label;
+                color: ta.has-hover ? Theme.on-accent : Theme.label;
             }
             if e != "-" : UText {
                 x: 22px;
                 width: parent.width - self.x - 10px;
                 text: e;
                 style: Theme.body;
-                color: ta.has-hover ? #ffffff : i == root.destructive ? Theme.danger : Theme.label;
+                color: ta.has-hover ? Theme.on-accent : i == root.destructive ? Theme.danger : Theme.label;
             }
             ta := TouchArea {
                 enabled: e != "-";
