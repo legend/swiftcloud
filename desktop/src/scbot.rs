@@ -258,7 +258,8 @@ mod settings_tests {
         ui.window().dispatch_event(WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: wheel });
         wait();
         for y in (70..height as i32 - 70).step_by(12) {
-            let position = LogicalPosition::new(665.0, y as f32);
+            // The button's right end, clear of the tab chips above it (they would switch tabs).
+            let position = LogicalPosition::new(712.0, y as f32);
             ui.window().dispatch_event(WindowEvent::PointerMoved { position });
             ui.window().dispatch_event(WindowEvent::PointerPressed { position, button: PointerEventButton::Left });
             ui.window().dispatch_event(WindowEvent::PointerReleased { position, button: PointerEventButton::Left });
