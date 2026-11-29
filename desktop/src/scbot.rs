@@ -1,14 +1,15 @@
 //! scbot, the project's Discord bot: its card in Settings › Playback ("Add to Discord") and
-//! the now-playing signal its `/sc` reads (`swiftcloud_core::now_playing` sends it).
+//! the answer to its "what's playing?" (`swiftcloud_core::now_playing` holds the connection
+//! it asks on, only while the account is linked to scbot and something plays).
 //!
-//! The signal follows the same published states as Discord Rich Presence and the system's
+//! The answer follows the same published states as Discord Rich Presence and the system's
 //! media session. It speaks for the person only from their own window: the app on its own
 //! library, signed in to the official API, playing aloud. Local files are never told, and a
 //! private track reads as stopped.
 
-use std::rc::Rc;
+use std::cell::RefCell;
+use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::time::Duration;
 
 use slint::ComponentHandle;
 use swiftcloud_core::now_playing::{self, Reporter, Snapshot, State};
@@ -20,9 +21,6 @@ use crate::services::{ServiceEvent, Services};
 /// Where a person adds the bot (for themselves or to a server: Discord's page asks). The
 /// application id is public.
 pub const ADD_URL: &str = "https://discord.com/oauth2/authorize?client_id=1526099169440301178";
-
-/// How long quitting may wait for the last signal.
-const QUIT_WITHIN: Duration = Duration::from_millis(300);
 
 /// What decides whether a run may speak for the person at all.
 #[derive(Clone, Copy, Debug)]
@@ -46,7 +44,7 @@ impl Run {
     }
 }
 
-/// What the server is told of `state`.
+/// What the bot is told of `state`, if it asks.
 fn snapshot(state: &MediaState) -> Snapshot {
     let Some(track) = state.track.as_ref().filter(|t| state.audible && shareable(t)) else {
         return Snapshot::STOPPED;
@@ -81,7 +79,7 @@ fn shareable(track: &MediaTrack) -> bool {
 pub struct Scbot(Option<Rc<Reporter>>);
 
 impl Scbot {
-    /// The Settings switch, and the signal when this run may send it.
+    /// The Settings switch, and the connection when this run may have it.
     pub fn install(ui: &crate::AppWindow, prefs: &Arc<Prefs>, services: Option<&Arc<Services>>, run: Run) -> Self {
         let reporter = services.filter(|_| run.may_share()).and_then(|s| {
             let login = s.official();
@@ -97,6 +95,7 @@ impl Scbot {
                 r.set_enabled(on);
             }
         });
+        ACTIVE.with(|a| *a.borrow_mut() = reporter.as_ref().map(Rc::downgrade).unwrap_or_default());
         Self(reporter)
     }
 
@@ -111,25 +110,31 @@ impl Scbot {
         }
     }
 
-    /// The event loop ended: the last signal goes out beside the rest of the exit.
-    pub fn begin_quit(&self) {
+    /// The event loop ended.
+    pub fn quit(&self) {
         if let Some(r) = &self.0 {
-            r.begin_quit();
+            r.quit();
         }
     }
+}
 
-    pub fn finish_quit(&self) {
-        if let Some(r) = &self.0 {
-            r.finish_quit(QUIT_WITHIN);
-        }
+thread_local! {
+    /// The app's one, for the Add to Discord actions.
+    static ACTIVE: RefCell<Weak<Reporter>> = const { RefCell::new(Weak::new()) };
+}
+
+/// Discord's page is being opened: the account may be linked in a moment.
+pub fn adding() {
+    if let Some(r) = ACTIVE.with(|a| a.borrow().upgrade()) {
+        r.nudge();
     }
 }
 
 struct Session(Rc<Reporter>);
 
 impl MediaSession for Session {
-    fn publish(&self, state: &MediaState, seeked: bool) {
-        self.0.publish(snapshot(state), seeked);
+    fn publish(&self, state: &MediaState, _seeked: bool) {
+        self.0.publish(snapshot(state));
     }
 }
 
@@ -234,6 +239,8 @@ mod tests {
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+    use std::time::Duration;
+
     use slint::platform::{PointerEventButton, WindowEvent};
     use slint::LogicalPosition;
 

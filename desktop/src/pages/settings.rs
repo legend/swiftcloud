@@ -295,7 +295,10 @@ impl Navigator {
             AddAccount => self.sheet_action("add-account"),
             OpenOnSoundCloud => self.open_profile_link(),
             Settings => self.open_settings(),
-            AddScbot => self.open_link(Some(crate::scbot::ADD_URL.to_string())),
+            AddScbot => {
+                crate::scbot::adding();
+                self.open_link(Some(crate::scbot::ADD_URL.to_string()))
+            }
             Reconnect => self.sheet(1),
             SignOut => self.sheet_action("sign-out"),
         }
@@ -434,7 +437,10 @@ impl Navigator {
                 }
             }
             "whats-new" => self.open_link(Some(RELEASES.to_string())),
-            "add-scbot" => self.open_link(Some(crate::scbot::ADD_URL.to_string())),
+            "add-scbot" => {
+                crate::scbot::adding();
+                self.open_link(Some(crate::scbot::ADD_URL.to_string()))
+            }
             "report-problem" => self.open_link(Some(report_url())),
             "show-log" => match swiftcloud_core::applog::path() {
                 Some(path) => {

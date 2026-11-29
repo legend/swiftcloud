@@ -1901,14 +1901,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     slint::run_event_loop()?;
     #[cfg(target_os = "macos")]
     drop(active_timer);
-    scbot.begin_quit();
+    scbot.quit();
     capture::flush_now();
     appearance::finish();
     player.save_now();
     if listening {
         signin::cleanup();
     }
-    scbot.finish_quit();
     // Last: a downloaded update replaces this install (and, after Restart, starts).
     updater.at_quit();
     #[cfg(target_os = "macos")]

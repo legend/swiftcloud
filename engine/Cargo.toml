@@ -22,6 +22,9 @@ ureq = { version = "2.12", default-features = false, features = ["tls", "gzip"] 
 # The locked browsers hand their cookies over their own debug protocol (a loopback
 # websocket): handshake only, no TLS needed on 127.0.0.1.
 tungstenite = { version = "0.26", default-features = false, features = ["handshake"] }
+# TLS for the scbot connection, the same as ureq's (already in the tree through it).
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"

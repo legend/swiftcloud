@@ -1,37 +1,54 @@
-//! The now-playing signal: what this app is playing and where in the track, told to scbot
-//! (the project's Discord bot), whose `/sc` shows a person's latest play. The protocol is in
-//! docs/ENDPOINTS.md: a small POST to the auth broker's host, which looks the track up
-//! itself and forgets the entry 90 s after its last signal.
+//! What plays, when scbot asks. scbot is the project's Discord bot; its `/sc` shows a
+//! person's latest play. While something plays, and only if the account is linked to scbot,
+//! the app holds one WebSocket to the auth broker's host open. Nothing is said on it but the
+//! bot's question and our answer (docs/ENDPOINTS.md): what someone plays leaves the computer
+//! when their `/sc` needs it, and otherwise not.
 //!
-//! [`Pacer`] decides when to tell what (pure: the clock is passed in); [`Reporter`] runs it
-//! on a thread of its own. Callers only post the latest state: nothing here waits on the
-//! network while holding what they need. The connection's access token goes in the header of
-//! that one request, never in its address, never after a redirect and never into the log.
+//! [`Policy`] decides when to be connected (pure: the clock is passed in); [`Reporter`] runs
+//! it on a thread of its own, with a second one blocked in the connection's read. The
+//! connection's access token goes in the header of the request that opens it, never in its
+//! address, never anywhere else and never into the log.
 
-use std::sync::mpsc::{channel, Receiver};
+use std::hash::{BuildHasher, Hasher};
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpStream, ToSocketAddrs};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+use serde::Deserialize;
 use serde_json::{json, Value};
+use tungstenite::client::IntoClientRequest;
+use tungstenite::http::HeaderValue;
+use tungstenite::protocol::WebSocketConfig;
+use tungstenite::{HandshakeError, Message, WebSocket};
 
 use crate::auth::OfficialSession;
 
-/// While playing, the position is told again this often.
-pub const HEARTBEAT: Duration = Duration::from_secs(30);
-/// A seek waits this long for the next one (dragging the waveform sends many).
-pub const SEEK_SETTLE: Duration = Duration::from_secs(1);
-/// Between two signals (skipping through a list): the latest wins.
-pub const MIN_GAP: Duration = Duration::from_secs(1);
-/// The server forgets an entry this long after its last signal.
-pub const SERVER_KEEPS: Duration = Duration::from_secs(90);
+const PROTOCOL: &str = "swiftcloud-rpc.1";
+/// A pause this long ends the connection (it answers "paused" until then).
+pub const PAUSE_KEEPS: Duration = Duration::from_secs(600);
+/// So does a stop, or a track that isn't told (a local file between two others).
+pub const STOP_KEEPS: Duration = Duration::from_secs(60);
+/// An account that isn't linked to scbot is looked up again this often, while playing.
+pub const RECHECK: Duration = Duration::from_secs(1800);
+/// After "Add to Discord" was clicked, for a while: this often.
+pub const NUDGED_RECHECK: Duration = Duration::from_secs(120);
+pub const NUDGE: Duration = Duration::from_secs(600);
+/// Nobody to speak for, or only with a token that was refused.
+pub const NO_TOKEN: Duration = Duration::from_secs(300);
 /// The first wait after a failure; each further one doubles it.
 pub const BACKOFF: Duration = Duration::from_secs(30);
-pub const BACKOFF_CAP: Duration = Duration::from_secs(300);
-/// A position this far (ms) from what the server extrapolates is told again, at most this
-/// often (playback that stalled to buffer).
-const DRIFT_MS: i64 = 3_000;
-const DRIFT_EVERY: Duration = Duration::from_secs(10);
+pub const BACKOFF_CAP: Duration = Duration::from_secs(600);
+/// A lost connection comes back within this (spread out: a restarted bot loses them all).
+pub const RECONNECT: Duration = Duration::from_secs(30);
+/// One that held this long wasn't a failure.
+const HELD: Duration = Duration::from_secs(60);
+/// The bot pings every 60 s: silence this long means it's gone.
+const SILENCE: Duration = Duration::from_secs(200);
 const TIMEOUT: Duration = Duration::from_secs(5);
+
+const CLOSE_UNLINKED: u16 = 4003;
+const CLOSE_REPLACED: u16 = 4008;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
@@ -52,15 +69,13 @@ pub struct Snapshot {
 impl Snapshot {
     pub const STOPPED: Snapshot = Snapshot { track_id: 0, position_ms: 0, duration_ms: 0, state: State::Stopped };
 
-    /// The request's body.
-    pub fn body(&self) -> Value {
+    fn body(&self) -> Value {
         let state = match self.state {
             State::Playing => "playing",
             State::Paused => "paused",
             State::Stopped => "stopped",
         };
         json!({
-            "v": 1,
             "trackId": self.track_id,
             "positionMs": self.position_ms,
             "durationMs": self.duration_ms,
@@ -80,7 +95,7 @@ impl Snapshot {
     }
 }
 
-/// Where the signal goes: the broker's host (never its path). None unless it is https, or
+/// Where the connection goes: the broker's host (never its path). None unless it is https, or
 /// this computer (a mock, a dead address): the token doesn't travel in the clear.
 pub fn endpoint(broker: &str) -> Option<String> {
     let url = url::Url::parse(broker).ok()?;
@@ -89,135 +104,152 @@ pub fn endpoint(broker: &str) -> Option<String> {
         url::Host::Ipv4(ip) => ip.is_loopback(),
         url::Host::Ipv6(ip) => ip.is_loopback(),
     };
-    (url.scheme() == "https" || (url.scheme() == "http" && local))
-        .then(|| format!("{}/swiftcloud/now-playing", url.origin().ascii_serialization()))
+    let origin = url.origin().ascii_serialization();
+    match url.scheme() {
+        "https" => Some(format!("wss{}/swiftcloud/rpc", origin.strip_prefix("https")?)),
+        "http" if local => Some(format!("ws{}/swiftcloud/rpc", origin.strip_prefix("http")?)),
+        _ => None,
+    }
 }
 
-/// How a signal went.
+/// Why there is no connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome {
-    Sent,
-    /// 401 / 403: this token isn't offered again.
-    Refused(u16),
-    /// Nobody to speak for: not connected, or only with a token that was refused.
+pub enum Refusal {
+    /// The account isn't linked to scbot (403, or the link ended).
+    NotLinked,
+    /// 401: this token isn't offered again.
+    BadToken,
+    /// Nobody to speak for, or only with a token that was refused.
     NoToken,
+    /// This bot doesn't know the connection (404), or enough others have the account's places.
+    NotHere,
     /// No answer, or one that isn't a yes. `status` 0: none came.
-    Failed {
-        status: u16,
-        retry_after: Option<Duration>,
-    },
+    Failed { status: u16 },
+    /// It was there and went away.
+    Lost,
 }
 
-/// Decides what is told when. Fed with every state the player publishes (`observe`), asked
-/// when the next signal is due (`due`) and for it (`take`), told how it went (`outcome`).
-pub struct Pacer {
+/// Decides when to be connected. Fed with every state the player publishes.
+pub struct Policy {
     enabled: bool,
-    seen: Option<(Snapshot, Instant)>,
-    /// What the server was last told, and when.
-    told: Option<(Snapshot, Instant)>,
-    /// The server may be holding an entry since then (a signal that landed, or might have).
-    live: Option<Instant>,
-    /// A track, play or pause change to tell, and when it came.
-    change: Option<Instant>,
-    /// A seek (or drift) to tell, not before then.
-    jump: Option<Instant>,
-    blocked_until: Option<Instant>,
+    seen: (Snapshot, Instant),
+    /// When `seen`'s state began.
+    since: Instant,
+    /// When the connection (or the attempt at one) began.
+    open: Option<Instant>,
+    next_try: Instant,
+    /// The last word was "not linked".
+    unlinked: bool,
+    nudged_until: Option<Instant>,
     failures: u32,
 }
 
-impl Pacer {
-    pub fn new(enabled: bool) -> Self {
-        Self { enabled, seen: None, told: None, live: None, change: None, jump: None, blocked_until: None, failures: 0 }
+impl Policy {
+    pub fn new(enabled: bool, now: Instant) -> Self {
+        Self {
+            enabled,
+            seen: (Snapshot::STOPPED, now),
+            since: now,
+            open: None,
+            next_try: now,
+            unlinked: false,
+            nudged_until: None,
+            failures: 0,
+        }
+    }
+
+    /// The player's state now. Says whether anything but the position changed.
+    pub fn observe(&mut self, now: Instant, snap: Snapshot) -> bool {
+        let changed = self.seen.0.state != snap.state;
+        if changed {
+            self.since = now;
+        }
+        self.seen = (snap, now);
+        changed
     }
 
     pub fn set_enabled(&mut self, on: bool, now: Instant) {
-        if on != self.enabled {
-            self.enabled = on;
-            self.change = on.then_some(now);
+        if on && !self.enabled {
+            self.fresh(now);
+        }
+        self.enabled = on;
+    }
+
+    /// "Add to Discord": the account may be linked in a moment.
+    pub fn nudge(&mut self, now: Instant) {
+        self.nudged_until = Some(now + NUDGE);
+        if self.unlinked {
+            self.next_try = self.next_try.min(now + NUDGED_RECHECK);
         }
     }
 
-    /// The player's state now. `seeked`: the position jumped.
-    pub fn observe(&mut self, now: Instant, snap: Snapshot, seeked: bool) {
-        let before = self.seen.replace((snap, now));
-        if before.is_none_or(|(b, _)| (b.track_id, b.state) != (snap.track_id, snap.state)) {
-            self.change = Some(now);
-            self.jump = None;
-        } else if seeked {
-            self.jump = Some(now + SEEK_SETTLE);
-        } else if let (None, Some((told, at))) = (self.jump, self.told) {
-            let expected = told.after(now.saturating_duration_since(at));
-            let off = (expected.position_ms - snap.position_ms).abs() > DRIFT_MS
-                || (told.duration_ms - snap.duration_ms).abs() > DRIFT_MS;
-            if off && (told.track_id, told.state) == (snap.track_id, snap.state) {
-                self.jump = Some((now + SEEK_SETTLE).max(at + DRIFT_EVERY));
-            }
+    /// Another account (or none) is in: what was found out about the last one is void.
+    pub fn account_changed(&mut self, now: Instant) {
+        self.open = None;
+        self.fresh(now);
+    }
+
+    fn fresh(&mut self, now: Instant) {
+        self.next_try = now;
+        self.unlinked = false;
+        self.failures = 0;
+    }
+
+    /// Until when a connection that is open stays (None: while this lasts).
+    fn ends(&self) -> Option<Instant> {
+        match self.seen.0.state {
+            State::Playing => None,
+            State::Paused => Some(self.since + PAUSE_KEEPS),
+            State::Stopped => Some(self.since + STOP_KEEPS),
         }
     }
 
-    fn wanted(&self) -> Snapshot {
-        self.seen.filter(|_| self.enabled).map_or(Snapshot::STOPPED, |(s, _)| s)
+    pub fn should_open(&self, now: Instant) -> bool {
+        // A track that never played here isn't a reason (the launch's restored one).
+        self.enabled && self.open.is_none() && self.seen.0.state == State::Playing && now >= self.next_try
     }
 
-    /// When the next signal goes out (None: nothing to tell until something changes).
+    pub fn should_close(&self, now: Instant) -> bool {
+        self.open.is_some() && (!self.enabled || self.ends().is_some_and(|at| now >= at))
+    }
+
+    /// When to look again (None: when something changes).
     pub fn due(&self) -> Option<Instant> {
-        let at = match self.wanted().state {
-            // Something was told: take it back now, whatever the waits say (one request).
-            State::Stopped => return self.live,
-            // A track that never played here isn't told (the launch's restored one).
-            State::Paused if self.live.is_none() => return None,
-            State::Paused => [self.change, self.jump].into_iter().flatten().min(),
-            State::Playing => {
-                let beat = self.told.map(|(_, at)| at + HEARTBEAT).or(self.seen.map(|(_, at)| at));
-                [self.change, self.jump, beat].into_iter().flatten().min()
-            }
-        }?;
-        let gap = self.told.map(|(_, at)| at + MIN_GAP);
-        Some([gap, self.blocked_until].into_iter().flatten().fold(at, Instant::max))
+        match self.open {
+            Some(_) => self.ends(),
+            None => (self.enabled && self.seen.0.state == State::Playing).then_some(self.next_try),
+        }
     }
 
-    /// The signal to send now, if one is due.
-    pub fn take(&mut self, now: Instant) -> Option<Snapshot> {
-        if self.due()? > now {
-            return None;
-        }
-        self.change = None;
-        self.jump = None;
-        if self.wanted().state == State::Stopped {
-            let kept = self.live.take().is_some_and(|at| now.saturating_duration_since(at) < SERVER_KEEPS);
-            self.told = None;
-            return kept.then_some(Snapshot::STOPPED);
-        }
-        let snap = self.seen.map(|(s, at)| s.after(now.saturating_duration_since(at)))?;
-        self.told = Some((snap, now));
-        Some(snap)
+    pub fn opening(&mut self, now: Instant) {
+        self.open = Some(now);
     }
 
-    /// How a playing or paused signal went (a stop is tried once: the server forgets by
-    /// itself).
-    pub fn outcome(&mut self, now: Instant, outcome: Outcome) {
-        match outcome {
-            Outcome::Sent => {
-                self.live = Some(now);
-                self.blocked_until = None;
-                self.failures = 0;
+    pub fn opened(&mut self) {
+        self.unlinked = false;
+    }
+
+    /// We ended it.
+    pub fn closed(&mut self) {
+        self.open = None;
+    }
+
+    /// It couldn't be opened, or ended. `spread` (0…1) keeps everyone from coming back at once.
+    pub fn refused(&mut self, now: Instant, why: Refusal, spread: f64) {
+        let held = self.open.take().is_some_and(|at| now.saturating_duration_since(at) >= HELD);
+        self.unlinked = why == Refusal::NotLinked;
+        let failed = matches!(why, Refusal::Failed { .. }) || (why == Refusal::Lost && !held);
+        self.failures = if failed { self.failures + 1 } else { 0 };
+        let wait = match why {
+            Refusal::NotLinked if self.nudged_until.is_some_and(|t| now < t) => NUDGED_RECHECK,
+            Refusal::NotLinked | Refusal::NotHere => RECHECK,
+            Refusal::BadToken | Refusal::NoToken => NO_TOKEN,
+            Refusal::Lost if held => RECONNECT.mul_f64(spread),
+            Refusal::Lost | Refusal::Failed { .. } => {
+                (BACKOFF * (1 << (self.failures - 1).min(8))).min(BACKOFF_CAP).mul_f64(1.0 + spread / 4.0)
             }
-            Outcome::NoToken | Outcome::Refused(_) => {
-                self.forget(now);
-                self.blocked_until = Some(now + HEARTBEAT);
-            }
-            Outcome::Failed { status, retry_after } => {
-                if status == 0 {
-                    // It may have arrived all the same.
-                    self.live = Some(now);
-                }
-                self.failures += 1;
-                let backoff = BACKOFF * (1 << (self.failures - 1).min(8));
-                let wait = backoff.max(retry_after.unwrap_or_default()).min(BACKOFF_CAP);
-                self.blocked_until = Some(now + wait);
-                self.change = Some(now);
-            }
-        }
+        };
+        self.next_try = now + wait;
     }
 
     /// Failures in a row.
@@ -225,24 +257,16 @@ impl Pacer {
         self.failures
     }
 
-    /// Another account (or none) is in: a wait for a token is over, a failing server's isn't.
-    pub fn account_changed(&mut self, now: Instant) {
-        self.forget(now);
-        if self.failures == 0 {
-            self.blocked_until = None;
+    /// The answer to "what's playing?".
+    pub fn answer(&self, now: Instant) -> Snapshot {
+        match (self.enabled, self.seen.0.state) {
+            (false, _) | (_, State::Stopped) => Snapshot::STOPPED,
+            _ => self.seen.0.after(now.saturating_duration_since(self.seen.1)),
         }
-    }
-
-    /// The server holds nothing of ours: what plays is told again from scratch.
-    fn forget(&mut self, now: Instant) {
-        self.live = None;
-        self.told = None;
-        self.jump = None;
-        self.change = Some(now);
     }
 }
 
-/// Whom the signal speaks for (`OfficialSession`; tests: a stand-in).
+/// Whom the connection speaks for (`OfficialSession`; tests: a stand-in).
 pub trait Login: Send + Sync {
     /// The connected account, without any request.
     fn account(&self) -> Option<i64>;
@@ -260,200 +284,309 @@ impl Login for OfficialSession {
     }
 }
 
+/// The connection now open: whose, and the socket to end it by.
+struct Live {
+    id: u64,
+    account: i64,
+    tcp: TcpStream,
+}
+
 struct Inbox {
-    pacer: Pacer,
+    policy: Policy,
+    live: Option<Live>,
+    /// How connection `id` ended, from its reader.
+    ended: Option<(u64, Refusal)>,
     account_event: bool,
     quitting: bool,
 }
 
+impl Inbox {
+    fn hang_up(&mut self) {
+        if let Some(live) = self.live.take() {
+            let _ = live.tcp.shutdown(Shutdown::Both);
+        }
+    }
+}
+
 type Shared = (Mutex<Inbox>, Condvar);
 
-/// The worker: tells the server what the pacer says, on its own thread.
+/// The worker: holds the connection the policy wants, on its own thread.
 pub struct Reporter {
     shared: Arc<Shared>,
-    done: Receiver<()>,
-    quit_at: std::cell::Cell<Option<Instant>>,
 }
 
 impl Reporter {
     /// `url`: `endpoint`'s.
     pub fn start(url: String, login: Arc<dyn Login>, enabled: bool) -> Self {
-        let inbox = Inbox { pacer: Pacer::new(enabled), account_event: false, quitting: false };
+        let inbox = Inbox {
+            policy: Policy::new(enabled, Instant::now()),
+            live: None,
+            ended: None,
+            account_event: false,
+            quitting: false,
+        };
         let shared: Arc<Shared> = Arc::new((Mutex::new(inbox), Condvar::new()));
-        let (tx, done) = channel();
         let theirs = shared.clone();
-        let _ = std::thread::Builder::new().name("swiftcloud-scbot".into()).spawn(move || {
-            run(&theirs, &Sender::new(url, login));
-            let _ = tx.send(());
-        });
-        Self { shared, done, quit_at: std::cell::Cell::new(None) }
+        let _ = std::thread::Builder::new().name("swiftcloud-scbot".into()).spawn(move || run(&theirs, &url, &*login));
+        Self { shared }
     }
 
-    fn post(&self, f: impl FnOnce(&mut Inbox, Instant)) {
+    /// `f` says whether the worker needs to hear of it.
+    fn post(&self, f: impl FnOnce(&mut Inbox, Instant) -> bool) {
         let (lock, wake) = &*self.shared;
-        let mut s = lock.lock().unwrap();
-        let before = s.pacer.due();
-        f(&mut s, Instant::now());
-        // A playback tick changes nothing: the worker sleeps on.
-        if s.pacer.due() != before || s.account_event || s.quitting {
+        if f(&mut lock.lock().unwrap(), Instant::now()) {
             wake.notify_one();
         }
     }
 
-    pub fn publish(&self, snap: Snapshot, seeked: bool) {
-        self.post(|s, now| s.pacer.observe(now, snap, seeked));
+    pub fn publish(&self, snap: Snapshot) {
+        // A playback tick changes nothing: the worker sleeps on.
+        self.post(|s, now| s.policy.observe(now, snap));
     }
 
-    /// Off: the server is told to forget.
+    /// Off: the connection ends, and nothing is answered from here on.
     pub fn set_enabled(&self, on: bool) {
-        self.post(|s, now| s.pacer.set_enabled(on, now));
+        self.post(|s, now| {
+            s.policy.set_enabled(on, now);
+            true
+        });
     }
 
-    /// A sign-in, sign-out or switch may have happened: the one who was spoken for is told
-    /// stopped, with their own token.
+    /// A sign-in, sign-out or switch may have happened.
     pub fn account_changed(&self) {
-        self.post(|s, _| s.account_event = true);
+        self.post(|s, _| {
+            s.account_event = true;
+            true
+        });
     }
 
-    /// The app is closing: the stop goes out while the rest of the exit runs.
-    pub fn begin_quit(&self) {
-        if self.quit_at.get().is_none() {
-            self.quit_at.set(Some(Instant::now()));
-            self.post(|s, now| {
-                s.pacer.set_enabled(false, now);
-                s.quitting = true;
-            });
-        }
+    /// "Add to Discord" was clicked.
+    pub fn nudge(&self) {
+        self.post(|s, now| {
+            s.policy.nudge(now);
+            true
+        });
     }
 
-    /// Waits for `begin_quit`'s stop, until at most `within` after it.
-    pub fn finish_quit(&self, within: Duration) {
-        self.begin_quit();
-        let spent = self.quit_at.get().map_or(Duration::ZERO, |at| at.elapsed());
-        let _ = self.done.recv_timeout(within.saturating_sub(spent));
+    /// The app is closing (the system would end the connection anyway).
+    pub fn quit(&self) {
+        self.post(|s, _| {
+            s.quitting = true;
+            s.hang_up();
+            true
+        });
     }
 }
 
 impl Drop for Reporter {
     fn drop(&mut self) {
-        self.begin_quit();
+        self.quit();
     }
 }
 
-fn run(shared: &Shared, sender: &Sender) {
-    let (lock, wake) = shared;
-    // Whose entry the server holds, and the token that put it there (it takes it back).
-    let mut carrier: Option<(i64, String)> = None;
+fn run(shared: &Arc<Shared>, url: &str, login: &dyn Login) {
+    let (lock, wake) = &**shared;
     let mut refused: Option<String> = None;
+    let mut account = login.account();
+    let mut id = 0;
     let mut s = lock.lock().unwrap();
-    loop {
-        let now = Instant::now();
+    while !s.quitting {
         if std::mem::take(&mut s.account_event) {
-            let current = sender.login.account();
-            if carrier.as_ref().map(|(a, _)| *a) != current {
-                s.pacer.account_changed(now);
-                if let Some((_, token)) = carrier.take() {
-                    drop(s);
-                    sender.send(&token, &Snapshot::STOPPED);
-                    s = lock.lock().unwrap();
-                    continue;
-                }
+            // Never under the lock: the session may be busy renewing a token, and the UI
+            // thread publishes through this one.
+            drop(s);
+            let current = login.account();
+            s = lock.lock().unwrap();
+            if current != account || s.live.as_ref().is_some_and(|l| Some(l.account) != current) {
+                account = current;
+                s.hang_up();
+                s.policy.account_changed(Instant::now());
             }
         }
-        if let Some(snap) = s.pacer.take(now) {
+        if let Some((ended, why)) = s.ended.take() {
+            // One we hung up on says so too; that was no failure.
+            if s.live.as_ref().is_some_and(|l| l.id == ended) {
+                s.live = None;
+                settle(&mut s, why);
+            }
+        }
+        let now = Instant::now();
+        if s.policy.should_close(now) {
+            s.hang_up();
+            s.policy.closed();
+        }
+        if s.policy.should_open(now) {
+            s.policy.opening(now);
             drop(s);
-            let outcome = if snap.state == State::Stopped {
-                if let Some((_, token)) = carrier.take() {
-                    sender.send(&token, &snap);
-                }
-                None
-            } else {
-                Some(sender.tell(&snap, &mut carrier, &mut refused))
-            };
-            s = lock.lock().unwrap();
-            if let Some(o) = outcome {
-                s.pacer.outcome(Instant::now(), o);
-                // One line per streak, saying only what came back.
-                match o {
-                    Outcome::Failed { status, .. } if s.pacer.failures() == 1 => {
-                        crate::diag!("[scbot] now playing didn't get through (status {status}): trying less often");
+            let result = match login.token() {
+                Some((_, token)) if refused.as_ref() == Some(&token) => Err(Refusal::NoToken),
+                None => Err(Refusal::NoToken),
+                Some((who, token)) => connect(url, &token).map(|c| (who, c)).inspect_err(|e| {
+                    if *e == Refusal::BadToken {
+                        refused = Some(token);
                     }
-                    Outcome::Refused(status) => crate::diag!("[scbot] now playing was refused ({status})"),
-                    _ => {}
+                }),
+            };
+            let current = login.account();
+            s = lock.lock().unwrap();
+            match result {
+                // A switch during the attempt: the event that says so is in the inbox.
+                Ok((who, (socket, tcp))) if current == Some(who) && !s.quitting => {
+                    id += 1;
+                    s.policy.opened();
+                    s.live = Some(Live { id, account: who, tcp });
+                    let theirs = shared.clone();
+                    let reader = std::thread::Builder::new().name("swiftcloud-scbot-read".into());
+                    if reader.spawn(move || read(&theirs, id, socket)).is_err() {
+                        s.hang_up();
+                        settle(&mut s, Refusal::Failed { status: 0 });
+                    }
                 }
+                Ok(_) => settle(&mut s, Refusal::NoToken),
+                Err(why) => settle(&mut s, why),
             }
             continue;
         }
-        if s.quitting {
-            return;
-        }
-        s = match s.pacer.due() {
+        // Whatever was posted since the checks above was posted before this wait.
+        s = match s.policy.due() {
             Some(at) => wake.wait_timeout(s, at.saturating_duration_since(Instant::now())).unwrap().0,
             None => wake.wait(s).unwrap(),
         };
     }
+    s.hang_up();
 }
 
-struct Sender {
-    agent: ureq::Agent,
-    url: String,
-    login: Arc<dyn Login>,
+fn settle(s: &mut Inbox, why: Refusal) {
+    s.policy.refused(Instant::now(), why, spread());
+    // One line per streak, saying only what came back.
+    match why {
+        Refusal::Failed { status } if s.policy.failures() == 1 => {
+            crate::diag!("[scbot] no connection (status {status}): trying less often");
+        }
+        Refusal::NotLinked => crate::diag!("[scbot] the account isn't linked to scbot"),
+        Refusal::BadToken => crate::diag!("[scbot] the login was refused"),
+        _ => {}
+    }
 }
 
-impl Sender {
-    fn new(url: String, login: Arc<dyn Login>) -> Self {
-        // Redirects aren't followed: the token is for this host alone.
-        let agent = ureq::AgentBuilder::new()
-            .timeout_connect(TIMEOUT)
-            .timeout(TIMEOUT)
-            .redirects(0)
-            .user_agent(crate::api::USER_AGENT)
-            .build();
-        Self { agent, url, login }
-    }
+/// 0…1, different each time.
+fn spread() -> f64 {
+    let n = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    n as f64 / u64::MAX as f64
+}
 
-    fn tell(&self, snap: &Snapshot, carrier: &mut Option<(i64, String)>, refused: &mut Option<String>) -> Outcome {
-        let login = self.login.token();
-        // Someone else (or nobody) is in now: the entry of the one before goes first.
-        if let Some((_, token)) = carrier.take_if(|(a, _)| Some(*a) != login.as_ref().map(|(b, _)| *b)) {
-            self.send(&token, &Snapshot::STOPPED);
-        }
-        let Some((account, token)) = login else { return Outcome::NoToken };
-        if refused.as_ref() == Some(&token) {
-            return Outcome::NoToken;
-        }
-        let outcome = self.send(&token, snap);
-        match outcome {
-            Outcome::Refused(_) => {
-                *carrier = None;
-                *refused = Some(token);
-            }
-            Outcome::Sent | Outcome::Failed { status: 0, .. } => *carrier = Some((account, token)),
-            _ => {}
-        }
-        outcome
+/// The reader's thread: answers what the bot asks until the connection ends.
+fn read(shared: &Shared, id: u64, mut socket: WebSocket<Box<dyn Stream>>) {
+    #[derive(Deserialize)]
+    struct Ask {
+        v: u32,
+        id: i64,
+        method: String,
     }
+    let (lock, wake) = shared;
+    let why = loop {
+        match socket.read() {
+            Ok(Message::Text(text)) => {
+                let Ok(ask) = serde_json::from_str::<Ask>(&text) else { continue };
+                if (ask.v, ask.method.as_str()) != (1, "now-playing") {
+                    continue;
+                }
+                let answer = {
+                    let s = lock.lock().unwrap();
+                    // Hung up on: nothing more is said on it.
+                    if s.quitting || s.live.as_ref().is_none_or(|l| l.id != id) {
+                        break Refusal::Lost;
+                    }
+                    // Maybe another account by now; the worker is about to find out.
+                    if s.account_event {
+                        continue;
+                    }
+                    s.policy.answer(Instant::now())
+                };
+                let body = json!({"v": 1, "id": ask.id, "result": answer.body()}).to_string();
+                if socket.send(Message::text(body)).is_err() {
+                    break Refusal::Lost;
+                }
+            }
+            Ok(Message::Close(frame)) => {
+                let _ = socket.flush();
+                break match frame.map(|f| u16::from(f.code)) {
+                    Some(CLOSE_UNLINKED) => Refusal::NotLinked,
+                    Some(CLOSE_REPLACED) => Refusal::NotHere,
+                    _ => Refusal::Lost,
+                };
+            }
+            // Pings are answered by the next read.
+            Ok(_) => {}
+            Err(_) => break Refusal::Lost,
+        }
+    };
+    let mut s = lock.lock().unwrap();
+    // A later connection's end isn't overwritten by an earlier one's.
+    if s.live.as_ref().is_some_and(|l| l.id == id) {
+        s.ended = Some((id, why));
+        wake.notify_one();
+    }
+}
 
-    fn send(&self, token: &str, snap: &Snapshot) -> Outcome {
-        let result = self
-            .agent
-            .post(&self.url)
-            .set("Authorization", &format!("OAuth {token}"))
-            .set("Content-Type", "application/json")
-            .send_bytes(&serde_json::to_vec(&snap.body()).expect("json"));
-        let (status, retry_after) = match &result {
-            Ok(r) => (r.status(), None),
-            Err(ureq::Error::Status(code, r)) => {
-                (*code, r.header("Retry-After").and_then(|v| v.trim().parse().ok()).map(Duration::from_secs))
-            }
-            Err(ureq::Error::Transport(_)) => (0, None),
-        };
-        match status {
-            200..=299 => Outcome::Sent,
-            401 | 403 => Outcome::Refused(status),
-            _ => Outcome::Failed { status, retry_after },
+trait Stream: Read + Write + Send {}
+impl<T: Read + Write + Send> Stream for T {}
+
+type Connection = (WebSocket<Box<dyn Stream>>, TcpStream);
+
+/// Opens the connection. A redirect is an answer that isn't a yes: the token is for this host
+/// alone.
+fn connect(url: &str, token: &str) -> Result<Connection, Refusal> {
+    let failed = Refusal::Failed { status: 0 };
+    let address = url::Url::parse(url).map_err(|_| failed)?;
+    let host = address.host_str().ok_or(failed)?.trim_matches(['[', ']']).to_string();
+    let port = address.port_or_known_default().ok_or(failed)?;
+    let tcp = (host.as_str(), port)
+        .to_socket_addrs()
+        .map_err(|_| failed)?
+        .find_map(|a| TcpStream::connect_timeout(&a, TIMEOUT).ok())
+        .ok_or(failed)?;
+    let _ = tcp.set_nodelay(true);
+    tcp.set_read_timeout(Some(TIMEOUT)).map_err(|_| failed)?;
+    tcp.set_write_timeout(Some(TIMEOUT)).map_err(|_| failed)?;
+    let handle = tcp.try_clone().map_err(|_| failed)?;
+    let stream: Box<dyn Stream> = match address.scheme() {
+        "wss" => Box::new(tls(&host, tcp).ok_or(failed)?),
+        _ => Box::new(tcp),
+    };
+    let mut request = url.into_client_request().map_err(|_| failed)?;
+    let mut auth = HeaderValue::from_str(&format!("OAuth {token}")).map_err(|_| Refusal::BadToken)?;
+    auth.set_sensitive(true);
+    request.headers_mut().insert("Authorization", auth);
+    request.headers_mut().insert("Sec-WebSocket-Protocol", HeaderValue::from_static(PROTOCOL));
+    request.headers_mut().insert("User-Agent", HeaderValue::from_static(crate::api::USER_AGENT));
+    let config = WebSocketConfig::default().max_message_size(Some(4096)).max_frame_size(Some(4096));
+    match tungstenite::client::client_with_config(request, stream, Some(config)) {
+        Ok((socket, _)) => {
+            handle.set_read_timeout(Some(SILENCE)).map_err(|_| failed)?;
+            Ok((socket, handle))
         }
+        Err(HandshakeError::Failure(tungstenite::Error::Http(r))) => Err(match r.status().as_u16() {
+            401 => Refusal::BadToken,
+            403 => Refusal::NotLinked,
+            404 => Refusal::NotHere,
+            status => Refusal::Failed { status },
+        }),
+        Err(_) => Err(failed),
     }
+}
+
+fn tls(host: &str, tcp: TcpStream) -> Option<rustls::StreamOwned<rustls::ClientConnection, TcpStream>> {
+    let roots = rustls::RootCertStore { roots: webpki_roots::TLS_SERVER_ROOTS.to_vec() };
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let config = rustls::ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .ok()?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let name = rustls::pki_types::ServerName::try_from(host.to_string()).ok()?;
+    let session = rustls::ClientConnection::new(Arc::new(config), name).ok()?;
+    Some(rustls::StreamOwned::new(session, tcp))
 }
 
 #[cfg(test)]
