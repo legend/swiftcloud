@@ -207,6 +207,18 @@ def flat_metrics(t):
 
 # ---------------------------------------------------------------- Slint
 
+def from_accent(value, t):
+    """The Slint expression for a colour that is the accent (or the accent at an opacity),
+    so it follows `Theme.accent-base`; None for any other colour."""
+    r, g, b, a = parse_hex(value)
+    if (r, g, b) != tuple(parse_hex(t["accent"]["accent"])[:3]):
+        return None
+    if a == 255:
+        return "accent-base"
+    # Slint cuts the alpha down to 8 bits: the fraction keeps it on the token's byte.
+    return f"accent-base.with-alpha({int(a)}.2 / 255)"
+
+
 def gen_slint(t):
     L = []
     w = L.append
@@ -227,6 +239,12 @@ def gen_slint(t):
     w("    /// macOS sidebar size (System Settings > Appearance): 1 small, 2 medium, 3 large.")
     w("    in-out property <int> sidebar-size-mode: 2;")
     w("")
+    w("    /// The theme colour (Settings > Appearance, src/appearance.rs): the app's own unless")
+    w("    /// one was chosen. Every accent below derives from it.")
+    w(f"    in-out property <color> accent-base: {t['accent']['accent'].lower()};")
+    w("    /// Text and symbols on an accent fill: dark on a light theme colour (Rust decides).")
+    w("    in-out property <color> on-accent: #ffffff;")
+    w("")
     w("    out property <string> font-family: \"SF Pro\";")
     w("")
     w("    // Spacing")
@@ -240,7 +258,10 @@ def gen_slint(t):
     light, dark = t["color"].get("light", {}), t["color"].get("dark", {})
     for k in sorted(set(light) | set(dark)):
         lv, dv = light.get(k, dark.get(k)), dark.get(k, light.get(k))
-        if lv == dv:
+        derived = from_accent(lv, t) if lv == dv else None
+        if derived:
+            w(f"    out property <color> {kebab(k)}: {derived};")
+        elif lv == dv:
             w(f"    out property <color> {kebab(k)}: {lv.lower()};")
         else:
             w(f"    out property <color> {kebab(k)}: dark ? {dv.lower()} : {lv.lower()};")
