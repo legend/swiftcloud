@@ -21,6 +21,7 @@ const AUTOPLAY: &str = "player.autoplay";
 const SKIP_SILENCE: &str = "player.skipSilence";
 const AUTO_UPDATES: &str = "updates.automatic";
 const DISCORD: &str = "discord.presence";
+const SCBOT_SHARE: &str = "scbot.share";
 const LIKES_SORT: &str = "likes.sort";
 const DOWNLOADS_ROOT: &str = "offline.root";
 const SEARCH_RECENT: &str = "search.recent";
@@ -121,6 +122,15 @@ impl Prefs {
 
     pub fn set_discord_presence(&self, on: bool) {
         self.set(DISCORD, Some(if on { "1" } else { "0" }));
+    }
+
+    /// Settings › Playback: tell scbot what's playing (on unless switched off).
+    pub fn scbot_share(&self) -> bool {
+        self.get(SCBOT_SHARE).is_none_or(|v| matches!(v.as_str(), "1" | "true" | "YES"))
+    }
+
+    pub fn set_scbot_share(&self, on: bool) {
+        self.set(SCBOT_SHARE, Some(if on { "1" } else { "0" }));
     }
 
     /// LikesView's `@AppStorage("likes.sort")`: the sort menu's index. The Mac app stores

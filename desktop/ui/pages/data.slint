@@ -482,6 +482,9 @@ export global Pages {
     in property <bool> discord-available;
     in-out property <bool> discord-presence: true;
     callback discord-toggled(bool);
+    /// Settings › Playback: tell scbot (its `/sc` on Discord) what's playing (src/scbot.rs).
+    in-out property <bool> scbot-share: true;
+    callback scbot-share-toggled(bool);
     /// Up Next is looking for similar tracks.
     in property <bool> finding-similar;
 

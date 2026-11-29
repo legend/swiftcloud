@@ -338,6 +338,7 @@ mod tests {
         MediaState {
             status: MediaStatus::Playing,
             track: Some(MediaTrack {
+                local: false,
                 id: 7,
                 title: "A".into(),
                 artist: "Someone".into(),

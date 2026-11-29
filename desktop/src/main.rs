@@ -108,6 +108,7 @@ mod reachability;
 mod reorder;
 #[cfg(test)]
 mod row_hover_tests;
+mod scbot;
 #[cfg(test)]
 mod scrollbar_tests;
 mod selection;
@@ -727,6 +728,7 @@ impl controller::View for BarView {
         let art_web = track.artwork.as_ref().filter(|r| art::is_remote(r)).map(|r| art::web_url(r));
         Some(media::MediaTrack {
             id: track.id,
+            local: track.local,
             title: track.title.clone(),
             artist: track.artist.clone(),
             album: track.genre.clone(),
@@ -1502,6 +1504,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(p) = &presence {
         sessions.push(Box::new(discord::Shared(p.clone())));
     }
+    let scbot = scbot::Scbot::install(
+        &ui,
+        &prefs,
+        services.as_ref(),
+        scbot::Run {
+            own_library: single_instance,
+            saves: may_save && database.as_ref().is_some_and(|d| d.can_save()),
+            parity: opts.parity,
+            staged: opts.state.is_some(),
+            null_audio: opts.null_audio,
+            mock: opts.api_base.is_some(),
+        },
+    );
+    sessions.extend(scbot.session());
     match sessions.len() {
         0 => {}
         1 => player.attach_media(sessions.pop().expect("one")),
@@ -1658,11 +1674,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 pages.likes_status_changed();
             }
         };
+        let scbot = scbot.clone();
         services::install_ui(move |event| match event {
             services::ServiceEvent::Library(lib) => reload(*lib),
             services::ServiceEvent::LikesSync(e) => likes_changed(&|l| l.apply(&e)),
             services::ServiceEvent::LikesReset => likes_changed(&|l| l.reset()),
-            other => pages.service_event(other),
+            other => {
+                scbot.service_event(&other);
+                pages.service_event(other)
+            }
         });
         let on_mac = s.clone();
         // macOS hands the link to the running app as an Apple event (url_scheme.rs).
@@ -1864,11 +1884,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     slint::run_event_loop()?;
     #[cfg(target_os = "macos")]
     drop(active_timer);
+    scbot.begin_quit();
     capture::flush_now();
     player.save_now();
     if listening {
         signin::cleanup();
     }
+    scbot.finish_quit();
     // Last: a downloaded update replaces this install (and, after Restart, starts).
     updater.at_quit();
     #[cfg(target_os = "macos")]

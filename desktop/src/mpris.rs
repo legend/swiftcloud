@@ -398,6 +398,7 @@ mod tests {
         assert!(changes(Some(&s.clone()), &s).is_empty());
         let before = s.clone();
         s.track = Some(MediaTrack {
+            local: false,
             id: 42,
             title: "T".into(),
             artist: "A".into(),

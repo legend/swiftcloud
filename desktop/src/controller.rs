@@ -63,6 +63,10 @@ pub trait Backend {
     fn preload(&mut self, _next: Option<i64>) {}
     /// The equalizer (None: off). Takes effect on what's playing.
     fn set_eq(&mut self, preset: Option<EqPreset>);
+    /// Whether anyone can hear it (the engine on an audio device).
+    fn audible(&self) -> bool {
+        false
+    }
     /// Skip the leading silence of a newly loaded track.
     fn set_skip_silence(&mut self, on: bool);
     /// Something the person must hear about (no device, no sound), once, as an error toast.
@@ -78,6 +82,7 @@ pub struct EngineBackend {
     /// Knows the imported local files and the downloads (neither needs an api-v2 page).
     resolver: Arc<StreamResolver>,
     events: Receiver<PlayerEvent>,
+    audible: bool,
     /// The follower the queue wants now, and tracks already fetched for it. The engine's
     /// `set_next` takes a whole `Track`, fetched off the UI thread; every `set_next` is
     /// sent while holding this lock, so a slow fetch can't replace a newer choice.
@@ -94,6 +99,7 @@ impl EngineBackend {
     /// `resolver` is built on the signed-in client; the download manager attaches to it to
     /// play downloads from disk.
     pub fn new(resolver: Arc<StreamResolver>, output: Output) -> Result<Self, String> {
+        let audible = matches!(output, Output::Device);
         let player = Player::new(resolver.clone(), output).map_err(|e| e.to_string())?;
         let (tx, rx) = channel();
         // On the engine thread: queue the event and wake the UI thread. The closure
@@ -103,11 +109,15 @@ impl EngineBackend {
                 let _ = slint::invoke_from_event_loop(wake);
             }
         });
-        Ok(Self { player, resolver, events: rx, next: Arc::default() })
+        Ok(Self { player, resolver, events: rx, audible, next: Arc::default() })
     }
 }
 
 impl Backend for EngineBackend {
+    fn audible(&self) -> bool {
+        self.audible
+    }
+
     fn apply(&mut self, effect: &Effect, _: &mut Vec<PlayerEvent>) {
         match *effect {
             // Fetches the track from api-v2 on the engine's loader thread.
@@ -727,7 +737,12 @@ impl Controller {
             ui.set_now(now);
         }
         if let Some(media) = &inner.media {
-            if inner.media_track.as_ref().is_none_or(|(row, _)| *row != current) {
+            // Another queue can put another track at the same row: compare ids too.
+            let id = t.current_id();
+            let stale = |(row, track): &(Option<usize>, Option<MediaTrack>)| {
+                *row != current || track.as_ref().is_some_and(|t| Some(t.id) != id)
+            };
+            if inner.media_track.as_ref().is_none_or(stale) {
                 inner.media_track = Some((current, inner.view.media_track(current)));
             }
             let track = inner.media_track.as_ref().and_then(|(_, t)| t.clone());
@@ -749,6 +764,7 @@ impl Controller {
                     Repeat::One => MediaRepeat::One,
                     Repeat::All => MediaRepeat::All,
                 },
+                audible: inner.backend.audible(),
             };
             media.publish(&state, std::mem::take(&mut inner.media_seeked));
         }
