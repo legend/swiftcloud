@@ -8,6 +8,8 @@
 #[derive(Clone, Debug, PartialEq)]
 pub struct MediaTrack {
     pub id: i64,
+    /// A file on this computer (its id is a hash of the file: it names no SoundCloud track).
+    pub local: bool,
     pub title: String,
     pub artist: String,
     /// The genre, which the Mac app's Now Playing shows as the album.
@@ -48,6 +50,8 @@ pub struct MediaState {
     pub volume: f64,
     pub shuffle: bool,
     pub repeat: MediaRepeat,
+    /// It really plays (the engine on an audio device, not the simulated transport).
+    pub audible: bool,
 }
 
 /// What the system asks for (media keys, the desktop's player controls): sent by Linux's MPRIS

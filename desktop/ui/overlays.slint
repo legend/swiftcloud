@@ -12,6 +12,7 @@ import { Switch, TabChips, Chip, LinkButton, LinkText, Spinner, ProgressBar } fr
 import { Pages, QueueRow, AccountRow } from "pages/data.slint";
 import { ContextMenu } from "context-menu.slint";
 import { TipTouch, Tip } from "tooltip.slint";
+import { DiscordSettings } from "discord-settings.slint";
 
 component QueueRowView inherits Rectangle {
     in property <QueueRow> item;
@@ -328,6 +329,8 @@ export global SheetMotion {
 /// the card grows from 96 % to full size while it and the dimming fade in, and goes back the
 /// same way once `open` turns false (the owner then removes it after `SheetMotion.duration`).
 export component Sheet inherits Rectangle {
+    /// A card taller than the window scrolls; otherwise its rows squeeze to fit.
+    in property <bool> scrolls;
     in property <length> card-width: Theme.pages-sheet-width;
     /// The card never shrinks below this: a working cover over a short form would sit
     /// in a stub otherwise. A floor, so short sheets still breathe.
@@ -363,10 +366,18 @@ export component Sheet inherits Rectangle {
         drop-shadow-color: #00000059;
         clip: true;
         TouchArea { }
-        content := VerticalLayout {
-            padding: Theme.space-xl;
-            spacing: Theme.space-l;
-            @children
+        // The wheel only: a drag is the controls'.
+        Flickable {
+            mouse-drag-pan-enabled: false;
+            width: 100%;
+            height: 100%;
+            content-width: self.width;
+            content-height: root.scrolls ? max(self.height, content.preferred-height) : self.height;
+            content := VerticalLayout {
+                padding: Theme.space-xl;
+                spacing: Theme.space-l;
+                @children
+            }
         }
     }
 }
@@ -1080,6 +1091,7 @@ component WarningRow inherits HorizontalLayout {
 
 /// Settings (App/SettingsView.swift): Account / Playback / Storage as a grouped form.
 export component SettingsSheet inherits Sheet {
+    scrolls: true;
     in-out property <int> tab <=> Pages.settings-tab;
     in property <bool> signed-in;
     in property <Account> account;
@@ -1194,26 +1206,7 @@ export component SettingsSheet inherits Sheet {
             }
         }
     }
-    if root.tab == 1 && Pages.discord-available : FormBox {
-        HorizontalLayout {
-            height: 34px;
-            UText {
-                text: "Show what's playing on Discord";
-                style: Theme.body;
-                vertical-alignment: center;
-            }
-            Rectangle { horizontal-stretch: 1; }
-            VerticalLayout {
-                alignment: center;
-                Switch {
-                    small: true;
-                    tint: Look.system-accent;
-                    on <=> Pages.discord-presence;
-                    toggled(on) => { Pages.discord-toggled(on); }
-                }
-            }
-        }
-    }
+    if root.tab == 1 : DiscordSettings { available: root.content-width; }
     if root.tab == 1 : UText {
         text: "Downloaded tracks always play from disk: they start instantly and work offline.";
         style: Theme.callout;

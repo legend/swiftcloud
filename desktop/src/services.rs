@@ -850,6 +850,11 @@ impl Services {
         let _ = std::thread::Builder::new().name(format!("swiftcloud-{name}")).spawn(move || f(&me));
     }
 
+    /// The official connection (scbot.rs speaks with it).
+    pub fn official(&self) -> Arc<OfficialSession> {
+        self.official.clone()
+    }
+
     /// AppCore.loadAccountData: identity, likes (+ unavailable), playlists, the drop
     /// check; then the window's library is read again. The session's api reads it — or,
     /// when only the official connection is live, that one does.

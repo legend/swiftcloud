@@ -181,6 +181,7 @@ mod tests {
         MediaState {
             status,
             track: Some(MediaTrack {
+                local: false,
                 id: 7,
                 title: "Song".into(),
                 artist: "Someone".into(),
