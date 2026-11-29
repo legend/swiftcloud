@@ -73,6 +73,7 @@ mod discord;
 #[cfg(target_os = "macos")]
 mod dockmenu;
 mod dropfiles;
+mod engine;
 #[cfg(test)]
 mod eq_drag_tests;
 mod focus;
@@ -168,7 +169,7 @@ struct Options {
     /// --db: the app database (else SWIFTCLOUD_DB).
     db: Option<PathBuf>,
     calibrate: Option<PathBuf>,
-    /// Some(true): --engine, Some(false): --no-engine, None: on when a token is given.
+    /// Some(true): --engine, Some(false): --no-engine, None: `engine::choose`.
     engine: Option<bool>,
     null_audio: bool,
     token_file: Option<PathBuf>,
@@ -751,20 +752,34 @@ fn token(opts: &Options) -> Result<Option<String>, String> {
     }
 }
 
-/// The engine, or the simulated transport when it is off or can't start (then the
-/// second value says why, for a toast).
+/// The player this run gets (`engine::choose`).
 fn backend(
     opts: &Options,
+    source: &source::Source,
     lib: &Library,
     services: Option<&services::Services>,
     token: Option<String>,
-) -> Result<(Box<dyn controller::Backend>, Option<String>), String> {
-    if !opts.engine.unwrap_or(opts.null_audio || token.is_some()) {
-        return Ok((Box::new(sim(lib)), None));
-    }
-    let output = if opts.null_audio { Output::Null { sample_rate: 48_000, realtime: true } } else { Output::Device };
-    // With the services the player shares their client (same host) and resolver
-    // (finished downloads play from disk).
+) -> Box<dyn controller::Backend> {
+    let choice = engine::choose(engine::Facts {
+        engine: opts.engine,
+        null_audio: opts.null_audio,
+        token: token.is_some(),
+        services: services.is_some(),
+        ordinary: matches!(source, source::Source::Default { scratch: false }),
+        capture: matches!(source, source::Source::Fixture) || opts.parity || opts.state.is_some() || opts.signed_out,
+    });
+    let (output, at_launch) = match choice {
+        engine::Choice::Real { at_launch } => (Output::Device, at_launch),
+        engine::Choice::Null => (Output::Null { sample_rate: 48_000, realtime: true }, true),
+        engine::Choice::Sim { warn } => {
+            swiftcloud_core::diag!("[player] simulated playback (no engine)");
+            let mut sim = sim(lib);
+            sim.warn = warn;
+            return Box::new(sim);
+        }
+    };
+    // With the services the player shares their client (same host, and the session a later
+    // sign-in puts on it) and resolver (finished downloads play from disk).
     let resolver = match services {
         Some(s) => s.resolver.clone(),
         None => {
@@ -772,13 +787,15 @@ fn backend(
             std::sync::Arc::new(swiftcloud_core::stream::StreamResolver::new(client))
         }
     };
-    match controller::EngineBackend::new(resolver, output) {
-        Ok(b) => Ok((Box::new(b), None)),
-        Err(e) => {
-            swiftcloud_core::diag!("[player] engine unavailable ({e}); simulating playback");
-            Ok((Box::new(sim(lib)), Some(format!("Audio unavailable: {e}"))))
-        }
+    let mut engine = engine::LazyEngine::new(move || {
+        controller::EngineBackend::new(resolver.clone(), output).map(|b| Box::new(b) as Box<dyn controller::Backend>)
+    });
+    if at_launch {
+        engine.start();
+    } else {
+        swiftcloud_core::diag!("[player] the engine starts with the first play");
     }
+    Box::new(engine)
 }
 
 fn sim(lib: &Library) -> controller::SimBackend {
@@ -1230,7 +1247,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let saved_volume = previous.and_then(|d| d.saved_volume());
     let n = lib.tracks.len();
     covers::set_base(lib.base.clone());
-    let (backend, backend_note) = backend(&opts, &lib, services.as_deref(), token.clone())?;
+    let backend = backend(&opts, &source, &lib, services.as_deref(), token.clone());
     let item = |t: &model::Track| t.queue_item();
     let mut transport = match &saved_queue {
         Some(q) => {
@@ -1448,9 +1465,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(p) = &persist {
         player.set_persist(p.clone());
         pages.attach_persist(p.clone());
-    }
-    if let Some(note) = backend_note {
-        player.show_error_toast(&note);
     }
     let mut sessions: Vec<Box<dyn media::MediaSession>> = Vec::new();
     if let Some(session) = media::open(opts.mpris.unwrap_or(!opts.parity && !opts.second_instance)) {

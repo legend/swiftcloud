@@ -36,7 +36,8 @@ test and stay safe is in [`AGENTS.md`](../AGENTS.md); API shapes in [`ENDPOINTS.
 - `main.rs`: flags, the data source (`source.rs`: default library, scratch copy, fixture),
   window and platform setup, the Apple look (SF Pro + SF Symbols), the folder move.
 - `services.rs`: the engine services behind the window (sync, catalog, downloads, sign-in);
-  `controller.rs` + `playback.rs`: the transport (queue, skips, autoplay, stations).
+  `controller.rs` + `playback.rs`: the transport (queue, skips, autoplay, stations);
+  `engine.rs`: engine or simulation, and the engine's start.
 - `pages/`: one model per page family; `nav.rs` routing; `virtual_rows.rs` for long lists.
 - Platform: `macos.rs` (window, toolbar), `materials.rs` (NSVisualEffectViews behind the scene),
   `macos_media.rs`/`smtc.rs`/`mpris.rs` (media keys and Now Playing), `accent.rs` (system accent),
@@ -54,3 +55,4 @@ test and stay safe is in [`AGENTS.md`](../AGENTS.md); API shapes in [`ENDPOINTS.
   folders are symlinks to these, for the classic app.
 - Windows: `%APPDATA%\SwiftCloud`, `%LOCALAPPDATA%\SwiftCloud`. Linux: `$XDG_DATA_HOME/SwiftCloud`,
   `$XDG_CACHE_HOME/SwiftCloud`.
+- Log: `Logs/swiftcloud.log` in the caches folder (its path is the first startup line).
