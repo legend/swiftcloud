@@ -14,8 +14,9 @@ slint = { version = "=1.18.1", default-features = false, features = ["std", "com
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # The full-screen player's backdrop reads the cover file itself (an Image Slint has drawn
-# can't give its pixels back); the crate is Slint's own decoder, already in the tree.
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+# can't give its pixels back), and Settings > Appearance the chosen background picture; the
+# crate is Slint's own decoder, already in the tree (so is its WebP part, through usvg).
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # The clipboard (Copy Link, Copy Track ID, Copy Text). Slint's winit backend already
 # uses it; the same crate and features, so nothing new is built.
 arboard = { version = "3", default-features = false, features = ["wayland-data-control"] }

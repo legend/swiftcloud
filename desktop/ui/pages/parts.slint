@@ -744,8 +744,10 @@ export component CompactTrackRow inherits Rectangle {
 export component Backdrop inherits Rectangle {
     in property <image> source;
     in property <bool> has-source;
+    // Nothing of one colour lies behind: a material, or the chosen background.
+    property <bool> fades-itself: Look.native-materials || Look.custom-background;
     clip: true;
-    if root.has-source && !Look.native-materials : Image {
+    if root.has-source && !root.fades-itself : Image {
         x: -40px;
         y: -200px;
         width: root.width + 80px;
@@ -755,14 +757,14 @@ export component Backdrop inherits Rectangle {
         image-rendering: smooth;
         opacity: 0.55;
     }
-    if !Look.native-materials : Rectangle {
+    if !root.fades-itself : Rectangle {
         background: @linear-gradient(180deg, Theme.content-background.with-alpha(0) 0%, Theme.content-background.with-alpha(0.4) 55%, Theme.content-background 100%);
     }
     // Over the window-background material there is no colour to fade into: the artwork
     // itself fades out, as SwiftUI's gradient mask does, in 2 pt slices of decreasing
     // opacity (Slint has no masks; coarser slices show as steps).
     property <length> slice: 2px;
-    if root.has-source && Look.native-materials : Rectangle {
+    if root.has-source && root.fades-itself : Rectangle {
         for i in ceil(root.height / root.slice) : Rectangle {
             // The mask's visibility at the slice's middle: 1 → 0.6 at 55 % → 0.
             property <float> t: min(1, (i + 0.5) * root.slice / root.height);

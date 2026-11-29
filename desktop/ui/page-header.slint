@@ -178,7 +178,7 @@ export component FilterBar inherits Rectangle {
                     UText {
                         x: 10px;
                         text: o;
-                        color: ta.has-hover ? #ffffff : Theme.label;
+                        color: ta.has-hover ? Theme.on-accent : Theme.label;
                     }
                     ta := TouchArea { clicked => { root.sort-picked(i); } }
                 }

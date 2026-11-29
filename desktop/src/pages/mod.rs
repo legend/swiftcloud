@@ -847,6 +847,7 @@ impl Navigator {
             "settings" => return self.open_settings(),
             "playback" => return self.open_settings_tab(1),
             "about" => return self.open_settings_tab(3),
+            "appearance" => return self.open_settings_tab(4),
             "queue" => {
                 if let Some(ui) = self.0.ui.upgrade() {
                     ui.global::<crate::Pages>().set_show_queue(true);

@@ -82,19 +82,28 @@ pub fn pick_folder(prompt: &str, start: &Path) -> Picked {
     if let Some(cmd) = std::env::var("SWIFTCLOUD_PICK_FOLDER").ok().filter(|c| !c.is_empty()) {
         return parse_picked(Command::new(cmd).stdin(Stdio::null()).stderr(Stdio::null()).output());
     }
-    let mut tried = false;
-    for mut command in platform_choosers(prompt, start) {
+    choose(platform_choosers(prompt, start))
+}
+
+/// Ask for a picture file (`Picked::Folder` holds its path), like `pick_folder`.
+pub fn pick_picture(prompt: &str, start: &Path) -> Picked {
+    if let Some(cmd) = std::env::var("SWIFTCLOUD_PICK_PICTURE").ok().filter(|c| !c.is_empty()) {
+        return parse_picked(Command::new(cmd).stdin(Stdio::null()).stderr(Stdio::null()).output());
+    }
+    choose(picture_choosers(prompt, start))
+}
+
+fn choose(choosers: Vec<Command>) -> Picked {
+    for mut command in choosers {
         let answer = command.stdin(Stdio::null()).stderr(Stdio::null()).output();
         if matches!(&answer, Err(e) if e.kind() == std::io::ErrorKind::NotFound) {
             continue; // that tool isn't installed: try the next
         }
-        tried = true;
         let picked = parse_picked(answer);
         if picked != Picked::Unavailable {
             return picked;
         }
     }
-    let _ = tried;
     Picked::Unavailable
 }
 
@@ -109,6 +118,51 @@ fn platform_choosers(prompt: &str, start: &Path) -> Vec<Command> {
     let mut c = Command::new("osascript");
     c.args(["-e", &script]);
     vec![c]
+}
+
+#[cfg(target_os = "macos")]
+fn picture_choosers(prompt: &str, start: &Path) -> Vec<Command> {
+    let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+    let script = format!(
+        "POSIX path of (choose file with prompt \"{}\" of type {{\"public.png\", \"public.jpeg\", \
+         \"org.webmproject.webp\"}} default location POSIX file \"{}\")",
+        esc(prompt),
+        esc(&start.display().to_string())
+    );
+    let mut c = Command::new("osascript");
+    c.args(["-e", &script]);
+    vec![c]
+}
+
+#[cfg(windows)]
+fn picture_choosers(prompt: &str, start: &Path) -> Vec<Command> {
+    use std::os::windows::process::CommandExt as _;
+    let esc = |s: &str| s.replace('\'', "''");
+    // The answer is written as UTF-8: a path in the console's code page would lose letters.
+    let script = format!(
+        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
+         Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; \
+         $d.Title = '{}'; $d.Filter = 'Pictures|*.png;*.jpg;*.jpeg;*.webp'; $d.InitialDirectory = '{}'; \
+         if ($d.ShowDialog() -eq 'OK') {{ $d.FileName }} else {{ exit 1 }}",
+        esc(prompt),
+        esc(&start.display().to_string())
+    );
+    let mut c = Command::new("powershell");
+    c.args(["-NoProfile", "-Command", &script]);
+    // CREATE_NO_WINDOW.
+    c.creation_flags(0x0800_0000);
+    vec![c]
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn picture_choosers(prompt: &str, start: &Path) -> Vec<Command> {
+    let dir = format!("{}/", start.display().to_string().trim_end_matches('/'));
+    let mut zenity = Command::new("zenity");
+    zenity.args(["--file-selection", "--title", prompt, "--filename", &dir]);
+    zenity.arg("--file-filter=Pictures | *.png *.PNG *.jpg *.JPG *.jpeg *.JPEG *.webp *.WEBP");
+    let mut kdialog = Command::new("kdialog");
+    kdialog.args(["--getopenfilename", &dir, "image/png image/jpeg image/webp", "--title", prompt]);
+    vec![zenity, kdialog]
 }
 
 /// The Explorer-style file dialog stands in for a folder chooser: `FolderBrowserDialog` is
