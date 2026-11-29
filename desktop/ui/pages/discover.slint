@@ -80,7 +80,7 @@ component RecentTile inherits Rectangle {
             playing: root.track.item.playing;
         }
         circle-touch := TouchArea {
-            clicked => { Pages.play("side", root.index); }
+            clicked => { Pages.play-tile("side", root.index); }
         }
     }
 }
@@ -186,7 +186,7 @@ component FeedTrackCard inherits Rectangle {
         y: Theme.space-m;
         width: Theme.pages-feed-play;
         playing: root.track.item.playing;
-        clicked => { Pages.play("main", root.index); }
+        clicked => { Pages.play-tile("main", root.index); }
     }
     VerticalLayout {
         x: root.body-x + Theme.pages-feed-play + Theme.space-m;

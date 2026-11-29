@@ -573,6 +573,8 @@ export global Pages {
     callback toggle-select-all();
     callback menu(string, int, int);
     callback play-card(string);
+    /// The play circle of a track tile: pauses / resumes the player's track.
+    callback play-tile(string, int);
     callback chip(int);
     callback genre-picked(int);
     callback action(string);
