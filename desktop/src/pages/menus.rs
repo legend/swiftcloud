@@ -195,6 +195,7 @@ pub enum AccountAct {
     AddAccount,
     OpenOnSoundCloud,
     Settings,
+    AddScbot,
     Reconnect,
     SignOut,
 }
@@ -284,13 +285,15 @@ pub fn comment_entries(id: i64, mine: bool) -> Vec<Entry<Act>> {
 }
 
 /// The account footer's right-click menu: Your Profile, Account…, Add Account…, Open on
-/// SoundCloud, Settings… (and Reconnect… once the session expired), Sign Out.
+/// SoundCloud, Settings… (and Reconnect… once the session expired), Add scbot to Discord…,
+/// Sign Out.
 pub fn account_entries(expired: bool) -> Vec<Entry<Act>> {
     use AccountAct::*;
     let mut settings = vec![item("Settings…", Act::Account(Settings))];
     if expired {
         settings.push(item("Reconnect…", Act::Account(Reconnect)));
     }
+    settings.push(item("Add scbot to Discord…", Act::Account(AddScbot)));
     grouped(vec![
         vec![
             item("Your Profile", Act::Account(Profile)),
@@ -842,12 +845,23 @@ mod tests {
     fn account_menu_follows_the_footers_context_menu() {
         assert_eq!(
             labels(&account_entries(false)),
-            ["Your Profile", "Account…", "Add Account…", "Open on SoundCloud", "-", "Settings…", "-", "Sign Out"]
+            [
+                "Your Profile",
+                "Account…",
+                "Add Account…",
+                "Open on SoundCloud",
+                "-",
+                "Settings…",
+                "Add scbot to Discord…",
+                "-",
+                "Sign Out"
+            ]
         );
         // An expired session adds Reconnect… next to Settings….
         let e = account_entries(true);
-        assert_eq!(labels(&e)[4..8], ["-", "Settings…", "Reconnect…", "-"]);
+        assert_eq!(labels(&e)[4..8], ["-", "Settings…", "Reconnect…", "Add scbot to Discord…"]);
         assert_eq!(e[6].1, Some(Act::Account(AccountAct::Reconnect)));
+        assert_eq!(e[7].1, Some(Act::Account(AccountAct::AddScbot)));
     }
 
     #[test]

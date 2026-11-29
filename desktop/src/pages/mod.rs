@@ -845,6 +845,7 @@ impl Navigator {
             "signin" => return self.sheet(1),
             "account" => return self.sheet(2),
             "settings" => return self.open_settings(),
+            "playback" => return self.open_settings_tab(1),
             "about" => return self.open_settings_tab(3),
             "queue" => {
                 if let Some(ui) = self.0.ui.upgrade() {
