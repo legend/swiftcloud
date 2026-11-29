@@ -254,7 +254,7 @@ fn playlist_card(inner: &mut Inner, st: &State, p: &Playlist) -> Card {
         parts.join(" · ")
     };
     let key = format!("playlist:{}", p.id);
-    let current = inner.queue_context == key;
+    let (current, playing) = card_playing(inner, st, &key);
     Card {
         key: s(key),
         title: s(p.title.clone()),
@@ -265,7 +265,7 @@ fn playlist_card(inner: &mut Inner, st: &State, p: &Playlist) -> Card {
         symbol: s(if p.album { "square.stack" } else { "music.note.list" }),
         verified: false,
         current,
-        playing: current && st.playing,
+        playing,
     }
 }
 
@@ -286,16 +286,17 @@ fn user_card(inner: &mut Inner, st: &State, u: &User) -> Card {
 
 fn track_card(inner: &mut Inner, st: &State, t: &Track) -> Card {
     let (image, has_image) = art(inner, st, &t.artwork, side::CARD);
-    let current = st.current == Some(t.id);
+    let key = format!("track:{}", t.id);
+    let (current, playing) = card_playing(inner, st, &key);
     Card {
-        key: s(format!("track:{}", t.id)),
+        key: s(key),
         title: s(t.title.clone()),
         subtitle: s(t.artist.clone()),
         image,
         has_image,
         symbol: s("music.note"),
         current,
-        playing: current && st.playing,
+        playing,
         ..Default::default()
     }
 }
@@ -368,6 +369,7 @@ pub fn page(inner: &mut Inner, st: &State, g: &crate::Pages, page: &Page) -> (Pa
         inner.last_page = Some(page.clone());
     }
     inner.lists.clear();
+    let held = (g.get_cards(), g.get_shelves());
     g.set_selected_count(inner.selection.rows.len() as i32);
     crate::covers::clear_pages();
     inner.hero_key = HeroKey::None;
@@ -422,6 +424,7 @@ pub fn page(inner: &mut Inner, st: &State, g: &crate::Pages, page: &Page) -> (Pa
         Page::Pushed(Route::Followers(id)) => user_list(inner, st, g, *id, true),
         Page::Pushed(Route::Followings(id)) => user_list(inner, st, g, *id, false),
     };
+    hold_cards(g, held);
     // The select-all bar and the hero's "Add N to Playlist" reflect the list as built now
     // (a new page's picks were just cleared).
     let n = inner.lists.get("main").map_or(0, |l| l.tracks.len());
@@ -1300,8 +1303,7 @@ fn playlist(inner: &mut Inner, st: &State, g: &crate::Pages, id: i64) -> (PageKi
         return (PageKind::Playlist, "Playlist".into());
     };
     g.set_phase(inner.phase);
-    let me = lib.account.as_ref().and_then(|a| a.user_id);
-    let own = !p.system && (p.owner == me || p.owner.is_none());
+    let own = lib.owns(&p);
     let tracks = lib.tracks_for(&p.track_ids);
     let owner = p.owner.and_then(|o| lib.user(o)).filter(|_| !p.system);
     let total: i64 = tracks.iter().map(|t| t.duration_ms).sum();
@@ -1538,11 +1540,83 @@ fn liked_by_rest(named: usize, likes: i64) -> String {
     }
 }
 
+/// Whether the queue `queue_context` is the list `context` (`playlist:<id>`…). A queue saved
+/// by the Mac app names a playlist by its urn.
+pub fn plays_from(queue_context: &str, st: &State, context: &str) -> bool {
+    if queue_context == context {
+        return true;
+    }
+    match Page::parse(context) {
+        Some(Page::Pushed(Route::Playlist(id))) => {
+            queue_context.strip_prefix("soundcloud:playlists:").is_some_and(|n| n.parse() == Ok(id))
+                || (queue_context.starts_with("soundcloud:")
+                    && st.lib.playlist(id).is_some_and(|p| p.urn.as_deref() == Some(queue_context)))
+        }
+        _ => false,
+    }
+}
+
+/// A card's (current, playing): a playlist's while the queue was started from it (not
+/// merely while it holds the playing track), a track's while it is the player's track.
+pub fn card_playing(inner: &Inner, st: &State, key: &str) -> (bool, bool) {
+    let current = match Page::parse(key) {
+        Some(Page::Pushed(Route::Track(id))) => st.current == Some(id),
+        Some(Page::Pushed(Route::Playlist(_))) => st.current.is_some() && plays_from(&inner.queue_context, st, key),
+        _ => false,
+    };
+    (current, current && st.playing)
+}
+
+/// The cards on screen after the player changed queue, track or state: rows set in place.
+pub fn refresh_cards_playing(inner: &Inner, st: &State, g: &crate::Pages) {
+    use slint::Model;
+    let refresh = |cards: ModelRc<Card>| {
+        for (i, mut card) in cards.iter().enumerate() {
+            let (current, playing) = card_playing(inner, st, &card.key);
+            if (card.current, card.playing) != (current, playing) {
+                (card.current, card.playing) = (current, playing);
+                cards.set_row_data(i, card);
+            }
+        }
+    };
+    refresh(g.get_cards());
+    g.get_shelves().iter().for_each(|shelf| refresh(shelf.cards));
+}
+
+/// A rebuild that lists the same cards goes into the models `held` from before it: starting
+/// a card rebuilds Home (Jump Back In), and a new model would replace the card under the
+/// pointer, whose button then takes no click until the pointer moves.
+fn hold_cards(g: &crate::Pages, held: (ModelRc<Card>, ModelRc<ShelfData>)) {
+    use slint::Model;
+    let hold = |old: ModelRc<Card>, new: ModelRc<Card>| {
+        let same = old.row_count() == new.row_count() && old.iter().zip(new.iter()).all(|(a, b)| a.key == b.key);
+        if same {
+            reuse(old, new.iter().collect())
+        } else {
+            new
+        }
+    };
+    let (cards, shelves) = held;
+    g.set_cards(hold(cards, g.get_cards()));
+    let built: Vec<ShelfData> = g
+        .get_shelves()
+        .iter()
+        .enumerate()
+        .map(|(i, mut shelf)| {
+            if let Some(old) = shelves.row_data(i).filter(|old| old.title == shelf.title && old.users == shelf.users) {
+                shelf.cards = hold(old.cards, shelf.cards);
+            }
+            shelf
+        })
+        .collect();
+    g.set_shelves(reuse(shelves, built));
+}
+
 /// Hero play button / waveform after the player changed track or state.
 pub fn refresh_hero_playing(inner: &mut Inner, st: &State, g: &crate::Pages) {
     let current = match &inner.hero_key {
         HeroKey::None => return,
-        HeroKey::Context(c) => inner.queue_context == *c,
+        HeroKey::Context(c) => plays_from(&inner.queue_context, st, c),
         HeroKey::Track(id) => st.current == Some(*id),
     };
     // The composer pins a new comment to the playhead while this track plays.

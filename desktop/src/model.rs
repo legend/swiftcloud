@@ -505,6 +505,25 @@ impl Library {
         }
     }
 
+    /// Yours: not a system mix and not someone else's. A playlist that names no owner is
+    /// yours only when your library lists it (a search or feed row can leave it out).
+    pub fn owns(&self, p: &Playlist) -> bool {
+        let me = self.account.as_ref().and_then(|a| a.user_id);
+        !p.system && if p.owner.is_some() { p.owner == me } else { self.in_own_library(p.id) }
+    }
+
+    /// Yours to delete as a whole. A continuation part of a long playlist (it can turn up in
+    /// a search) is deleted through its main playlist, which lists the part's tracks.
+    pub fn can_delete(&self, p: &Playlist) -> bool {
+        use swiftcloud_core::playlist_parts::{is_part_title, main_id_from_description};
+        let part = is_part_title(&p.title) || main_id_from_description(p.description.as_deref()).is_some();
+        self.owns(p) && (!part || self.in_own_library(p.id))
+    }
+
+    fn in_own_library(&self, id: i64) -> bool {
+        self.playlists.iter().any(|p| p.id == id)
+    }
+
     pub fn playlists_for(&self, ids: &[i64]) -> Vec<&Playlist> {
         ids.iter().filter_map(|id| self.playlist(*id)).collect()
     }

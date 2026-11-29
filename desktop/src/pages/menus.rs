@@ -156,6 +156,8 @@ pub enum Act {
     PlaylistRepost(i64),
     /// Download the tracks of a playlist.
     PlaylistDownload(i64),
+    /// Delete an own playlist (asks first).
+    PlaylistDelete(i64),
     /// Open a page (`user:<id>`).
     Open(String),
     /// Copy Link / Open on SoundCloud with the page's address (none: nothing to do).
@@ -171,6 +173,18 @@ pub enum Act {
     QueueRemove(usize),
     /// The account footer's right-click menu.
     Account(AccountAct),
+}
+
+impl Act {
+    /// Shown red in the menu.
+    fn destructive(&self) -> bool {
+        matches!(self, Act::PlaylistDelete(_) | Act::Preset(PresetAct::Delete, _))
+    }
+}
+
+/// The index of the entry shown red, -1 for none.
+fn destructive_entry(entries: &[Entry<Act>]) -> i32 {
+    entries.iter().position(|(_, a)| a.as_ref().is_some_and(Act::destructive)).map_or(-1, |i| i as i32)
 }
 
 /// What the account footer's menu does (Sidebar.swift's AccountFooter context menu).
@@ -190,6 +204,8 @@ pub enum AccountAct {
 pub struct PlaylistMenu {
     pub id: i64,
     pub own: bool,
+    /// Own, and not a continuation part of another playlist.
+    pub deletable: bool,
     pub system: bool,
     /// In the library (liked), for Add to / Remove from Library.
     pub in_library: bool,
@@ -244,6 +260,7 @@ impl PlaylistMenu {
             ],
             library,
             links,
+            if self.deletable { vec![item("Delete Playlist…", Act::PlaylistDelete(id))] } else { Vec::new() },
         ])
     }
 }
@@ -410,11 +427,11 @@ impl Navigator {
     fn playlist_menu(&self, id: i64) -> Option<PlaylistMenu> {
         let st = self.0.state.borrow();
         let p = st.lib.playlist(id)?;
-        let me = st.lib.account.as_ref().and_then(|a| a.user_id);
         let owner = p.owner.filter(|_| !p.system).and_then(|u| st.lib.user(u)).map(|u| (u.id, u.username.clone()));
         Some(PlaylistMenu {
             id,
-            own: !p.system && (p.owner == me || p.owner.is_none()),
+            own: st.lib.owns(p),
+            deletable: st.lib.can_delete(p),
             system: p.system,
             in_library: self.0.inner.borrow().liked_playlists.contains(&id),
             reposted: self.0.inner.borrow().reposted_playlists.contains(&id),
@@ -504,8 +521,7 @@ impl Navigator {
         g.set_context_entries(ModelRc::new(VecModel::from(
             entries.iter().map(|(l, _)| s(l.clone())).collect::<Vec<_>>(),
         )));
-        // The last entry of a saved preset's menu is Delete (shown red).
-        g.set_context_destructive(if kind == "preset" { entries.len() as i32 - 1 } else { -1 });
+        g.set_context_destructive(destructive_entry(&entries));
         self.0.inner.borrow_mut().context = entries.into_iter().map(|(_, a)| a).collect();
     }
 
@@ -513,7 +529,7 @@ impl Navigator {
     pub(super) fn context_activated(&self, i: usize) {
         let Some(act) = self.0.inner.borrow().context.get(i).cloned().flatten() else { return };
         match act {
-            Act::Track(TrackAction::Play, id) => self.play_card(&format!("track:{id}")),
+            Act::Track(TrackAction::Play, id) => self.start_card(&format!("track:{id}")),
             Act::Track(action, id) => {
                 let t = self.0.state.borrow().lib.track(id).cloned();
                 if let Some(t) = t {
@@ -535,6 +551,7 @@ impl Navigator {
                 let ids = self.playlist_tracks(id).into_iter().filter(|t| !t.local).map(|t| t.id).collect();
                 self.download_ids(ids);
             }
+            Act::PlaylistDelete(id) => self.delete_dialog(id),
             Act::Open(key) => self.open(&key),
             Act::CopyLink(url) => self.copy_link(url),
             Act::OpenLink(url) => self.open_link(url),
@@ -737,6 +754,7 @@ mod tests {
         let own = PlaylistMenu {
             id: 7,
             own: true,
+            deletable: true,
             system: false,
             in_library: false,
             reposted: false,
@@ -756,11 +774,19 @@ mod tests {
                 "-",
                 "Go to me",
                 "Copy Link",
-                "Open on SoundCloud"
+                "Open on SoundCloud",
+                "-",
+                "Delete Playlist…"
             ]
         );
+        // Delete is the red entry, and the only one; a saved preset keeps its red Delete.
+        assert_eq!(destructive_entry(&own.entries()), 11);
+        assert_eq!(own.entries()[11].1, Some(Act::PlaylistDelete(7)));
+        assert_eq!(destructive_entry(&preset_entries("x")), 3);
+        assert_eq!(destructive_entry(&account_entries(false)), -1);
         let theirs = PlaylistMenu {
             own: false,
+            deletable: false,
             in_library: true,
             downloads: true,
             owner: Some((2, "dj".into())),
@@ -784,7 +810,16 @@ mod tests {
                 "Open on SoundCloud"
             ]
         );
-        let mix = PlaylistMenu { system: true, own: false, owner: None, in_library: false, downloads: false, ..own };
+        assert_eq!(destructive_entry(&theirs.entries()), -1);
+        let mix = PlaylistMenu {
+            system: true,
+            own: false,
+            deletable: false,
+            owner: None,
+            in_library: false,
+            downloads: false,
+            ..own
+        };
         assert_eq!(
             labels(&mix.entries()),
             [
