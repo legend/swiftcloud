@@ -1,0 +1,112 @@
+// Settings › Playback's Discord group: Rich Presence, sharing what plays with scbot, and the
+// bot's card (src/scbot.rs).
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { GlassButton } from "glass.slint";
+import { Switch } from "widgets.slint";
+import { Pages } from "pages/data.slint";
+
+component SwitchRow inherits HorizontalLayout {
+    in property <string> text;
+    in-out property <bool> on;
+    callback toggled(bool);
+    height: 34px;
+    UText { text: root.text; style: Theme.body; vertical-alignment: center; }
+    Rectangle { horizontal-stretch: 1; }
+    VerticalLayout {
+        alignment: center;
+        Switch {
+            small: true;
+            tint: Look.system-accent;
+            on <=> root.on;
+            toggled(on) => { root.toggled(on); }
+        }
+    }
+}
+
+component Line inherits Rectangle {
+    height: 1px;
+    background: Theme.label.with-alpha(0.06);
+}
+
+/// The bot: its icon, what it does and the button that opens Discord's page to add it.
+component ScbotCard inherits HorizontalLayout {
+    height: 56px;
+    spacing: Theme.space-m;
+    VerticalLayout {
+        alignment: center;
+        Rectangle {
+            width: 36px;
+            height: 36px;
+            border-radius: 9px;
+            clip: true;
+            Image {
+                width: 100%;
+                height: 100%;
+                source: @image-url("../assets/scbot.png");
+                image-fit: cover;
+                accessible-role: image;
+                accessible-label: "scbot";
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 1px;
+        horizontal-stretch: 1;
+        UText { text: "scbot"; style: Theme.headline; }
+        UText {
+            text: "Show what you're playing in Discord with /sc";
+            style: Theme.callout;
+            color: Theme.secondary;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        GlassButton {
+            label: "Add to Discord";
+            clicked => { Pages.action("add-scbot"); }
+        }
+    }
+}
+
+export component DiscordSettings inherits VerticalLayout {
+    /// The width the caption wraps at (the sheet's content width).
+    in property <length> available;
+    spacing: Theme.space-s;
+    UText { text: "Discord"; style: Theme.callout-medium; color: Theme.secondary; }
+    Rectangle {
+        border-radius: Theme.radius-m;
+        background: Theme.label.with-alpha(0.04);
+        border-width: 1px;
+        border-color: Theme.label.with-alpha(0.06);
+        height: inner.preferred-height;
+        inner := VerticalLayout {
+            padding-left: Theme.space-m;
+            padding-right: Theme.space-m;
+            padding-top: 4px;
+            padding-bottom: 0px;
+            if Pages.discord-available : SwitchRow {
+                text: "Show what's playing on Discord";
+                on <=> Pages.discord-presence;
+                toggled(on) => { Pages.discord-toggled(on); }
+            }
+            if Pages.discord-available : Line { }
+            SwitchRow {
+                text: "Share now playing with scbot";
+                on <=> Pages.scbot-share;
+                toggled(on) => { Pages.scbot-share-toggled(on); }
+            }
+            UText {
+                width: root.available - 2 * Theme.space-m;
+                text: "Sends scbot the track you're playing and where you are in it. Only /sc on Discord uses it. Local files and private tracks are never sent.";
+                style: Theme.caption;
+                color: Theme.secondary;
+                wrap: word-wrap;
+            }
+            Rectangle { height: 8px; }
+            Line { }
+            ScbotCard { }
+        }
+    }
+}
