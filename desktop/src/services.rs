@@ -3443,12 +3443,15 @@ mod tests {
             assert!(!seen.iter().any(|e| matches!(e, PlayerEvent::Error { .. })), "{seen:?}");
             std::thread::sleep(Duration::from_millis(20));
         }
+        // Whether 778 gets its own Ready depends on a race the one-second 777 leaves to the
+        // preload: win it and the switch is gapless (no reload), lose it and 778 loads again.
+        // The milestones are the same either way.
         let names: Vec<String> = seen
             .iter()
             .filter_map(|e| match e {
-                PlayerEvent::Ready { track_id, .. } => Some(format!("ready {track_id}")),
-                PlayerEvent::TrackChanged { track_id, .. } => Some(format!("now {track_id}")),
-                PlayerEvent::Ended { track_id } => Some(format!("ended {track_id}")),
+                PlayerEvent::Ready { track_id: 777, .. } => Some("ready 777".into()),
+                PlayerEvent::TrackChanged { track_id: 778, .. } => Some("now 778".into()),
+                PlayerEvent::Ended { track_id: 778 } => Some("ended 778".into()),
                 _ => None,
             })
             .collect();
