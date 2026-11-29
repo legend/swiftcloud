@@ -111,7 +111,7 @@ pub(super) struct RemotePages {
     /// Playlists fetched in full this session (what is still missing then is unavailable).
     hydrated: HashSet<i64>,
     /// A card's play button waits for this playlist to arrive, then plays it.
-    play_when_loaded: Option<i64>,
+    pub(super) play_when_loaded: Option<i64>,
     /// Track pages: the track itself (fetched by id, refreshed) and its related tracks
     /// (`detail.rs`).
     pub(super) tracks: HashMap<i64, Paging>,
@@ -371,7 +371,7 @@ impl Navigator {
             self.show();
         }
         if let (Some(id), false) = (play, failed) {
-            self.play_card(&format!("playlist:{id}"));
+            self.start_card(&format!("playlist:{id}"));
         }
     }
 

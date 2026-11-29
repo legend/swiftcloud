@@ -239,16 +239,22 @@ impl Navigator {
         }
     }
 
-    pub(super) fn delete_dialog(&self) {
-        let Some(p) = self.current_playlist() else { return };
+    /// Delete Playlist… (the page's ⋯, a card's or sidebar row's menu): only asks; the
+    /// dialog's button deletes.
+    pub(super) fn delete_dialog(&self, id: i64) {
         if self.writes("edit playlists").is_some() {
-            let title = format!("Delete “{}”?", p.title);
-            self.set_dialog(
-                Dialog::Delete { id: p.id, title: p.title },
-                &title,
-                "This deletes it from your SoundCloud account.",
-            );
+            self.ask_delete(id);
         }
+    }
+
+    pub(super) fn ask_delete(&self, id: i64) {
+        let title = {
+            let st = self.0.state.borrow();
+            let Some(p) = st.lib.playlist(id).filter(|p| st.lib.owns(p)) else { return };
+            p.title.clone()
+        };
+        let question = format!("Delete “{title}”?");
+        self.set_dialog(Dialog::Delete { id, title }, &question, "This deletes it from your SoundCloud account.");
     }
 
     pub(super) fn toggle_privacy(&self) {
