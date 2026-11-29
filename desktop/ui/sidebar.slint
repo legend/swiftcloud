@@ -235,7 +235,7 @@ component SidebarRow inherits Rectangle {
             // narrower than tabular ones), although tokens mark it tabular.
             style: { family: Theme.sidebar-badge.family, size: Theme.sidebar-badge.size, weight: Theme.sidebar-badge.weight,
                      letter-spacing: Theme.sidebar-badge.letter-spacing, line-height: Theme.sidebar-badge.line-height, tabular: false };
-            color: entry.selected && Look.active ? #ffffff : Look.sidebar-badge;
+            color: entry.selected && Look.active ? Theme.on-accent : Look.sidebar-badge;
             horizontal-alignment: right;
         }
         hover := TouchArea {
@@ -347,7 +347,7 @@ component SuggestionList inherits Rectangle {
             height: parent.height;
             name: "magnifyingglass";
             size: 11;
-            color: i == root.highlighted ? white : Theme.secondary;
+            color: i == root.highlighted ? Theme.on-accent : Theme.secondary;
         }
         UText {
             x: 26px;
@@ -355,7 +355,7 @@ component SuggestionList inherits Rectangle {
             height: parent.height;
             text: q;
             style: Theme.body;
-            color: i == root.highlighted ? white : Theme.label;
+            color: i == root.highlighted ? Theme.on-accent : Theme.label;
         }
         TouchArea {
             clicked => { root.picked(i); }
@@ -567,12 +567,12 @@ export component Sidebar inherits Rectangle {
                 Icon {
                     name: "person.crop.circle.badge.plus";
                     size: 13;
-                    color: white;
+                    color: Theme.on-accent;
                 }
                 UText {
                     text: "Sign In to SoundCloud";
                     style: Theme.button;
-                    color: white;
+                    color: Theme.on-accent;
                 }
             }
             sign-in-ta := TouchArea { clicked => { root.sign-in(); } }
