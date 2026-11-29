@@ -4961,7 +4961,7 @@ dependencies = [
 
 [[package]]
 name = "swiftcloud"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "arboard",
  "block2 0.6.2",
