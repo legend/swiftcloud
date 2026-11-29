@@ -59,6 +59,7 @@ pub mod model;
 pub mod model_util;
 pub mod mp3;
 pub mod mp4;
+pub mod now_playing;
 pub mod offline;
 pub mod offline_fetch;
 pub mod offline_store;

@@ -233,6 +233,11 @@ impl OfficialSession {
         &self.api_base
     }
 
+    /// The sign-in broker this session uses (the default, the environment's or a mock's).
+    pub fn broker(&self) -> &str {
+        &self.broker
+    }
+
     /// Never refresh: an expired token reads as not connected. For runs on a copy of the
     /// database: refresh tokens rotate on use, so a refresh saved only in the copy would
     /// leave the real library holding a spent token, signed out of the official API.
@@ -658,6 +663,22 @@ impl OfficialSession {
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// The connected account's id (`is_connected`).
+    pub fn connected_account(&self) -> Option<i64> {
+        self.is_connected().then(|| self.stored_user_id()).flatten()
+    }
+
+    /// The connected account and its access token, refreshed as any write would (never on a
+    /// copy: `without_refresh`). None when nobody is connected or the token can't be renewed.
+    pub fn connected_token(&self) -> Option<(i64, String)> {
+        self.connected_account()?;
+        let access = self.access_token(false).ok()?;
+        // The account may have been switched meanwhile: the token goes with its own.
+        let st = self.state.lock().unwrap();
+        let t = st.token.as_ref().filter(|t| t.access == access && t.user_id() == st.account)?;
+        Some((t.user_id()?, access))
     }
 
     fn revoke(&self) {

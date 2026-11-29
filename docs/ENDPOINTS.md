@@ -105,6 +105,21 @@ Do NOT guess endpoints or shapes — use this document. Raw registry: `recon/bun
 - `GET /resolve?url=<permalink>` — any URL → object.
 - `GET /users/<id>/relatedartists`.
 
+## Now-playing signal (ours: SwiftCloud → scbot, not SoundCloud's)
+scbot is the project's Discord bot; its `/sc` shows a person's latest play. The app tells it what
+plays now (`now_playing.rs`, `desktop/src/scbot.rs`; Settings › Playback, `pref.scbot.share`).
+- `POST <origin of the auth broker>/swiftcloud/now-playing`, `Authorization: OAuth <official access
+  token>` (never the api-v2 session token, never in the URL, redirects not followed). The origin is
+  the broker's scheme, host and port, so `SWIFTCLOUD_AUTH_BROKER` moves it too; https, or loopback.
+- Body `{"v":1,"trackId":int,"positionMs":int,"durationMs":int,"state":"playing"|"paused"|"stopped"}`
+  (stopped: `trackId` 0). No title or artist: the server looks the track up itself.
+- 204 ok · 401/403 bad token (that token isn't offered again) · 429 slow down (`Retry-After`) ·
+  404/5xx not there (backoff 30 s doubling to 5 min). The server drops an entry 90 s after its last signal.
+- Sent on track change, play, pause, seek (after 1 s without another) and every 30 s while playing;
+  `stopped` at the queue's end, sign-out / account switch (with the old account's token), quit, and
+  when switched off. Never for local files, private tracks, or runs that aren't the person's own
+  window on their own library (copies, the fixture, `--parity`, null audio, `--api-base`).
+
 ## Player queue semantics (from web app)
 The web client keeps its own queue; "next up" is client-side. Queue source sets are just
 collections (likes list, playlist tracks, search results, related). Our app owns the queue natively.
