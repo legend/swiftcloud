@@ -13,6 +13,7 @@
 
 mod color;
 mod picture;
+mod scene;
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -79,6 +80,8 @@ enum Mode {
     Default,
     Color,
     Picture,
+    /// One of the pictures the app draws itself (`scene.rs`).
+    Scene,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +92,8 @@ struct Settings {
     color: Rgb,
     /// The picture's file name in our folder.
     picture: Option<String>,
+    /// The drawn picture's id (kept beside `picture`: choosing one doesn't lose the other).
+    scene: Option<String>,
     /// Its average colour as last shown: the page until it is ready.
     average: Rgb,
     dim: f32,
@@ -102,6 +107,7 @@ impl Default for Settings {
             mode: Mode::Default,
             color: COLORS[3].1,
             picture: None,
+            scene: None,
             average: PAGE[1],
             dim: 0.35,
             blur: 0.0,
@@ -119,7 +125,9 @@ impl Settings {
             v.map_or(or, |v| v.clamp(0.0, 1.0))
         };
         let picture = get("image").filter(|n| picture::is_name(n));
+        let scene = get("scene").filter(|id| scene::find(id).is_some());
         let mode = match get("background").as_deref() {
+            Some("scene") if scene.is_some() => Mode::Scene,
             Some("color") => Mode::Color,
             Some("image") if picture.is_some() => Mode::Picture,
             _ => Mode::Default,
@@ -129,6 +137,7 @@ impl Settings {
             mode,
             color: color("color").unwrap_or(base.color),
             picture,
+            scene,
             average: color("average").unwrap_or(base.average),
             dim: unit("dim", base.dim),
             blur: unit("blur", base.blur),
@@ -136,7 +145,7 @@ impl Settings {
     }
 
     /// The values to save; None: the default, nothing to keep.
-    fn write(&self) -> [(&'static str, Option<String>); 7] {
+    fn write(&self) -> [(&'static str, Option<String>); 8] {
         let base = Self::default();
         let unit = |v: f32, or: f32| (v != or).then(|| format!("{v:.3}"));
         [
@@ -147,10 +156,12 @@ impl Settings {
                     Mode::Default => None,
                     Mode::Color => Some("color".into()),
                     Mode::Picture => Some("image".into()),
+                    Mode::Scene => Some("scene".into()),
                 },
             ),
             ("color", (self.color != base.color).then(|| self.color.hex())),
             ("image", self.picture.clone()),
+            ("scene", self.scene.clone()),
             ("average", (self.average != base.average).then(|| self.average.hex())),
             ("dim", unit(self.dim, base.dim)),
             ("blur", unit(self.blur, base.blur)),
@@ -163,6 +174,7 @@ impl Settings {
             Mode::Default => None,
             Mode::Color => Some(readable_page(self.color, dark)),
             Mode::Picture => self.picture.is_some().then(|| readable_page(self.average, dark)),
+            Mode::Scene => Some(readable_page(self.average, dark)),
         }
     }
 
@@ -264,6 +276,10 @@ struct Inner {
     jobs: RefCell<Option<Sender<Job>>>,
     own_accent: slint::Color,
     toast: Box<dyn Fn(&str)>,
+    /// The scenes' tiles, light and dark, made when first shown.
+    previews: RefCell<[Vec<(Image, Rgb)>; 2]>,
+    /// The tab was open this run (its tiles cost a moment nobody else should pay).
+    tab_seen: Cell<bool>,
     save_timer: Timer,
     size_timer: Timer,
 }
@@ -293,6 +309,8 @@ pub fn install(
         jobs: RefCell::default(),
         own_accent: ui.global::<Theme>().get_accent_base(),
         toast: Box::new(toast),
+        previews: RefCell::default(),
+        tab_seen: Cell::new(false),
         save_timer: Timer::default(),
         size_timer: Timer::default(),
     }));
@@ -336,6 +354,14 @@ impl Appearance {
             }};
         }
         on!(on_pick_theme, |a, i| a.pick_theme(i as usize));
+        on!(on_tab_opened, |a| {
+            if !a.0.tab_seen.replace(true) {
+                // Not while the tab is still being made.
+                let a = a.clone();
+                Timer::single_shot(Duration::ZERO, move || a.show());
+            }
+        });
+        on!(on_pick_scene, |a, i| a.pick_scene(i as usize));
         on!(on_pick_accent, |a, i| a.change(|s| s.accent = ACCENTS.get(i as usize).filter(|_| i > 0).map(|(_, c)| *c)));
         on!(on_pick_color, |a, i| a.change(|s| s.color = COLORS.get(i as usize).map_or(s.color, |(_, c)| *c)));
         on!(on_type_accent, |a, text, done| match Rgb::parse(&text, done) {
@@ -353,8 +379,11 @@ impl Appearance {
             }
             None => false,
         });
-        on!(on_set_mode, |a, m| a
-            .change(|s| s.mode = [Mode::Default, Mode::Color, Mode::Picture][(m as usize).min(2)]));
+        // (A drawn picture is a picture: its chip is already on.)
+        on!(on_set_mode, |a, m| a.change(|s| match (m, s.mode) {
+            (2, Mode::Scene) => {}
+            (m, _) => s.mode = [Mode::Default, Mode::Color, Mode::Picture][(m as usize).min(2)],
+        }));
         on!(on_choose_picture, |a| a.choose());
         on!(on_set_dim, |a, v| a.change(|s| s.dim = v.clamp(0.0, 1.0)));
         on!(on_set_blur, |a, v| a.change(|s| s.blur = v.clamp(0.0, 1.0)));
@@ -379,6 +408,18 @@ impl Appearance {
                 s.accent = None;
                 s.mode = Mode::Default;
             }
+        });
+    }
+
+    fn pick_scene(&self, i: usize) {
+        let Some(scene) = scene::SCENES.get(i) else { return };
+        self.change(|s| {
+            s.accent = Some(scene.accent);
+            s.mode = Mode::Scene;
+            s.scene = Some(scene.id.into());
+            // Drawn for this: only as much dim as the text needs, and a little.
+            s.dim = 0.12;
+            s.blur = 0.0;
         });
     }
 
@@ -425,7 +466,7 @@ impl Appearance {
         accent::set_override(&ui, shown.map(|c| [c.0, c.1, c.2, 0xff]));
         // The page.
         let g = ui.global::<crate::Appearance>();
-        if s.mode != Mode::Picture || s.picture.is_none() {
+        if !(s.mode == Mode::Scene || s.mode == Mode::Picture && s.picture.is_some()) {
             g.set_has_picture(false);
             g.set_picture(Image::default());
             self.0.has_picture.set(false);
@@ -437,12 +478,14 @@ impl Appearance {
         }
         ui.global::<Look>().set_custom_background(page.is_some());
         // The tab.
-        g.set_mode(s.mode as i32);
+        g.set_mode(if s.mode == Mode::Scene { 2 } else { s.mode as i32 });
+        g.set_drawn(s.mode == Mode::Scene);
         let dot = |(name, c): &(&str, Rgb), on: bool| ThemeSwatch {
             name: (*name).into(),
             accent: c.slint(),
             page: c.slint(),
             on,
+            ..Default::default()
         };
         g.set_themes(ModelRc::new(VecModel::from(
             THEMES
@@ -454,7 +497,28 @@ impl Appearance {
                         Some((accent, page)) => s.accent == Some(*accent) && s.mode == Mode::Color && s.color == *page,
                         None => s.accent.is_none() && s.mode == Mode::Default,
                     };
-                    ThemeSwatch { name: (*name).into(), accent: accent.slint(), page: page.slint(), on }
+                    ThemeSwatch {
+                        name: (*name).into(),
+                        accent: accent.slint(),
+                        page: page.slint(),
+                        on,
+                        ..Default::default()
+                    }
+                })
+                .collect::<Vec<_>>(),
+        )));
+        let tiles = if self.0.tab_seen.get() { self.previews(dark) } else { Vec::new() };
+        g.set_scenes(ModelRc::new(VecModel::from(
+            scene::SCENES
+                .iter()
+                .zip(tiles)
+                .map(|(scene, (preview, page))| ThemeSwatch {
+                    name: scene.name.into(),
+                    accent: visible_on(scene.accent, page).slint(),
+                    page: page.slint(),
+                    on: s.mode == Mode::Scene && s.scene.as_deref() == Some(scene.id) && s.accent == Some(scene.accent),
+                    preview,
+                    has_preview: true,
                 })
                 .collect::<Vec<_>>(),
         )));
@@ -482,6 +546,22 @@ impl Appearance {
         self.draw_picture();
     }
 
+    /// The scenes' tiles as the page would show them, with their averages.
+    fn previews(&self, dark: bool) -> Vec<(Image, Rgb)> {
+        let mut made = self.0.previews.borrow_mut();
+        let made = &mut made[usize::from(dark)];
+        if made.is_empty() {
+            *made = scene::SCENES
+                .iter()
+                .map(|s| {
+                    let shown = picture::dim(&scene::draw(s, (212, 152)), 0.12, dark);
+                    (Image::from_rgba8(shown.pixels), shown.average)
+                })
+                .collect();
+        }
+        made.clone()
+    }
+
     // ------------------------------------------------------------ the picture
 
     fn job(&self, job: Job) {
@@ -501,15 +581,13 @@ impl Appearance {
     fn recipe(&self) -> Option<Recipe> {
         let ui = self.0.ui.upgrade()?;
         let s = self.0.settings.borrow();
-        let name = s.picture.as_ref().filter(|_| s.mode == Mode::Picture)?;
+        let path = match s.mode {
+            Mode::Picture => self.0.folders.find(s.picture.as_ref()?),
+            Mode::Scene => picture::scene_path(s.scene.as_ref()?),
+            Mode::Default | Mode::Color => return None,
+        };
         let size = ui.window().size();
-        Some(Recipe {
-            path: self.0.folders.find(name),
-            size: (size.width, size.height),
-            dim: s.dim,
-            blur: s.blur,
-            dark: self.dark(),
-        })
+        Some(Recipe { path, size: (size.width, size.height), dim: s.dim, blur: s.blur, dark: self.dark() })
     }
 
     fn draw_picture(&self) {
@@ -595,8 +673,11 @@ impl Appearance {
                     Err(e) => {
                         swiftcloud_core::diag!("[appearance] the background picture: {e}");
                         self.change(|s| {
+                            match s.mode {
+                                Mode::Scene => s.scene = None,
+                                _ => s.picture = None,
+                            }
                             s.mode = Mode::Default;
-                            s.picture = None;
                         });
                         self.save();
                         (self.0.toast)("The background picture couldn't be read. The default background is back.");
@@ -686,6 +767,7 @@ mod tests {
             mode: Mode::Picture,
             color: Rgb(9, 8, 7),
             picture: Some("background-17.jpg".into()),
+            scene: Some("aurora".into()),
             average: Rgb(4, 5, 6),
             dim: 0.5,
             blur: 0.25,
@@ -704,6 +786,34 @@ mod tests {
             q.set_appearance(k, None);
         }
         assert!(store.value("pref.appearance.accent").unwrap().is_none());
+    }
+
+    #[test]
+    fn a_scene_is_kept_by_name_and_an_unknown_one_is_no_background() {
+        let s = read(&[("background", "scene"), ("scene", "aurora"), ("image", "background-1.jpg")]);
+        assert_eq!((s.mode, s.scene.as_deref()), (Mode::Scene, Some("aurora")));
+        assert_eq!(s.picture.as_deref(), Some("background-1.jpg"), "the person's own is kept for later");
+        assert_eq!(s.write()[1], ("background", Some("scene".into())));
+        for bad in ["", "plaid", "../x"] {
+            assert_eq!(read(&[("background", "scene"), ("scene", bad)]).mode, Mode::Default, "{bad}");
+        }
+        assert_eq!(read(&[("background", "scene")]).mode, Mode::Default);
+    }
+
+    /// Each scene as shown leaves its text readable and its theme colour visible.
+    #[test]
+    fn the_scenes_hold_up_in_both_looks() {
+        for scene in &scene::SCENES {
+            for dark in [true, false] {
+                let shown = picture::dim(&scene::draw(scene, (320, 200)), 0.12, dark);
+                let page = shown.average;
+                let text = if dark { WHITE } else { BLACK };
+                assert!(page.contrast(text) >= 4.5, "{} {dark}: {}", scene.name, page.contrast(text));
+                let accent = visible_on(scene.accent, page);
+                assert!(accent.contrast(page) >= 1.65, "{} {dark}", scene.name);
+                assert!(accent.contrast(on_accent(accent)) >= 2.3, "{} {dark}: text on the accent", scene.name);
+            }
+        }
     }
 
     /// Nothing chosen changes nothing; every preset is readable in both looks.

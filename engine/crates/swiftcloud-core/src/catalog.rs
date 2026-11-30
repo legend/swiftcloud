@@ -333,6 +333,11 @@ impl Catalog {
         p.display_artwork_url().map(str::to_string)
     }
 
+    /// A playlist read some other way, with its tracks' details.
+    pub fn hydrate_json(&self, j: &Value) -> Result<Playlist> {
+        self.hydrate(Playlist::from_json(j).ok_or_else(|| Error::Decoding("playlist".into()))?)
+    }
+
     fn hydrate(&self, p: Playlist) -> Result<Playlist> {
         self.store.upsert_tracks(&p.tracks);
         let tracks = self.tracks(&p.track_ids)?;

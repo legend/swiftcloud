@@ -1355,14 +1355,16 @@ export component SettingsSheet inherits Sheet {
             VerticalLayout {
                 alignment: center;
                 GlassButton {
-                    label: "Check Now";
-                    clicked => { Pages.action("check-updates"); }
+                    label: Pages.update-action != "" ? Pages.update-action : "Check Now";
+                    prominent: Pages.update-action != "";
+                    tint: Look.system-accent;
+                    clicked => { Pages.action(Pages.update-action != "" ? "apply-update" : "check-updates"); }
                 }
             }
         }
     }
     if root.tab == 3 : UText {
-        text: "Updates download in the background and install when you quit. Your library, downloads and settings stay as they are.";
+        text: "Updates download in the background and install when you quit (closing the window is enough on Windows and Linux; on a Mac, use Quit). Your library, downloads and settings stay as they are.";
         style: Theme.caption;
         color: Theme.secondary;
         wrap: word-wrap;

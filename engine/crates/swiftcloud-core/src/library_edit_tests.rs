@@ -127,6 +127,92 @@ fn setup() -> (Fixture, Model, PlaylistLibrary) {
     (f, model, lib)
 }
 
+/// The playlists' own addresses answer 404, as SoundCloud's do for private ones; only the
+/// account's listing has them, as it was `lag` writes ago.
+fn hide(f: &Fixture, model: &Model) -> Arc<Mutex<Vec<Value>>> {
+    f.s.on_prefix("GET", "playlists/", |_| Reply::status_json(404, json!({})));
+    let listed = Arc::new(Mutex::new(Vec::new()));
+    relist(model, &listed);
+    let l = listed.clone();
+    f.s.on("GET", &format!("users/{ME}/playlists"), move |_| {
+        Reply::json(json!({"collection": l.lock().unwrap().clone()}))
+    });
+    listed
+}
+
+/// The listing catches up.
+fn relist(model: &Model, listed: &Mutex<Vec<Value>>) {
+    *listed.lock().unwrap() = model.lock().unwrap().0.iter().map(|(id, p)| playlist_json(*id, p)).collect();
+}
+
+fn ids_in(model: &Model, id: i64) -> Vec<i64> {
+    model.lock().unwrap().0[&id].ids.clone()
+}
+
+#[test]
+fn a_private_playlist_is_read_and_edited_through_the_accounts_listing() {
+    let (f, model, lib) = setup();
+    put(&model, 1, "Mine", vec![1, 2], None);
+    let listed = hide(&f, &model);
+    lib.refresh();
+    assert_eq!(lib.full(1, 0).unwrap().track_ids, vec![1, 2]);
+    lib.add(&[3], 1).unwrap();
+    assert_eq!(ids_in(&model, 1), vec![1, 2, 3]);
+    assert_eq!(lib.playlist(1).unwrap().track_ids, vec![1, 2, 3], "shown at once, though the listing is late");
+    relist(&model, &listed);
+    lib.set_privacy(1, true).unwrap();
+    assert_eq!(model.lock().unwrap().0[&1].sharing, "private");
+    lib.rename(1, "Ours").unwrap();
+    assert_eq!(lib.playlist(1).unwrap().title, "Ours");
+    // Someone else's (or a deleted one) is still not found.
+    assert!(matches!(lib.full(99, 0), Err(Error::Http { status: 404, .. })));
+    assert!(lib.add(&[1], 99).is_err());
+}
+
+/// The listing answers with the past for a while: an edit built on it would undo the last.
+#[test]
+fn quick_edits_of_a_private_playlist_keep_each_other() {
+    let (f, model, lib) = setup();
+    put(&model, 1, "Mine", vec![1], None);
+    hide(&f, &model);
+    lib.refresh();
+    lib.add(&[2], 1).unwrap();
+    lib.add(&[3], 1).unwrap();
+    lib.remove(&HashSet::from([1]), 1).unwrap();
+    assert_eq!(ids_in(&model, 1), vec![2, 3]);
+    assert_eq!(lib.playlist(1).unwrap().track_ids, vec![2, 3]);
+    lib.set_privacy(1, true).unwrap();
+    lib.add(&[4], 1).unwrap();
+    assert_eq!(ids_in(&model, 1), vec![2, 3, 4]);
+}
+
+#[test]
+fn a_private_playlist_can_be_created_before_the_listing_has_it() {
+    let (f, model, lib) = setup();
+    hide(&f, &model);
+    let p = lib.create("New", true, &[5, 6]).unwrap();
+    assert_eq!((p.title.as_str(), p.track_ids.clone()), ("New", vec![5, 6]));
+    lib.add(&[7], p.id).unwrap();
+    assert_eq!(ids_in(&model, p.id), vec![5, 6, 7]);
+    // Long ones too, parts and all.
+    let long = lib.create("Long", true, &(1..=700).collect::<Vec<_>>()).unwrap();
+    assert_eq!(long.track_ids.len(), 700);
+    lib.add(&[701], long.id).unwrap();
+    assert_eq!(lib.playlist(long.id).unwrap().track_ids.len(), 701);
+}
+
+/// A private playlist the listing has only some of is never written back.
+#[test]
+fn a_partial_listing_of_a_private_playlist_refuses_to_save() {
+    let (f, model, lib) = setup();
+    put(&model, 1, "Mine", vec![1, 2, 3], None);
+    let listed = hide(&f, &model);
+    listed.lock().unwrap()[0]["tracks"].as_array_mut().unwrap().pop();
+    assert!(lib.add(&[4], 1).is_err());
+    assert_eq!(ids_in(&model, 1), vec![1, 2, 3]);
+    assert!(f.s.writes().is_empty());
+}
+
 /// A 800-track "Big": main 1 (500) + part 2 "(1 of 1 - UBC)" (300), marked.
 fn big(model: &Model) -> Vec<i64> {
     let all: Vec<i64> = (1..=800).collect();
@@ -423,6 +509,10 @@ fn listing_restores_from_the_store() {
 /// Playlist edits with the SQLite cache behind the catalog.
 mod on_cache {
     crate::test_stores::cache_backed!(
+        a_private_playlist_is_read_and_edited_through_the_accounts_listing,
+        quick_edits_of_a_private_playlist_keep_each_other,
+        a_private_playlist_can_be_created_before_the_listing_has_it,
+        a_partial_listing_of_a_private_playlist_refuses_to_save,
         grouping_prefers_the_marker_over_the_title,
         creating_a_1034_track_playlist_makes_two_parts,
         adding_past_500_updates_the_part_and_creates_the_next_one,

@@ -103,6 +103,10 @@ fn edit_json(edit: &PlaylistEdit) -> Value {
     json!({ "playlist": attrs })
 }
 
+fn not_found(e: &Error) -> bool {
+    matches!(e, Error::Http { status: 404, .. })
+}
+
 fn playlist_path(id: i64) -> String {
     format!("playlists/{}", urn::playlist(id))
 }
@@ -118,10 +122,36 @@ struct State {
     liked_ids: HashSet<i64>,
     /// The listing shows deletions ~20 s late: hide just-deleted ids for 2 minutes.
     recently_deleted: HashMap<i64, Instant>,
+    /// What was just written to playlists only the account's own listing shows (private
+    /// ones): the listing is late, and an edit built on its old answer would undo this one.
+    written: HashMap<i64, (Written, Instant)>,
     last_error: Option<String>,
 }
 
+#[derive(Clone, Default)]
+struct Written {
+    title: Option<String>,
+    sharing: Option<String>,
+    ids: Option<Vec<i64>>,
+}
+
 impl State {
+    /// The last write of `id` the listing may not show yet.
+    fn written(&mut self, id: i64) -> Option<Written> {
+        // Twice what the listing has been seen to take; a longer one would hide an edit made
+        // elsewhere meanwhile.
+        self.written.retain(|_, (_, at)| at.elapsed() < Duration::from_secs(45));
+        self.written.get(&id).map(|(w, _)| w.clone())
+    }
+
+    fn wrote(&mut self, id: i64, edit: &PlaylistEdit) {
+        let mut w = self.written(id).unwrap_or_default();
+        w.title = edit.title.clone().or(w.title);
+        w.sharing = edit.sharing.clone().or(w.sharing);
+        w.ids = edit.tracks.clone().or(w.ids);
+        self.written.insert(id, (w, Instant::now()));
+    }
+
     fn is_recently_deleted(&mut self, id: i64) -> bool {
         self.recently_deleted.retain(|_, at| at.elapsed() < Duration::from_secs(120));
         self.recently_deleted.contains_key(&id)
@@ -329,7 +359,7 @@ impl PlaylistLibrary {
         }
         let mut full = Vec::new();
         for part in &list {
-            match self.catalog.playlist(part.id, 300) {
+            match self.full(part.id, 300) {
                 Ok(f) => full.push(f),
                 Err(_) => return p.clone(),
             }
@@ -397,13 +427,22 @@ impl PlaylistLibrary {
             Some(json!({"playlist": {"title": title, "sharing": share, "tracks": track_refs(&plan.main_tracks)}})),
         )?;
         let id = urn::id_of(&j).ok_or_else(|| Error::Decoding("created playlist".into()))?;
+        self.state.lock().unwrap().wrote(
+            id,
+            &PlaylistEdit {
+                title: Some(title.into()),
+                sharing: Some(share.into()),
+                tracks: Some(plan.main_tracks.clone()),
+                ..Default::default()
+            },
+        );
         if plan.needs_parts() {
             self.run_write(id, parts::plan_write(id, title, share, &plan.main_tracks, &[], &plan.all))?;
         }
         self.reload(id)?;
         match self.playlist(id) {
             Some(p) => Ok(p),
-            None => self.catalog.playlist(id, 0),
+            None => self.reread(id),
         }
     }
 
@@ -515,6 +554,7 @@ impl PlaylistLibrary {
         for (i, op) in ops.iter().enumerate() {
             if let PlaylistOp::Update { id, edit } = op {
                 self.official(Method::Put, &playlist_path(*id), Some(edit_json(edit)))?;
+                self.state.lock().unwrap().wrote(*id, edit);
                 if i == 0 {
                     self.reload(*id)?;
                 }
@@ -527,7 +567,14 @@ impl PlaylistLibrary {
     /// embedded tracks are hydrated; the rest are `{id, kind, policy}` stubs, so ids
     /// come from the raw array. Refuses to go on if the list looks incomplete.
     fn read(&self, playlist_id: i64) -> Result<(Vec<i64>, String, String)> {
-        let j = self.catalog.client().get(&format!("playlists/{playlist_id}"), &[("representation", "full")])?;
+        let j = match self.catalog.client().get(&format!("playlists/{playlist_id}"), &[("representation", "full")]) {
+            Ok(j) => j,
+            Err(e) if not_found(&e) => match self.own_json(playlist_id)? {
+                Some(j) => j,
+                None => return Err(e),
+            },
+            Err(e) => return Err(e),
+        };
         let ids: Vec<i64> = j["tracks"]
             .as_array()
             .map(|a| a.iter().filter_map(|t| int_coerced(&t["id"])).collect())
@@ -563,10 +610,12 @@ impl PlaylistLibrary {
             match op {
                 PlaylistOp::Update { id, edit } => {
                     self.official(Method::Put, &playlist_path(*id), Some(edit_json(edit)))?;
+                    self.state.lock().unwrap().wrote(*id, edit);
                 }
                 PlaylistOp::Create { index, edit } => {
                     let j = self.official(Method::Post, "playlists", Some(edit_json(edit)))?;
                     let id = urn::id_of(&j).ok_or_else(|| Error::Decoding("created playlist part".into()))?;
+                    self.state.lock().unwrap().wrote(id, edit);
                     created.insert(*index, id);
                 }
                 PlaylistOp::Delete { id, best_effort } => {
@@ -585,7 +634,7 @@ impl PlaylistLibrary {
                 PartSlot::Existing(id) => *id,
                 PartSlot::Created(index) => created[index],
             };
-            fresh.push(self.catalog.playlist(id, 0)?);
+            fresh.push(self.reread(id)?);
         }
         let mut st = self.state.lock().unwrap();
         if fresh.is_empty() {
@@ -601,7 +650,7 @@ impl PlaylistLibrary {
         let Some(list) = self.state.lock().unwrap().parts.get(&main_id).cloned() else { return Ok(()) };
         let mut fresh = Vec::new();
         for p in list {
-            fresh.push(self.catalog.playlist(p.id, 0)?);
+            fresh.push(self.reread(p.id)?);
         }
         let mut st = self.state.lock().unwrap();
         st.parts.insert(main_id, fresh);
@@ -609,9 +658,89 @@ impl PlaylistLibrary {
         Ok(())
     }
 
+    /// One of the account's own playlists as its listing has it, with what was just written.
+    /// A private playlist's own address answers 404 (even to its owner); the listing has it,
+    /// with every track's id. None: it isn't there.
+    fn own_json(&self, playlist_id: i64) -> Result<Option<Value>> {
+        let Some(uid) = (self.account)() else { return Ok(None) };
+        let own = self.catalog.own_client();
+        let path = match &own {
+            Some(_) => "me/playlists".to_string(),
+            None => format!("users/{uid}/playlists"),
+        };
+        let client = own.as_ref().unwrap_or(self.catalog.client());
+        let mut next: Option<String> = None;
+        loop {
+            let page = client.page(&path, &[("limit", "50")], next.as_deref())?;
+            if let Some(j) = page.collection.into_iter().find(|j| urn::id_of(j) == Some(playlist_id)) {
+                return Ok(Some(self.with_written(playlist_id, j)));
+            }
+            match page.next_href {
+                Some(n) if Some(&n) != next.as_ref() => next = Some(n),
+                _ => return Ok(self.unlisted(playlist_id, uid)),
+            }
+        }
+    }
+
+    /// A playlist created a moment ago, which the listing doesn't have yet.
+    fn unlisted(&self, playlist_id: i64, uid: i64) -> Option<Value> {
+        let w = self.state.lock().unwrap().written(playlist_id)?;
+        let (title, ids) = (w.title?, w.ids?);
+        Some(json!({
+            "id": playlist_id,
+            "kind": "playlist",
+            "title": title,
+            "sharing": w.sharing.unwrap_or_else(|| "public".into()),
+            "track_count": ids.len(),
+            "tracks": ids.iter().map(|id| json!({"id": id, "kind": "track"})).collect::<Vec<_>>(),
+            "user": self.catalog.store().user(uid).map_or_else(|| json!({"id": uid, "username": ""}), |u| json!({
+                "id": uid, "username": u.username,
+            })),
+        }))
+    }
+
+    fn with_written(&self, playlist_id: i64, mut j: Value) -> Value {
+        let Some(w) = self.state.lock().unwrap().written(playlist_id) else { return j };
+        if let Some(t) = w.title {
+            j["title"] = json!(t);
+        }
+        if let Some(s) = w.sharing {
+            j["sharing"] = json!(s);
+        }
+        if let Some(ids) = w.ids {
+            let known: HashMap<i64, Value> = j["tracks"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|t| Some((int_coerced(&t["id"])?, t.clone())))
+                .collect();
+            j["track_count"] = json!(ids.len());
+            j["tracks"] = ids
+                .iter()
+                .map(|id| known.get(id).cloned().unwrap_or_else(|| json!({"id": id, "kind": "track"})))
+                .collect();
+        }
+        j
+    }
+
+    /// `Catalog::playlist`, also for the account's private playlists.
+    pub fn full(&self, playlist_id: i64, max_age_secs: i64) -> Result<Playlist> {
+        match self.catalog.playlist(playlist_id, max_age_secs) {
+            Err(e) if not_found(&e) => match self.own_json(playlist_id)? {
+                Some(j) => self.catalog.hydrate_json(&j),
+                None => Err(e),
+            },
+            other => other,
+        }
+    }
+
+    fn reread(&self, playlist_id: i64) -> Result<Playlist> {
+        self.full(playlist_id, 0)
+    }
+
     /// Re-read the playlist (api-v2) after an official-API write, merged with its parts.
     fn reload(&self, playlist_id: i64) -> Result<()> {
-        let fetched = self.catalog.playlist(playlist_id, 0)?;
+        let fetched = self.reread(playlist_id)?;
         let mut st = self.state.lock().unwrap();
         let mut full = merge_parts(&fetched, st.parts.get(&playlist_id).map(Vec::as_slice).unwrap_or(&[]));
         if full.artwork_url.is_none() {

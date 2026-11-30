@@ -436,6 +436,11 @@ impl Navigator {
                     ui.invoke_check_updates();
                 }
             }
+            "apply-update" => {
+                if let Some(ui) = self.0.ui.upgrade() {
+                    ui.invoke_update_action();
+                }
+            }
             "whats-new" => self.open_link(Some(RELEASES.to_string())),
             "add-scbot" => {
                 crate::scbot::adding();

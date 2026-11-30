@@ -1042,7 +1042,7 @@ impl Services {
                     let main = s
                         .playlists
                         .main_of_part(p)
-                        .and_then(|m| s.catalog.playlist(m, swiftcloud_core::sync_store::TTL_SECS).ok())
+                        .and_then(|m| s.playlists.full(m, swiftcloud_core::sync_store::TTL_SECS).ok())
                         .map(|m| s.playlists.merged(&m));
                     let p = main.as_ref().unwrap_or(p);
                     referenced.users.extend(p.owner.iter().map(|u| c.user(u)));
@@ -1448,13 +1448,14 @@ impl Services {
         urn: Option<&str>,
     ) -> swiftcloud_core::error::Result<swiftcloud_core::dto::Playlist> {
         let p = match urn {
-            Some(urn) => self.catalog.playlist_by_urn(urn)?,
-            None => self.catalog.playlist(id, swiftcloud_core::sync_store::TTL_SECS)?,
+            Some(urn) if swiftcloud_core::model_util::is_system_playlist(urn) => self.catalog.playlist_by_urn(urn)?,
+            // (Also by urn: an ordinary playlist's is its number.)
+            _ => self.playlists.full(id, swiftcloud_core::sync_store::TTL_SECS)?,
         };
         // A hidden "(k of n - UBC)" part is never shown on its own: its link (a history
         // entry, a pasted address) opens the main playlist, parts merged in.
         if let Some(main) = self.playlists.main_of_part(&p) {
-            if let Ok(m) = self.catalog.playlist(main, swiftcloud_core::sync_store::TTL_SECS) {
+            if let Ok(m) = self.playlists.full(main, swiftcloud_core::sync_store::TTL_SECS) {
                 return Ok(self.playlists.merged(&m));
             }
         }

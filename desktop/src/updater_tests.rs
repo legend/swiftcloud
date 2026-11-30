@@ -9,11 +9,12 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use swiftcloud_core::update::install::Install;
+use swiftcloud_core::update::install::{Install, Ready};
 use swiftcloud_core::update::{self, format, Asset, Feed, Manifest, Version};
 
-use crate::updater::{fetch, Updater};
+use crate::updater::{fetch, Outcome, Updater};
 use crate::AppWindow;
+use slint::ComponentHandle;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("swiftcloud-updater-{name}-{}", std::process::id()));
@@ -89,6 +90,33 @@ fn updater(ui: &AppWindow, feed: Option<Feed>, install: Install, work: PathBuf) 
     let sink = toasts.clone();
     let toast = Box::new(move |text: &str, error: bool| sink.borrow_mut().push((text.to_string(), error)));
     (Updater::with(ui, toast, feed, install, Version::parse("0.1.0").unwrap(), work, false), toasts)
+}
+
+/// The last run put 0.2.0 in place, yet this is still 0.1.0: the person is told, not sent
+/// through the same thing at every quit.
+#[test]
+fn an_update_that_didnt_take_offers_the_download() {
+    let dir = scratch("failed");
+    let work = dir.join("Updates");
+    std::fs::write(dir.join("Updates.pending"), "0.2.0\n").unwrap();
+    let ui = window();
+    let ready = || Ready::Installer(dir.join("setup.exe"));
+    let install = Install::WindowsInstaller { dir: dir.join("app") };
+    let (u, _) = updater(&ui, None, install.clone(), work.clone());
+    u.finished(Outcome::Ready(Version::parse("0.2.0").unwrap(), ready()));
+    assert_eq!(ui.get_update_text(), "SwiftCloud 0.2.0 couldn't install itself.");
+    assert_eq!(ui.global::<crate::Pages>().get_update_action(), "Download");
+    u.at_quit();
+    assert!(!dir.join("Updates.pending").exists(), "not tried again");
+    // A newer one gets its chance, and one that took leaves nothing behind.
+    std::fs::write(dir.join("Updates.pending"), "0.2.0").unwrap();
+    let (u, _) = updater(&ui, None, install.clone(), work.clone());
+    u.finished(Outcome::Ready(Version::parse("0.3.0").unwrap(), ready()));
+    assert_eq!((ui.get_update_button(), u.failed_version()), ("Restart".into(), Version::parse("0.2.0")));
+    std::fs::write(dir.join("Updates.pending"), "0.1.0").unwrap();
+    let (u, _) = updater(&ui, None, install, work);
+    assert_eq!(u.failed_version(), None);
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 #[cfg(unix)]
