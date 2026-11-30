@@ -10,6 +10,7 @@ use image::{imageops, DynamicImage, ImageDecoder, ImageFormat, ImageReader, RgbI
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
 use super::color::{needed_dim, Rgb, BLACK, WHITE};
+use super::scene;
 
 /// The longest side kept (and drawn): a 2x window of 1280 points.
 const MAX_SIDE: u32 = 2560;
@@ -133,6 +134,15 @@ pub fn import(from: &Path, dir: &Path) -> Result<String, String> {
     Ok(name)
 }
 
+/// A drawn picture where a file's path goes: a relative path no real one has.
+pub fn scene_path(id: &str) -> PathBuf {
+    Path::new("scene:").join(id)
+}
+
+fn scene_of(path: &Path) -> Option<&'static scene::Scene> {
+    path.strip_prefix("scene:").ok().and_then(Path::to_str).and_then(scene::find)
+}
+
 /// What one bitmap is made from.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Recipe {
@@ -182,7 +192,11 @@ impl Renderer {
         if self.fitted.as_ref().is_none_or(|(k, _)| *k != key) {
             if self.source.as_ref().is_none_or(|(p, _)| *p != r.path) {
                 self.source = None;
-                self.source = Some((r.path.clone(), load(&r.path)?));
+                let picture = match scene_of(&r.path) {
+                    Some(scene) => scene::draw(scene, scene::SIZE),
+                    None => load(&r.path)?,
+                };
+                self.source = Some((r.path.clone(), picture));
             }
             let source = &self.source.as_ref().ok_or("no picture")?.1;
             self.fitted = Some((key, fit(source, size, blur)));
@@ -232,7 +246,7 @@ fn floor_of(img: &RgbImage, dark: bool) -> (f32, Rgb) {
     (needed_dim(worst, dark).min(MAX_DIM), Rgb(avg(0), avg(1), avg(2)))
 }
 
-fn dim(img: &RgbImage, amount: f32, dark: bool) -> Rendered {
+pub fn dim(img: &RgbImage, amount: f32, dark: bool) -> Rendered {
     let (floor, average) = floor_of(img, dark);
     let amount = floor + (MAX_DIM - floor) * amount.clamp(0.0, 1.0);
     let over = if dark { BLACK } else { WHITE };

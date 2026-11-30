@@ -60,7 +60,7 @@ impl Install {
         };
         let exe = exe.canonicalize().unwrap_or(exe);
         let appimage = std::env::var_os("APPIMAGE").filter(|v| !v.is_empty()).map(PathBuf::from);
-        Self::detect_from(std::env::consts::OS, &exe, appimage.as_deref())
+        Self::detect_from(std::env::consts::OS, &plain(exe), appimage.as_deref())
     }
 
     /// `detect` for a given OS, executable and `$APPIMAGE` (tests).
@@ -213,6 +213,17 @@ impl Install {
     }
 }
 
+/// Windows' canonical paths are verbatim (`\\\\?\\C:\\…`). The installer would record that as the
+/// place it installed to, for the uninstaller and the next update to find.
+fn plain(path: PathBuf) -> PathBuf {
+    let Some(s) = path.to_str() else { return path };
+    match (s.strip_prefix(r"\\?\UNC\"), s.strip_prefix(r"\\?\")) {
+        (Some(share), _) => PathBuf::from(format!(r"\\{share}")),
+        (None, Some(rest)) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => path,
+    }
+}
+
 /// Can files be created in `dir` (the real test: permissions, read-only volumes, ACLs)?
 fn writable(dir: &Path) -> bool {
     let probe = dir.join(format!(".swiftcloud-update-probe-{}", std::process::id()));
@@ -349,4 +360,15 @@ fn after_exit(pid: u32, script: &str, path: &Path) -> Result<()> {
         .spawn()
         .map(drop)
         .map_err(|e| err(format!("couldn't schedule the relaunch: {e}")))
+}
+
+#[cfg(test)]
+#[test]
+fn a_verbatim_path_is_made_plain() {
+    let p = |s: &str| plain(PathBuf::from(s)).to_string_lossy().into_owned();
+    assert_eq!(p(r"\\?\C:\Users\A B\SwiftCloud\swiftcloud.exe"), r"C:\Users\A B\SwiftCloud\swiftcloud.exe");
+    assert_eq!(p(r"\\?\UNC\server\share\x.exe"), r"\\server\share\x.exe");
+    for same in [r"C:\x.exe", "/usr/bin/x", r"\\?\Volume{1}\x.exe"] {
+        assert_eq!(p(same), same);
+    }
 }

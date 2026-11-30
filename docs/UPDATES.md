@@ -51,7 +51,7 @@ have those, and it doesn't change when you get them.
 ## What the user sees
 
 - A release build (`SWIFTCLOUD_RELEASE=1` at compile time, which only the release workflow
-  sets) looks for updates 20 s after launch and every 6 hours. File › Check for Updates… looks
+  sets) looks for updates 8 s after launch and every hour. File › Check for Updates… looks
   right away. Development builds never look (they say so when asked), so a checkout's own
   bundle is never replaced.
 - A newer version is downloaded and checked in the background. Then a capsule says
@@ -130,7 +130,7 @@ and the uninstaller it writes (NSIS `!finalize` / `!uninstfinalize`).
 3. `release.yml` checks that the tag matches the version, builds and signs Linux, Windows and
    macOS, writes and signs the manifest (`swiftcloud-cli update-manifest`, which refuses a key
    the app doesn't trust), and publishes everything as one release of this repository.
-   Installed apps pick it up within 6 hours, or at their next launch.
+   Installed apps pick it up within the hour, or at their next launch.
 
 A broken release is fixed by shipping a newer one. Deleting a release makes `latest` point
 back to the previous one, which no app is offered because it isn't newer.

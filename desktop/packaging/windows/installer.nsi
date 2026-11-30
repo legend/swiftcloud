@@ -97,6 +97,14 @@ Function .onInstSuccess
     Exec '"$INSTDIR\swiftcloud.exe"'
 FunctionEnd
 
+# A failed update (the exe was still in use…) leaves the old version: Restart still brings
+# it back, and it says that the update didn't take.
+Function .onInstFailed
+  StrCmp $Updating "1" 0 +3
+  StrCmp $Relaunch "1" 0 +2
+    Exec '"$INSTDIR\swiftcloud.exe"'
+FunctionEnd
+
 Section "Install"
   SetOutPath "$INSTDIR"
   # An update starts while the app is still quitting: wait (up to 30 s) until its exe can

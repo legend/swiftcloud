@@ -472,6 +472,8 @@ export global Pages {
     in property <string> app-platform;
     /// What the updater last found ("Up to date", "1.3.0 is ready — restart to install").
     in property <string> update-status;
+    /// Settings › About's button once there is an update: Restart or Download ("": Check Now).
+    in property <string> update-action;
     /// Look for updates on its own; `auto-updates-toggled` saves and applies it.
     in-out property <bool> auto-updates: true;
     callback auto-updates-toggled(bool);

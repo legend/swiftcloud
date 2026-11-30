@@ -1552,73 +1552,146 @@ fn open_output(output: Output) -> Result<(Arc<RenderShared>, rtrb::Producer<f32>
             Ok((shared, producer, Sink::Null { _guard: NullSink { stop } }))
         }
         Output::Device => {
-            use cpal::traits::{DeviceTrait, HostTrait};
-            let host = cpal::default_host();
-            let device = host.default_output_device().ok_or_else(|| Error::Audio("no output device".into()))?;
-            let supported = device.default_output_config().map_err(|e| Error::Audio(e.to_string()))?;
-            // Linux's cpal host is ALSA: against PipeWire its default answer is 44100,
-            // so every 44.1 kHz master gets resampled by ALSA's plug layer AND again at
-            // the 48 kHz server (easyeffects, the USB headset). Prefer the session rate:
-            // 48 kHz when the device offers it, so the engine's own resampler (rubato,
-            // bit-faithful to the master's rate) is the only conversion.
-            #[cfg(target_os = "linux")]
-            let supported = device
-                .supported_output_configs()
-                .ok()
-                .and_then(|ranges| {
-                    ranges
-                        .filter(|r| r.sample_format() == cpal::SampleFormat::F32)
-                        .find_map(|r| r.try_with_sample_rate(cpal::SampleRate(48_000)))
-                })
-                .unwrap_or(supported);
-            // The device's own default rate/format: opening the stream never changes the
-            // device's configuration.
-            let config: cpal::StreamConfig = supported.config();
-            let channels = usize::from(config.channels);
-            let (shared, producer) = make_shared(config.sample_rate.0);
-            let mut renderer = Renderer::new(shared.clone());
-            let err = |e: cpal::StreamError| crate::diag!("[ubc] output error: {e}");
-            // When this buffer's first frame will be heard (the device's timestamps), plus
-            // the buffer: the position read between callbacks never runs ahead of the sound.
-            let rate = f64::from(config.sample_rate.0);
-            let timing = shared.clone();
-            let note_latency = move |info: &cpal::OutputCallbackInfo, frames: usize| {
-                let ts = info.timestamp();
-                let ahead = ts.playback.duration_since(&ts.callback).map_or(0.0, |d| d.as_secs_f64());
-                timing.device_latency.store((ahead * rate).round() as u64 + frames as u64, Ordering::Relaxed);
-            };
-            let stream = match supported.sample_format() {
-                cpal::SampleFormat::F32 => device.build_output_stream(
-                    &config,
-                    move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
-                        note_latency(info, data.len() / channels.max(1));
-                        renderer.render(data, channels);
-                    },
-                    err,
-                    None,
-                ),
-                cpal::SampleFormat::I16 => {
-                    let mut tmp: Vec<f32> = Vec::new();
-                    device.build_output_stream(
-                        &config,
-                        move |data: &mut [i16], info: &cpal::OutputCallbackInfo| {
-                            note_latency(info, data.len() / channels.max(1));
-                            tmp.resize(data.len(), 0.0);
-                            renderer.render(&mut tmp, channels);
-                            for (d, s) in data.iter_mut().zip(&tmp) {
-                                *d = (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
-                            }
-                        },
-                        err,
-                        None,
-                    )
+            let mut first = None;
+            for (name, device) in output_devices() {
+                match open_device(&device, make_shared) {
+                    Ok((shared, producer, stream)) => {
+                        if first.is_some() {
+                            crate::diag!("[ubc] output: \"{name}\" instead of the default");
+                        }
+                        return Ok((shared, producer, Sink::Device(stream)));
+                    }
+                    Err(e) => {
+                        crate::diag!("[ubc] output \"{name}\": {e}");
+                        first.get_or_insert(e);
+                    }
                 }
-                other => return Err(Error::Audio(format!("unsupported output format {other:?}"))),
             }
-            .map_err(|e| Error::Audio(e.to_string()))?;
-            Ok((shared, producer, Sink::Device(stream)))
+            let e = first.unwrap_or_else(|| Error::Audio("no output device".into()));
+            // ALSA's default is the card itself when its PipeWire / PulseAudio plugin is missing,
+            // and the sound server has the card.
+            #[cfg(target_os = "linux")]
+            let e = match e {
+                Error::Audio(why) => Error::Audio(format!("install pipewire-alsa or pulseaudio-alsa ({why})")),
+                other => other,
+            };
+            Err(e)
         }
     }
+}
+
+/// The outputs to try, in order: the default, and on Linux the sound servers' own PCMs (a
+/// system whose ALSA default isn't routed to PipeWire or PulseAudio).
+fn output_devices() -> Vec<(String, cpal::Device)> {
+    use cpal::traits::HostTrait;
+    let host = cpal::default_host();
+    #[cfg_attr(not(target_os = "linux"), allow(unused_mut))]
+    let mut devices: Vec<_> = host.default_output_device().map(|d| ("default".to_string(), d)).into_iter().collect();
+    #[cfg(target_os = "linux")]
+    {
+        use cpal::traits::DeviceTrait;
+        // Listing opens every PCM, so only when the default can't be used.
+        let usable = devices.first().is_some_and(|(_, d)| d.default_output_config().is_ok());
+        if !usable {
+            let mut named: Vec<(usize, String, cpal::Device)> = host
+                .output_devices()
+                .into_iter()
+                .flatten()
+                .filter_map(|d| d.name().ok().map(|n| (n, d)))
+                .filter_map(|(n, d)| fallback_rank(&n).map(|r| (r, n, d)))
+                .collect();
+            named.sort_by_key(|(rank, ..)| *rank);
+            devices.extend(named.into_iter().map(|(_, n, d)| (n, d)));
+        }
+    }
+    devices
+}
+
+/// Where an ALSA PCM comes among the stand-ins for a default that can't be opened.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn fallback_rank(name: &str) -> Option<usize> {
+    ["pipewire", "pulse", "sysdefault:", "plughw:"].iter().position(|p| match p.strip_suffix(':') {
+        Some(_) => name.starts_with(p),
+        None => name == *p,
+    })
+}
+
+/// Of a device's ranges, the one for 48 kHz float in as many channels as its default has.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn session_rate(
+    ranges: impl Iterator<Item = cpal::SupportedStreamConfigRange>,
+    channels: u16,
+) -> Option<cpal::SupportedStreamConfig> {
+    ranges
+        .filter(|r| r.sample_format() == cpal::SampleFormat::F32 && r.channels() == channels)
+        .find_map(|r| r.try_with_sample_rate(cpal::SampleRate(48_000)))
+}
+
+type OpenedOutput = (Arc<RenderShared>, rtrb::Producer<f32>, cpal::Stream);
+
+fn open_device(
+    device: &cpal::Device,
+    make_shared: impl Fn(u32) -> (Arc<RenderShared>, rtrb::Producer<f32>),
+) -> Result<OpenedOutput> {
+    use cpal::traits::DeviceTrait;
+    let supported = device.default_output_config().map_err(|e| Error::Audio(e.to_string()))?;
+    // Linux's cpal host is ALSA: against PipeWire its default answer is 44100,
+    // so every 44.1 kHz master gets resampled by ALSA's plug layer AND again at
+    // the 48 kHz server (easyeffects, the USB headset). Prefer the session rate:
+    // 48 kHz when the device offers it, so the engine's own resampler (rubato,
+    // bit-faithful to the master's rate) is the only conversion.
+    #[cfg(target_os = "linux")]
+    let supported = device
+        .supported_output_configs()
+        .ok()
+        .and_then(|ranges| session_rate(ranges, supported.channels()))
+        .unwrap_or(supported);
+    // The device's own default rate/format: opening the stream never changes the
+    // device's configuration.
+    let config: cpal::StreamConfig = supported.config();
+    let channels = usize::from(config.channels);
+    let (shared, producer) = make_shared(config.sample_rate.0);
+    let mut renderer = Renderer::new(shared.clone());
+    let err = |e: cpal::StreamError| crate::diag!("[ubc] output error: {e}");
+    // When this buffer's first frame will be heard (the device's timestamps), plus
+    // the buffer: the position read between callbacks never runs ahead of the sound.
+    let rate = f64::from(config.sample_rate.0);
+    let timing = shared.clone();
+    let note_latency = move |info: &cpal::OutputCallbackInfo, frames: usize| {
+        let ts = info.timestamp();
+        let ahead = ts.playback.duration_since(&ts.callback).map_or(0.0, |d| d.as_secs_f64());
+        timing.device_latency.store((ahead * rate).round() as u64 + frames as u64, Ordering::Relaxed);
+    };
+    let stream = match supported.sample_format() {
+        cpal::SampleFormat::F32 => device.build_output_stream(
+            &config,
+            move |data: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                note_latency(info, data.len() / channels.max(1));
+                renderer.render(data, channels);
+            },
+            err,
+            None,
+        ),
+        cpal::SampleFormat::I16 => {
+            let mut tmp: Vec<f32> = Vec::new();
+            device.build_output_stream(
+                &config,
+                move |data: &mut [i16], info: &cpal::OutputCallbackInfo| {
+                    note_latency(info, data.len() / channels.max(1));
+                    tmp.resize(data.len(), 0.0);
+                    renderer.render(&mut tmp, channels);
+                    for (d, s) in data.iter_mut().zip(&tmp) {
+                        *d = (s.clamp(-1.0, 1.0) * f32::from(i16::MAX)) as i16;
+                    }
+                },
+                err,
+                None,
+            )
+        }
+        other => return Err(Error::Audio(format!("unsupported output format {other:?}"))),
+    }
+    .map_err(|e| Error::Audio(e.to_string()))?;
+    Ok((shared, producer, stream))
 }
 
 /// The default output device's name and configuration (opens nothing).
@@ -1711,6 +1784,46 @@ mod tests {
     /// The position is what's heard: the frames the sink took from the ring less the
     /// limiter's look-ahead still in flight, never before the seek target, and all of
     /// it once the track has ended.
+    #[test]
+    fn the_stand_ins_for_a_default_output_are_the_sound_servers_then_the_cards() {
+        let mut names = vec![
+            "hw:CARD=PCH",
+            "plughw:CARD=PCH,DEV=0",
+            "pulse",
+            "surround51:CARD=PCH",
+            "sysdefault:CARD=PCH",
+            "pipewire",
+        ];
+        names.retain(|n| fallback_rank(n).is_some());
+        names.sort_by_key(|n| fallback_rank(n));
+        assert_eq!(names, ["pipewire", "pulse", "sysdefault:CARD=PCH", "plughw:CARD=PCH,DEV=0"]);
+        assert_eq!((fallback_rank("sysdefault"), fallback_rank("pulseaudio")), (None, None));
+    }
+
+    /// ALSA lists mono first; the stream stays stereo.
+    #[test]
+    fn the_session_rate_keeps_the_default_channels() {
+        use cpal::{SampleFormat, SampleRate, SupportedBufferSize, SupportedStreamConfigRange};
+        let range = |channels, format| {
+            let buffer = SupportedBufferSize::Range { min: 64, max: 8192 };
+            SupportedStreamConfigRange::new(channels, SampleRate(4000), SampleRate(192_000), buffer, format)
+        };
+        let ranges = [range(1, SampleFormat::F32), range(2, SampleFormat::I16), range(2, SampleFormat::F32)];
+        let got = session_rate(ranges.clone().into_iter(), 2).unwrap();
+        assert_eq!((got.channels(), got.sample_rate().0, got.sample_format()), (2, 48_000, SampleFormat::F32));
+        assert!(session_rate(ranges.into_iter(), 6).is_none());
+    }
+
+    /// Opens the output without playing (nothing is heard).
+    #[test]
+    #[ignore = "needs an audio device"]
+    fn opens_the_real_output() {
+        match open_output(Output::Device) {
+            Ok((shared, ..)) => println!("opened at {} Hz", shared.rate),
+            Err(e) => println!("refused: {e}"),
+        }
+    }
+
     #[test]
     fn position_subtracts_the_output_latency() {
         use crate::fixture::FixtureSpec;

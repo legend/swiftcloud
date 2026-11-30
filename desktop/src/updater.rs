@@ -1,12 +1,15 @@
 //! Self-update, the app's side (the engine does the work: `swiftcloud_core::update`; the
 //! release side is docs/UPDATES.md).
 //!
-//! A release build looks at the feed 20 s after launch and every 6 hours. A newer version is
+//! A release build looks at the feed 8 s after launch and every hour. A newer version is
 //! downloaded, checked (the manifest's signature, the file's checksum, on macOS the bundle's
 //! code signature) and unpacked in the background; then a capsule says it is ready, with
 //! Restart. Whatever the user does, it is put in place when the app quits, so the next launch
 //! is the new version. An install that can't replace itself (a package manager's, a folder
 //! the user can't write) gets the capsule with Download instead, which opens the release page.
+//!
+//! An update that was put in place but isn't what runs next time (the installer was blocked,
+//! the file was in use…) isn't tried again silently: the capsule says so and offers Download.
 //!
 //! Development builds (no `SWIFTCLOUD_RELEASE` at compile time) never look, so a checkout's
 //! own bundle is never replaced by a release; `SWIFTCLOUD_UPDATE_FEED=<url>` turns the
@@ -27,8 +30,8 @@ use crate::AppWindow;
 /// A toast (`true`: the error look).
 type Toast = Box<dyn Fn(&str, bool)>;
 
-const FIRST_CHECK: Duration = Duration::from_secs(20);
-const EVERY: Duration = Duration::from_secs(6 * 60 * 60);
+const FIRST_CHECK: Duration = Duration::from_secs(8);
+const EVERY: Duration = Duration::from_secs(60 * 60);
 
 /// Set by the release pipeline (`.github/workflows/release.yml`).
 const RELEASE_BUILD: bool = option_env!("SWIFTCLOUD_RELEASE").is_some();
@@ -52,7 +55,8 @@ enum Phase {
     /// Downloaded and checked: goes in at quit.
     Ready { version: Version, ready: Ready },
     /// Newer, but this install can't take it: the release page.
-    Manual { version: Version, page: Option<String> },
+    /// (`failed`: it was tried, and the old version is still the one that runs).
+    Manual { version: Version, page: Option<String>, failed: bool },
 }
 
 struct Inner {
@@ -68,6 +72,8 @@ struct Inner {
     /// The person's Settings › About switch: the timed looks run only while it is on.
     enabled: std::cell::Cell<bool>,
     timer: slint::Timer,
+    /// The version the last run tried to put in place, when this run isn't it.
+    failed: Option<Version>,
 }
 
 #[derive(Clone)]
@@ -108,6 +114,10 @@ impl Updater {
         work: PathBuf,
         automatic: bool,
     ) -> Updater {
+        let failed = take_pending(&work).filter(|v| *v > current);
+        if let Some(v) = &failed {
+            swiftcloud_core::diag!("[update] {v} was to be installed at the last quit; this is still {current}");
+        }
         let updater = Updater(Rc::new(Inner {
             ui: ui.as_weak(),
             toast,
@@ -119,6 +129,7 @@ impl Updater {
             relaunch: std::cell::Cell::new(false),
             enabled: std::cell::Cell::new(true),
             timer: slint::Timer::default(),
+            failed,
         }));
         updater.set_status(if updater.0.feed.is_some() {
             "Not checked yet this session.".to_string()
@@ -154,6 +165,11 @@ impl Updater {
             });
         }
         updater
+    }
+
+    #[cfg(test)]
+    pub(crate) fn failed_version(&self) -> Option<Version> {
+        self.0.failed.clone()
     }
 
     /// File › Check for Updates….
@@ -232,11 +248,16 @@ impl Updater {
             Outcome::Ready(version, ready) => {
                 swiftcloud_core::diag!("[update] {version} is ready ({ready:?})");
                 self.set_status(format!("SwiftCloud {version} is ready: it installs when you quit (or Restart now)."));
-                Phase::Ready { version, ready }
+                if self.0.failed.as_ref() == Some(&version) {
+                    self.set_status(format!("SwiftCloud {version} couldn't install itself: download it instead."));
+                    Phase::Manual { version, page: None, failed: true }
+                } else {
+                    Phase::Ready { version, ready }
+                }
             }
             Outcome::Manual(version, page) => {
                 self.set_status(format!("SwiftCloud {version} is available: this install updates by download."));
-                Phase::Manual { version, page }
+                Phase::Manual { version, page, failed: false }
             }
         };
         let tell = !matches!(phase, Phase::Idle);
@@ -251,9 +272,14 @@ impl Updater {
         let Some(ui) = self.0.ui.upgrade() else { return };
         let (text, button) = match &*self.0.phase.borrow() {
             Phase::Ready { version, .. } => (format!("SwiftCloud {version} is ready to install."), "Restart"),
+            Phase::Manual { version, failed: true, .. } => {
+                (format!("SwiftCloud {version} couldn't install itself."), "Download")
+            }
             Phase::Manual { version, .. } => (format!("SwiftCloud {version} is available."), "Download"),
             _ => return,
         };
+        // The same button in Settings › About, where Check Now was.
+        ui.global::<crate::Pages>().set_update_action(button.into());
         ui.set_update_button(button.into());
         ui.set_update_text(text.into());
     }
@@ -282,6 +308,10 @@ impl Updater {
         let phase = std::mem::take(&mut *self.0.phase.borrow_mut());
         let Phase::Ready { version, ready } = phase else { return };
         let relaunch = self.0.relaunch.get();
+        // The next run finds out whether it is this version.
+        if let Err(e) = std::fs::write(pending_file(&self.0.work), version.to_string()) {
+            swiftcloud_core::diag!("[update] couldn't note the update: {e}");
+        }
         match self.0.install.apply(&ready, relaunch, std::process::id()) {
             Ok(()) => {
                 swiftcloud_core::diag!("[update] {version} installed{}", if relaunch { ", restarting" } else { "" })
@@ -289,6 +319,18 @@ impl Updater {
             Err(e) => swiftcloud_core::diag!("[update] couldn't install {version}: {e}"),
         }
     }
+}
+
+/// Beside the work folder, which is emptied at launch.
+fn pending_file(work: &std::path::Path) -> PathBuf {
+    work.with_extension("pending")
+}
+
+fn take_pending(work: &std::path::Path) -> Option<Version> {
+    let file = pending_file(work);
+    let version = std::fs::read_to_string(&file).ok()?;
+    let _ = std::fs::remove_file(file);
+    Version::parse(version.trim())
 }
 
 /// The worker: look, and when there is something for this install, download and unpack it.

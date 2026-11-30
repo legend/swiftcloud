@@ -86,6 +86,24 @@ jobs:
         run: choco install nsis --no-progress -y
       - name: Build the installer
         run: scripts/package-windows.ps1
+      # What the updater does: the installer, silently, over an install that is there.
+      - name: Install, and update in place
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem build/windows/SwiftCloud-*-setup.exe)[0].FullName
+          $dir = "$env:LOCALAPPDATA\Programs\SwiftCloud"
+          function Setup($line) {
+            $i = [Diagnostics.ProcessStartInfo]::new($setup); $i.Arguments = $line; $i.UseShellExecute = $false
+            $p = [Diagnostics.Process]::Start($i)
+            if (-not $p.WaitForExit(120000)) { throw "the installer hangs ($line)" }
+            if ($p.ExitCode -ne 0) { throw "the installer failed: $($p.ExitCode) ($line)" }
+          }
+          Setup "/S"
+          Set-Content "$dir\swiftcloud.exe" "old"
+          Setup "/S /UPDATE /D=$dir"
+          if ((Get-Item "$dir\swiftcloud.exe").Length -lt 1MB) { throw "the old program is still there" }
+          $at = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\SwiftCloud').InstallLocation
+          if ($at -ne $dir) { throw "recorded as installed in $at" }
       # The ARM64 one, cross-compiled: the runner image already carries the VS "C++ ARM64 build
       # tools" and LLVM (clang-cl, which ring's arm64 assembly needs).
       - name: Add the ARM64 target

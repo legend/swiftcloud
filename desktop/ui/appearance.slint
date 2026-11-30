@@ -14,6 +14,9 @@ export struct ThemeSwatch {
     /// The tile's page: the background the theme brings.
     page: color,
     on: bool,
+    /// A tile with a picture for a page.
+    preview: image,
+    has-preview: bool,
 }
 
 export global Appearance {
@@ -27,6 +30,10 @@ export global Appearance {
     /// 0 default, 1 colour, 2 picture.
     in property <int> mode;
     in property <[ThemeSwatch]> themes;
+    /// The themes with a drawn picture.
+    in property <[ThemeSwatch]> scenes;
+    /// The picture is one of those (mode 2).
+    in property <bool> drawn;
     in property <[ThemeSwatch]> accents;
     in property <[ThemeSwatch]> colors;
     in property <string> accent-hex;
@@ -41,6 +48,9 @@ export global Appearance {
     in property <bool> changed-from-default;
 
     callback pick-theme(int);
+    callback pick-scene(int);
+    /// The tab is being shown.
+    callback tab-opened();
     callback pick-accent(int);
     callback pick-color(int);
     /// A typed colour; false: not one. (final: Return, so short forms count.)
@@ -143,6 +153,12 @@ component ThemeTile inherits Rectangle {
         border-radius: 7px;
         clip: true;
         background: theme.page;
+        if theme.has-preview : Image {
+            width: 100%;
+            height: 100%;
+            source: theme.preview;
+            image-fit: cover;
+        }
         Rectangle {
             x: 0;
             width: 15px;
@@ -329,6 +345,7 @@ component Heading inherits UText {
 
 /// Settings' Appearance tab.
 export component AppearancePane inherits VerticalLayout {
+    init => { Appearance.tab-opened(); }
     spacing: Theme.space-m;
     VerticalLayout {
         spacing: Theme.space-s;
@@ -339,6 +356,14 @@ export component AppearancePane inherits VerticalLayout {
             for t[i] in Appearance.themes : ThemeTile {
                 theme: t;
                 picked => { Appearance.pick-theme(i); }
+            }
+        }
+        HorizontalLayout {
+            height: 62px;
+            alignment: space-between;
+            for t[i] in Appearance.scenes : ThemeTile {
+                theme: t;
+                picked => { Appearance.pick-scene(i); }
             }
         }
     }
@@ -418,7 +443,7 @@ export component AppearancePane inherits VerticalLayout {
                 VerticalLayout {
                     alignment: center;
                     UText {
-                        text: Appearance.busy ? "Preparing the picture…" : Appearance.has-picture ? "A copy is kept with your library." : "Choose a PNG, JPEG or WebP picture.";
+                        text: Appearance.busy ? "Preparing the picture…" : Appearance.drawn ? "Drawn by SwiftCloud." : Appearance.has-picture ? "A copy is kept with your library." : "Choose a PNG, JPEG or WebP picture.";
                         style: Theme.callout;
                         color: Theme.secondary;
                     }
