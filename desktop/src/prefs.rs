@@ -23,6 +23,7 @@ const AUTO_UPDATES: &str = "updates.automatic";
 const DISCORD: &str = "discord.presence";
 const SCBOT_SHARE: &str = "scbot.share";
 const LIKES_SORT: &str = "likes.sort";
+const LIKES_VIEW: &str = "likes.view";
 const DOWNLOADS_ROOT: &str = "offline.root";
 const SEARCH_RECENT: &str = "search.recent";
 const SHOW_PLAYLISTS: &str = "sidebar.showPlaylists";
@@ -145,6 +146,15 @@ impl Prefs {
 
     pub fn set_likes_sort(&self, sort: usize) {
         self.set(LIKES_SORT, Some(&sort.to_string()));
+    }
+
+    /// How Liked Tracks is shown: 0 a list, 1 badges.
+    pub fn likes_view(&self) -> i32 {
+        i32::from(self.get(LIKES_VIEW).as_deref() == Some("badges"))
+    }
+
+    pub fn set_likes_view(&self, view: i32) {
+        self.set(LIKES_VIEW, (view == 1).then_some("badges"));
     }
 
     /// SearchView's `@AppStorage("search.recent")`: the raw string (queries joined by
@@ -303,6 +313,19 @@ mod tests {
         let m = Prefs::new(None, false);
         m.set_sidebar_width(10.0);
         assert_eq!(m.sidebar_width(), Some(200.0));
+    }
+
+    #[test]
+    fn the_likes_view_is_a_list_until_badges_are_chosen() {
+        let store = Arc::new(CacheStore::open_in_memory().unwrap());
+        let p = Prefs::new(Some(store.clone()), false);
+        assert_eq!(p.likes_view(), 0);
+        p.set_likes_view(1);
+        assert_eq!(Prefs::new(Some(store.clone()), false).likes_view(), 1);
+        p.set_likes_view(0);
+        assert_eq!(Prefs::new(Some(store.clone()), false).likes_view(), 0);
+        store.set_value("pref.likes.view", b"plaid").unwrap();
+        assert_eq!(Prefs::new(Some(store), false).likes_view(), 0);
     }
 
     #[test]

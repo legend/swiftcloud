@@ -528,6 +528,9 @@ export global Pages {
     callback select(string, int, bool, bool);
     callback select-for-menu(string, int);
     callback select-move(int, bool);
+    /// Liked Tracks as badges: how many are in a row (0: it is a list), and where its page begins.
+    in-out property <int> badge-columns;
+    in-out property <length> badge-view-top;
     callback select-activate();
     in property <string> reveal-list;
     in property <int> reveal-row;

@@ -14,6 +14,9 @@ use super::scene;
 
 /// The longest side kept (and drawn): a 2x window of 1280 points.
 const MAX_SIDE: u32 = 2560;
+/// The bitmap is as big as the window (a 5K one at most): one that has to be scaled is scaled
+/// again for every frame, which the CPU renderer feels.
+const MAX_BITMAP: u32 = 5120;
 /// What is refused before anything is decoded.
 const MAX_FILE: u64 = 80 * 1024 * 1024;
 const MAX_INPUT_SIDE: u32 = 16_384;
@@ -170,10 +173,10 @@ pub struct Renderer {
     fitted: Option<(Fit, RgbImage)>,
 }
 
-/// The bitmap's size for a window: the window's, shrunk into `MAX_SIDE`.
+/// The bitmap's size for a window: the window's, shrunk into `MAX_BITMAP`.
 fn bitmap_size((w, h): (u32, u32)) -> (u32, u32) {
     let (w, h) = (w.max(1), h.max(1));
-    let k = (MAX_SIDE as f32 / w.max(h) as f32).min(1.0);
+    let k = (MAX_BITMAP as f32 / w.max(h) as f32).min(1.0);
     (((w as f32 * k) as u32).max(1), ((h as f32 * k) as u32).max(1))
 }
 
@@ -343,7 +346,8 @@ mod tests {
     fn cover_fits_and_the_bitmap_stays_within_bounds() {
         assert_eq!(cover((1000, 500), (100, 100)), (250, 0, 500, 500));
         assert_eq!(cover((500, 1000), (200, 100)), (0, 375, 500, 250));
-        assert_eq!(bitmap_size((2640, 1720)), (2560, 1667));
+        assert_eq!(bitmap_size((2800, 1800)), (2800, 1800), "drawn as it is");
+        assert_eq!(bitmap_size((6400, 3200)), (5120, 2560));
         assert_eq!(bitmap_size((800, 600)), (800, 600));
         assert_eq!(bitmap_size((0, 0)), (1, 1));
     }

@@ -64,6 +64,8 @@ mod appearance;
 mod art;
 #[cfg(windows)]
 mod backdrop;
+#[cfg(test)]
+mod badges_tests;
 mod bench;
 mod capture;
 mod clearaudio_profile;
@@ -1405,6 +1407,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 ui.set_header_actions(ModelRc::new(VecModel::from(likes_actions(k, shown, syncing))));
             }
         });
+    }
+    {
+        // The view selector (remembered).
+        let prefs = prefs.clone();
+        ui.set_likes_view(prefs.likes_view());
+        ui.on_likes_view_picked(move |v| prefs.set_likes_view(v));
     }
     {
         // The sort menu (remembered) and the filter box.

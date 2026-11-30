@@ -23,6 +23,7 @@ import { WelcomeSheet } from "welcome.slint";
 import { WaveComment } from "wave-hover.slint";
 import { QueuePanel, SignInSheet, AccountSheet, SettingsSheet, SheetMotion, ConfirmDialog, TextDialogSheet, ConfirmDialogSheet, PickPlaylistSheet } from "overlays.slint";
 import { Appearance, ContentBackground, ThemeSwatch } from "appearance.slint";
+import { BadgeGrid } from "badges.slint";
 import { Chip, EmptyInfo, EmptyState, LoadingState } from "widgets.slint";
 import "../assets/fonts/SF-Pro.ttf";
 
@@ -76,6 +77,9 @@ export component AppWindow inherits Window {
     in property <string> likes-error;
     in property <[TrackItem]> tracks;
     in property <length> number-width: 26px;
+    /// How Liked Tracks shows them: 0 a list, 1 badges (a grid of covers).
+    in-out property <int> likes-view;
+    callback likes-view-picked(int);
     in property <string> select-all-label;
     in property <int> select-all-state;
     in property <string> sort-title: "Recently Added";
@@ -365,6 +369,13 @@ export component AppWindow inherits Window {
             // List selection: ↑ / ↓ move it (Shift extends), Return plays it. The ⌘ arrows are
             // the menu's, so only the bare keys are ours.
             if !e.modifiers.control && !e.modifiers.alt && !e.modifiers.meta {
+                // Badges: a row of them up or down, one left or right.
+                if Pages.kind == PageKind.likes && root.likes-view == 1 && Pages.badge-columns > 0 {
+                    if e.text == Key.UpArrow { Pages.select-move(-Pages.badge-columns, e.modifiers.shift); return accept; }
+                    if e.text == Key.DownArrow { Pages.select-move(Pages.badge-columns, e.modifiers.shift); return accept; }
+                    if e.text == Key.LeftArrow { Pages.select-move(-1, e.modifiers.shift); return accept; }
+                    if e.text == Key.RightArrow { Pages.select-move(1, e.modifiers.shift); return accept; }
+                }
                 if e.text == Key.UpArrow { Pages.select-move(-1, e.modifiers.shift); return accept; }
                 if e.text == Key.DownArrow { Pages.select-move(1, e.modifiers.shift); return accept; }
                 if e.text == Key.Return && Pages.selected-count > 0 { Pages.select-activate(); return accept; }
@@ -469,8 +480,13 @@ export component AppWindow inherits Window {
         // the scrollbar's grip and rows run under the bar).
         height: root.height - self.y - max(Look.page-bottom-inset, Theme.player-bar-height);
         clip: true;
+        property <bool> badges: root.likes-view == 1 && !Look.screenshot;
+        changed badges => { Pages.badge-view-top = self.y; if !self.badges { Pages.badge-columns = 0; } }
+        changed y => { Pages.badge-view-top = self.y; }
+        init => { Pages.badge-view-top = self.y; }
         flick := Flickable {
-            content-height: rows.y + rows.height + Look.bottom-clearance;
+            content-height: rows.y + (page.badges ? badges-h + Theme.space-s : rows.height) + Look.bottom-clearance;
+            property <length> badges-h;
             interactive: true;
             // Dragging a row takes a track to a sidebar playlist, not the page with it (as in
             // PageScroll); the wheel and trackpad still scroll.
@@ -500,6 +516,17 @@ export component AppWindow inherits Window {
                 sort-options: root.sort-options;
                 sort-picked(i) => { root.sort-picked(i); }
                 edited(q) => { root.filter-edited(q); }
+                // The classic app has no views: parity pictures are of the list.
+                views: !Look.screenshot;
+                view: root.likes-view;
+                view-picked(v) => {
+                    if v != root.likes-view {
+                        root.likes-view = v;
+                        // Another layout: back to where both begin.
+                        flick.content-y = 0px;
+                        root.likes-view-picked(v);
+                    }
+                }
             }
             // `Label(e, systemImage: "exclamationmark.triangle")` in .callout, orange.
             if root.likes-error != "" : HorizontalLayout {
@@ -535,10 +562,10 @@ export component AppWindow inherits Window {
                 x: inset + Theme.track-list-row-inset-leading;
                 y: select-all.y + select-all.height;
                 width: page-w - 2 * inset - Theme.track-list-row-inset-leading - Theme.track-list-row-inset-trailing - 1px;
-                height: root.tracks.length * Theme.track-list-row-height;
+                height: page.badges ? 0px : root.tracks.length * Theme.track-list-row-height;
                 // Only the rows near the window exist (RowWindow).
                 window := RowWindow {
-                    count: root.tracks.length;
+                    count: page.badges ? 0 : root.tracks.length;
                     row-height: Theme.track-list-row-height;
                 }
                 for k in window.slots : TrackRow {
@@ -606,7 +633,7 @@ export component AppWindow inherits Window {
                 // Keeps the row the arrows moved to in view.
                 property <int> reveal: Pages.reveal-token;
                 changed reveal => {
-                    if Pages.reveal-list == "likes" {
+                    if !page.badges && Pages.reveal-list == "likes" {
                         let top = window.top-in-window(Pages.scroll-y) + Pages.reveal-row * Theme.track-list-row-height;
                         let view-top = root.menu-row-height + Theme.window-toolbar-height;
                         let view-bottom = root.height - Theme.player-bar-height;
@@ -623,6 +650,30 @@ export component AppWindow inherits Window {
                 property <int> menu-row;
                 property <length> menu-x;
                 property <length> menu-y;
+            }
+            if page.badges : badges := BadgeGrid {
+                x: inset + gutter;
+                y: rows.y + Theme.space-s;
+                width: page-w - 2 * (inset + gutter) - 1px;
+                tracks: root.tracks;
+                list: "likes";
+                changed height => { flick.badges-h = self.height; }
+                init => { flick.badges-h = self.height; }
+                play(i) => { root.play-track(i); }
+                toggle-like(i) => { root.toggle-like(i); }
+                toggle-pick(i) => { root.toggle-pick(i); }
+                menu(i, x, y) => {
+                    // The menus are placed in the list's coordinates.
+                    rows.menu-row = i;
+                    rows.menu-x = self.x - rows.x + x;
+                    rows.menu-y = self.y - rows.y + y;
+                    Pages.select-for-menu("likes", i);
+                    if Pages.selected-count > 1 {
+                        likes-multi.open(rows.menu-x, rows.menu-y);
+                    } else {
+                        likes-menu.show();
+                    }
+                }
             }
             // The row menu (⋯ or right-click) of Liked Tracks, in the list's coordinates.
             likes-menu := LikesMenu {
