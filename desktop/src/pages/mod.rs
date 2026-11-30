@@ -848,6 +848,13 @@ impl Navigator {
             "playback" => return self.open_settings_tab(1),
             "about" => return self.open_settings_tab(3),
             "appearance" => return self.open_settings_tab(4),
+            // Liked Tracks' other view (captures).
+            "badges" => {
+                if let Some(ui) = self.0.ui.upgrade() {
+                    ui.set_likes_view(1);
+                }
+                return self.open("likes");
+            }
             "queue" => {
                 if let Some(ui) = self.0.ui.upgrade() {
                     ui.global::<crate::Pages>().set_show_queue(true);

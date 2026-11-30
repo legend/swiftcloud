@@ -1,0 +1,289 @@
+// The Badges view of Liked Tracks (soundcloud.com's other view of a track list): covers in a
+// grid, title and artist below. A card does what a list row does: a click selects (Shift and
+// ⌘ / Ctrl extend), a double click plays, a right click opens the menu, a drag takes it to a
+// sidebar playlist.
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+import { PickBox } from "page-header.slint";
+import { Artwork, HeartButton, TrackItem, VerifiedBadge } from "track-row.slint";
+import { PlayCircle, Pill } from "widgets.slint";
+import { RowWindow } from "pages/parts.slint";
+import { Pages } from "pages/data.slint";
+
+export component BadgeCard inherits Rectangle {
+    in property <TrackItem> track;
+    in property <image> cover;
+    callback play();
+    callback select(bool, bool);
+    callback toggle-like();
+    callback toggle-pick();
+    /// The menu, at a point of the card.
+    callback menu(length, length);
+    callback drag-started(length, length);
+    callback drag-moved(length, length);
+    callback drag-ended(bool);
+    property <bool> dragging;
+    property <bool> hovering: touch.has-hover || circle-touch.has-hover || pick.has-hover || heart.has-hover
+        || more-touch.has-hover;
+    property <float> strength: track.unavailable ? 0.45 : 1;
+    accessible-role: list-item;
+    accessible-label: track.title + ", " + track.artist;
+
+    // Selected or hovered: a pad around the card, as the rows' highlight.
+    Rectangle {
+        x: -8px;
+        y: -8px;
+        width: root.width + 16px;
+        height: root.height + 14px;
+        border-radius: Theme.radius-m + 4px;
+        background: track.selected ? Theme.accent-soft : root.hovering ? Theme.hover-fill : transparent;
+    }
+    touch := TouchArea {
+        double-clicked => { root.play(); }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                root.menu(self.mouse-x, self.mouse-y);
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                if root.dragging {
+                    root.dragging = false;
+                    root.drag-ended(true);
+                } else {
+                    root.select(e.modifiers.shift, e.modifiers.control);
+                }
+            }
+            if e.kind == PointerEventKind.cancel && root.dragging {
+                root.dragging = false;
+                root.drag-ended(false);
+            }
+        }
+        moved => {
+            if self.pressed {
+                if !root.dragging && abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 4px {
+                    root.dragging = true;
+                    root.drag-started(self.pressed-x, self.pressed-y);
+                }
+                if root.dragging {
+                    root.drag-moved(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+    }
+    if root.cover.width == 0 : Artwork {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.width;
+        radius: Theme.radius-m;
+        source: track.artwork;
+        has-source: track.has-artwork;
+        dim: root.strength;
+    }
+    // Made for this card, corners and all (src/art.rs): only copied.
+    if root.cover.width > 0 : Image {
+        x: 0;
+        y: 0;
+        width: root.width;
+        height: root.width;
+        source: root.cover;
+        opacity: root.strength;
+    }
+    if track.snippet : Pill {
+        x: root.width - self.width - Theme.space-s;
+        y: Theme.space-s;
+        text: "PREVIEW";
+        tint: Theme.accent;
+    }
+    pick := PickBox {
+        x: Theme.space-s;
+        y: Theme.space-s;
+        // Seen on any cover.
+        background: #00000066;
+        border-radius: 5px;
+        opacity: track.picked || root.hovering ? 1 : 0;
+        state: track.picked ? 1 : 0;
+        toggled => { root.toggle-pick(); }
+        secondary(x, y) => { root.menu(self.x + x, self.y + y); }
+    }
+    play-slot := Rectangle {
+        visible: root.hovering || track.current;
+        x: root.width - self.width - Theme.space-s;
+        y: root.width - self.height - Theme.space-s;
+        width: Theme.buttons-play-circle-card;
+        height: self.width;
+        PlayCircle {
+            width: parent.width;
+            playing: track.current && track.playing;
+        }
+        circle-touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.play(); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                    root.menu(play-slot.x + self.mouse-x, play-slot.y + self.mouse-y);
+                }
+            }
+        }
+    }
+
+    property <length> title-y: root.width + Theme.space-s;
+    heart := HeartButton {
+        // The symbol, not its frame, lines up with the cover's edge.
+        x: -6px;
+        y: root.title-y + (Theme.card-title.line-height - self.height) / 2;
+        size: 12;
+        liked: track.liked;
+        toggled => { root.toggle-like(); }
+        secondary(x, y) => { root.menu(self.x + x, self.y + y); }
+    }
+    more := Rectangle {
+        x: root.width - self.width + 4px;
+        y: root.title-y + (Theme.card-title.line-height - self.height) / 2;
+        width: Theme.track-list-ellipsis-frame;
+        height: self.width;
+        opacity: root.hovering ? 1 : 0;
+        Icon {
+            width: 100%;
+            height: 100%;
+            name: "ellipsis";
+            size: 13;
+            weight: "semibold";
+            color: Theme.secondary;
+        }
+        more-touch := TouchArea {
+            clicked => { root.menu(more.x, more.y + more.height); }
+            pointer-event(e) => {
+                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                    root.menu(more.x + self.mouse-x, more.y + self.mouse-y);
+                }
+            }
+        }
+    }
+    title := UText {
+        x: heart.x + heart.width;
+        y: root.title-y;
+        width: root.width - self.x - (root.hovering ? more.width - 4px : 0px);
+        height: Theme.card-title.line-height;
+        text: track.title;
+        style: Theme.card-title;
+        color: (track.current ? Theme.accent : Theme.label).transparentize(1 - root.strength);
+    }
+    artist := UText {
+        x: 0;
+        y: root.title-y + Theme.card-title.line-height + 3px;
+        width: min(self.preferred-width, root.width - (track.verified ? 18px : 0px) - (track.downloaded ? 18px : 0px));
+        height: Theme.caption.line-height;
+        text: track.unavailable ? track.artist + " · Unavailable" : track.artist;
+        style: Theme.caption;
+        color: Theme.secondary.transparentize(1 - root.strength);
+    }
+    if track.verified : VerifiedBadge {
+        tip: false;
+        x: artist.x + artist.width + 3px;
+        y: artist.y + (artist.height - self.height) / 2;
+        size: 12px;
+    }
+    if track.downloaded : Icon {
+        x: artist.x + artist.width + (track.verified ? 20px : 5px);
+        y: artist.y;
+        width: self.preferred-width;
+        height: artist.height;
+        name: "arrow.down.circle.fill";
+        size: 10;
+        color: Theme.secondary;
+    }
+}
+
+/// Every track as a card, of which only those near the window exist (a card's cover is
+/// looked up as it comes into view).
+export component BadgeGrid inherits Rectangle {
+    in property <[TrackItem]> tracks;
+    in property <string> list;
+    /// The point of the grid a menu was asked for at, with its track.
+    callback menu(int, length, length);
+    callback play(int);
+    callback toggle-like(int);
+    callback toggle-pick(int);
+    property <length> gap: 20px;
+    // Denser than the pages' cards: a list of hundreds, as on soundcloud.com.
+    property <length> card-min: 146px;
+    out property <int> columns: max(1, floor((self.width + gap) / (root.card-min + gap)));
+    property <length> side: floor((self.width - gap * (columns - 1)) / columns / 1px) * 1px;
+    property <length> card-h: side + Theme.space-s + Theme.card-title.line-height + 3px + Theme.caption.line-height;
+    out property <length> row-h: card-h + gap + 4px;
+    property <int> count: tracks.length;
+    property <int> rows: ceil(count / columns);
+    property <int> drag-from: -1;
+    height: rows * row-h;
+    changed columns => { Pages.badge-columns = root.columns; }
+    init => { Pages.badge-columns = root.columns; }
+
+    window := RowWindow {
+        count: root.rows;
+        row-height: root.row-h;
+        // A row of covers is a screenful in itself: two are enough for a flick.
+        overscan: 2;
+    }
+    for k in window.slots : Rectangle {
+        property <int> line: window.row-of(k);
+        x: 0;
+        y: line * root.row-h;
+        width: root.width;
+        height: root.row-h;
+        for column in root.columns : BadgeCard {
+            property <int> i: parent.line * root.columns + column;
+            // The last row's empty places.
+            visible: i < root.count;
+            x: column * (root.side + root.gap);
+            y: 0;
+            width: root.side;
+            height: root.card-h;
+            track: root.tracks[i];
+            cover: Pages.cover(root.list + "@card:" + root.side / 1px + ":" + root.columns * window.slots, i, Pages.art-generation);
+            play => { root.play(i); }
+            select(shift, ctrl) => { Pages.select(root.list, i, shift, ctrl); }
+            toggle-like => { root.toggle-like(i); }
+            toggle-pick => { root.toggle-pick(i); }
+            menu(x, y) => { root.menu(i, self.x + x, parent.y + y); }
+            drag-started(dx, dy) => {
+                root.drag-from = i;
+                Pages.drag-label = root.tracks[i].title;
+                Pages.drag-x = self.absolute-position.x + dx;
+                Pages.drag-y = self.absolute-position.y + dy;
+                Pages.drag-out = true;
+            }
+            drag-moved(x, y) => {
+                Pages.drag-x = x;
+                Pages.drag-y = y;
+            }
+            drag-ended(dropped) => {
+                let from = root.drag-from;
+                let target = Pages.drop-target;
+                root.drag-from = -1;
+                Pages.drag-out = false;
+                Pages.drop-target = -1;
+                if dropped && from >= 0 && target >= 0 {
+                    Pages.drop-track(root.list, from, target);
+                }
+            }
+        }
+    }
+
+    // Keeps the card the arrows moved to in view.
+    property <int> reveal: Pages.reveal-token;
+    changed reveal => {
+        if Pages.reveal-list == root.list {
+            let top = window.top-in-window(Pages.scroll-y) + floor(Pages.reveal-row / root.columns) * root.row-h;
+            let view-top = Pages.badge-view-top;
+            let view-bottom = Pages.window-height - Theme.player-bar-height;
+            if top - 8px < view-top {
+                Pages.scroll-delta = view-top - top + 8px;
+                Pages.scroll-token += 1;
+            } else if top + root.row-h > view-bottom {
+                Pages.scroll-delta = view-bottom - (top + root.row-h);
+                Pages.scroll-token += 1;
+            }
+        }
+    }
+}

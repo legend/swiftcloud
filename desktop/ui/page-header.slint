@@ -5,6 +5,7 @@ import { Theme, Look } from "look.slint";
 import { UText } from "text.slint";
 import { Icon } from "icon.slint";
 import { GlassButton } from "glass.slint";
+import { TipTouch } from "tooltip.slint";
 
 export struct HeaderAction {
     icon: string,
@@ -77,6 +78,52 @@ component UpDownChevron inherits Path {
     commands: "M 1.2 6.6 L 7.5 0.9 L 13.8 6.6 M 1.2 14.4 L 7.5 20.1 L 13.8 14.4";
 }
 
+/// One of the view selector's two buttons. The symbols are drawn: four tiles, or three lines
+/// with their dots.
+component ViewButton inherits Rectangle {
+    in property <bool> grid;
+    in property <bool> on;
+    in property <string> name;
+    callback clicked();
+    property <color> ink: on ? Theme.accent : Theme.label;
+    width: 30px;
+    height: 24px;
+    border-radius: 6px;
+    background: touch.pressed ? Look.popup-fill.darker(0.05) : Look.popup-fill;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    if root.grid : Rectangle {
+        width: 13px;
+        height: 13px;
+        for i in 4 : Rectangle {
+            x: mod(i, 2) * 7px;
+            y: floor(i / 2) * 7px;
+            width: 6px;
+            height: 6px;
+            border-radius: 1.2px;
+            background: root.ink;
+        }
+    }
+    if !root.grid : Rectangle {
+        width: 14px;
+        height: 12px;
+        for i in 3 : Rectangle {
+            x: 0;
+            y: i * 5px;
+            width: 100%;
+            height: 2px;
+            Rectangle { x: 0; width: 2px; border-radius: 0.6px; background: root.ink; }
+            Rectangle { x: 4px; width: 10px; border-radius: 0.6px; background: root.ink; }
+        }
+    }
+    touch := TipTouch {
+        tip: root.name;
+        clicked => { root.clicked(); }
+    }
+}
+
 /// Filter field + "Sort" menu pop-up.
 export component FilterBar inherits Rectangle {
     in-out property <string> query;
@@ -84,6 +131,11 @@ export component FilterBar inherits Rectangle {
     in property <[string]> sort-options;
     in property <length> leading: 36px;
     in property <length> trailing: 37px;
+    /// The Badges / List selector at the end, and which one is on (0 list, 1 badges).
+    in property <bool> views;
+    in property <int> view;
+    callback view-picked(int);
+    property <length> views-w: views ? views-row.width + 16px : 0px;
     callback sort-picked(int);
     /// Every keystroke in the filter field.
     callback edited(string);
@@ -140,7 +192,7 @@ export component FilterBar inherits Rectangle {
         y: (parent.height - self.height) / 2;
         height: 24px;
         width: sort-text.preferred-width + 45.5px;
-        x: root.width - trailing - self.width;
+        x: root.width - trailing - self.width - views-w;
         border-radius: 6px;
         background: popup-touch.pressed ? Look.popup-fill.darker(0.05) : Look.popup-fill;
         sort-text := UText {
@@ -156,6 +208,26 @@ export component FilterBar inherits Rectangle {
             color: Theme.label;
         }
         popup-touch := TouchArea { clicked => { menu.show(); } }
+    }
+    views-row := Rectangle {
+        visible: root.views;
+        x: root.width - trailing - self.width;
+        y: (parent.height - self.height) / 2;
+        width: 64px;
+        height: 24px;
+        badges := ViewButton {
+            x: 0;
+            grid: true;
+            name: "Badges";
+            on: root.view == 1;
+            clicked => { root.view-picked(1); }
+        }
+        list := ViewButton {
+            x: 34px;
+            name: "List";
+            on: root.view == 0;
+            clicked => { root.view-picked(0); }
+        }
     }
     menu := PopupWindow {
         x: popup-button.x;

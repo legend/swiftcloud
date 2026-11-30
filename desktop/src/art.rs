@@ -107,6 +107,7 @@ struct Request {
     /// cache folder when `url` itself can't be had (offline, or the host refuses it).
     alts: Vec<String>,
     px: u32,
+    card: bool,
     /// The page build that asked: the newest page is served first.
     batch: u64,
     seq: u64,
@@ -173,7 +174,10 @@ fn work(shared: &Shared) {
                 q = shared.wake.wait(q).unwrap();
             }
         };
-        let pixels = load(&shared.cache, &req.url, &req.alts, req.px);
+        let pixels = match req.card {
+            true => source(&shared.cache, &req.url, &req.alts).map(|img| card(&img, req.px, scale_of(&req.key))),
+            false => load(&shared.cache, &req.url, &req.alts, req.px),
+        };
         // A decoded image stays "pending" until the UI thread has it in `MEMORY` (`drain`):
         // rows ask for their cover on every evaluation, and an image that is decoded but not
         // yet taken would otherwise be fetched and decoded again for each ask.
@@ -190,8 +194,7 @@ fn work(shared: &Shared) {
 /// `ArtworkLoader.downsample` over `ImageCache.data`: the image of `url` decoded and
 /// shrunk to fit `px` (never enlarged), as RGBA.
 fn load(cache: &ImageCache, url: &str, alts: &[String], px: u32) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
-    let bytes = cache.data(url).or_else(|| alts.iter().find_map(|alt| cache.cached(alt)))?;
-    let mut img = image::load_from_memory(&bytes).ok()?;
+    let mut img = source(cache, url, alts)?;
     if img.width().max(img.height()) > px {
         img = img.thumbnail(px, px);
     }
@@ -199,8 +202,54 @@ fn load(cache: &ImageCache, url: &str, alts: &[String], px: u32) -> Option<Share
     Some(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height()))
 }
 
+fn source(cache: &ImageCache, url: &str, alts: &[String]) -> Option<image::DynamicImage> {
+    let bytes = cache.data(url).or_else(|| alts.iter().find_map(|alt| cache.cached(alt)))?;
+    image::load_from_memory(&bytes).ok()
+}
+
+/// A cover as a card shows it: `px` a side, its corners round (premultiplied). The renderer
+/// then only copies it; scaling and clipping each cover in each frame is what a page of them
+/// can't afford.
+fn card(img: &image::DynamicImage, px: u32, scale: f32) -> SharedPixelBuffer<Rgba8Pixel> {
+    use image::imageops::FilterType;
+    // Well over the size, an average first: a filter alone would pick single pixels.
+    let small = if img.width().min(img.height()) > px * 2 { img.thumbnail_exact(px * 2, px * 2) } else { img.clone() };
+    let mut rgba = small.resize_to_fill(px, px, FilterType::Triangle).to_rgba8();
+    let r = (CARD_RADIUS * scale).min(px as f32 / 2.0);
+    let n = r.ceil() as u32;
+    for (x, y) in (0..n).flat_map(|y| (0..n).map(move |x| (x, y))) {
+        let (dx, dy) = (r - x as f32 - 0.5, r - y as f32 - 0.5);
+        let inside = (r + 0.5 - (dx * dx + dy * dy).sqrt()).clamp(0.0, 1.0);
+        if inside < 1.0 {
+            for (cx, cy) in [(x, y), (px - 1 - x, y), (x, px - 1 - y), (px - 1 - x, px - 1 - y)] {
+                let p = rgba.get_pixel_mut(cx, cy);
+                p.0[3] = (f32::from(p.0[3]) * inside).round() as u8;
+            }
+        }
+    }
+    for p in rgba.pixels_mut() {
+        let [r, g, b, a] = p.0;
+        if a < 255 {
+            let k = |v: u8| ((u16::from(v) * u16::from(a) + 127) / 255) as u8;
+            p.0 = [k(r), k(g), k(b), a];
+        }
+    }
+    SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba.as_raw(), px, px)
+}
+
+/// `Theme.radius-m`.
+const CARD_RADIUS: f32 = 10.0;
+
+fn card_key(url: &str, px: u32, scale: f32) -> String {
+    format!("card|{scale}|{}", key_of(url, px))
+}
+
+fn scale_of(key: &str) -> f32 {
+    key.split('|').nth(1).and_then(|s| s.parse().ok()).unwrap_or(1.0)
+}
+
 /// Ask for an image unless it is on its way or already failed.
-fn request(key: &str, url: &str, alts: Vec<String>, px: u32) {
+fn request(key: &str, url: &str, alts: Vec<String>, px: u32, card: bool) {
     let Some(shared) = SHARED.get() else { return };
     let mut q = shared.queue.lock().unwrap();
     if q.pending.contains(key) || q.failed.contains(key) {
@@ -209,7 +258,7 @@ fn request(key: &str, url: &str, alts: Vec<String>, px: u32) {
     q.pending.insert(key.to_string());
     q.seq += 1;
     let (batch, seq) = (q.batch, q.seq);
-    q.items.push(Request { key: key.to_string(), url: url.to_string(), alts, px, batch, seq });
+    q.items.push(Request { key: key.to_string(), url: url.to_string(), alts, px, card, batch, seq });
     shared.wake.notify_one();
 }
 
@@ -260,6 +309,9 @@ struct Memory {
     images: HashMap<String, (Image, usize, u64)>,
     bytes: usize,
     stamp: u64,
+    /// What the cards on screen take, on top of the budget: a cache smaller than the window
+    /// would drop what it shows, and fetch it again, for ever.
+    cards: usize,
 }
 
 impl Memory {
@@ -277,7 +329,7 @@ impl Memory {
             self.bytes -= old;
         }
         self.bytes += bytes;
-        while self.bytes > MEMORY_BYTES && self.images.len() > 1 {
+        while self.bytes > MEMORY_BYTES + self.cards && self.images.len() > 1 {
             let Some(oldest) = self.images.iter().min_by_key(|(_, v)| v.2).map(|(k, _)| k.clone()) else { break };
             if let Some((_, b, _)) = self.images.remove(&oldest) {
                 self.bytes -= b;
@@ -322,7 +374,12 @@ fn drain() {
     for l in done {
         let Some(buf) = l.pixels else { continue };
         let bytes = buf.width() as usize * buf.height() as usize * 4;
-        MEMORY.with(|m| m.borrow_mut().put(&l.key, Image::from_rgba8(buf), bytes));
+        // (A card's corners are premultiplied already.)
+        let image = match l.key.starts_with("card|") {
+            true => Image::from_rgba8_premultiplied(buf),
+            false => Image::from_rgba8(buf),
+        };
+        MEMORY.with(|m| m.borrow_mut().put(&l.key, image, bytes));
         shared.queue.lock().unwrap().pending.remove(&l.key);
         LANDED.with(|s| s.borrow_mut().insert(l.key));
         any = true;
@@ -349,12 +406,35 @@ fn refresh() {
 /// placeholder (`false`) while a worker gets it.
 pub fn cover(url: &str, side: f32) -> (Image, bool) {
     let (sized, px) = request_for(url, side, scale());
-    let others = [ArtworkSize::Large, ArtworkSize::Medium, ArtworkSize::Small, ArtworkSize::Original];
-    let alts = std::iter::once(url.to_string())
-        .chain(others.map(|s| soundcloud_artwork(url, s)))
-        .filter(|alt| *alt != sized)
-        .collect();
+    let alts = alternatives(url, &sized);
     keyed(&sized, alts, px)
+}
+
+fn alternatives(url: &str, sized: &str) -> Vec<String> {
+    let others = [ArtworkSize::Large, ArtworkSize::Medium, ArtworkSize::Small, ArtworkSize::Original];
+    std::iter::once(url.to_string())
+        .chain(others.map(|s| soundcloud_artwork(url, s)))
+        .filter(|alt| alt != sized)
+        .collect()
+}
+
+/// The cover at `url` made for a card `side` points wide. Until it is here, the one for a
+/// card `before` points wide if there is one (the window is being resized).
+/// `shown`: how many cards there are now.
+pub fn card_cover(url: &str, side: f32, before: f32, shown: usize) -> Image {
+    let scale = scale();
+    let px = |side: f32| ((side * scale).round() as u32).max(1);
+    // Twice: a flick's worth behind the one on screen.
+    MEMORY.with(|m| m.borrow_mut().cards = 2 * shown.min(2_000) * (px(side) as usize).pow(2) * 4);
+    let (sized, _) = request_for(url, side, scale);
+    let key = card_key(&sized, px(side), scale);
+    let have = |key: &str| MEMORY.with(|m| m.borrow_mut().get(key));
+    if let Some(img) = have(&key) {
+        return img;
+    }
+    request(&key, &sized, alternatives(url, &sized), px(side), true);
+    let (sized, _) = request_for(url, before, scale);
+    have(&card_key(&sized, px(before), scale)).unwrap_or_default()
 }
 
 /// A profile banner (`ProfileBanner`): SoundCloud serves visuals as `…-original.jpg` and
@@ -377,7 +457,7 @@ fn keyed(url: &str, alts: Vec<String>, px: u32) -> (Image, bool) {
     if let Some(img) = MEMORY.with(|m| m.borrow_mut().get(&key)) {
         return (img, true);
     }
-    request(&key, url, alts, px);
+    request(&key, url, alts, px, false);
     (Image::default(), false)
 }
 
@@ -414,6 +494,36 @@ pub fn backdrop(base: &Path, rel: &Option<String>) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_budget_grows_with_the_cards_on_screen() {
+        let img = || Image::from_rgba8(SharedPixelBuffer::new(1, 1));
+        let mut m = Memory { cards: 2 * MEMORY_BYTES, ..Default::default() };
+        for k in ["a", "b", "c"] {
+            m.put(k, img(), MEMORY_BYTES);
+        }
+        assert!(["a", "b", "c"].iter().all(|k| m.get(k).is_some()), "all of them are on screen");
+        m.cards = 0;
+        m.put("d", img(), MEMORY_BYTES);
+        assert_eq!((m.images.len(), m.bytes), (1, MEMORY_BYTES), "and shrinks again");
+    }
+
+    #[test]
+    fn a_cards_cover_is_its_size_with_round_corners() {
+        let img = image::DynamicImage::ImageRgb8(image::RgbImage::from_pixel(500, 400, image::Rgb([200, 100, 50])));
+        for (px, scale) in [(330, 2.0), (165, 1.0), (1200, 2.0), (12, 2.0)] {
+            let c = card(&img, px, scale);
+            assert_eq!((c.width(), c.height()), (px, px));
+            let at = |x: u32, y: u32| c.as_slice()[(y * px + x) as usize];
+            let mid = at(px / 2, px / 2);
+            assert_eq!((mid.r, mid.g, mid.b, mid.a), (200, 100, 50, 255), "{px}");
+            for (x, y) in [(0, 0), (px - 1, 0), (0, px - 1), (px - 1, px - 1)] {
+                assert!(at(x, y).a < 120, "{px}: corner {}", at(x, y).a);
+            }
+            assert!(c.as_slice().iter().all(|p| p.r <= p.a && p.g <= p.a && p.b <= p.a), "premultiplied");
+        }
+        assert_eq!(scale_of(&card_key("https://x/a|b.jpg", 330, 1.25)), 1.25);
+    }
 
     #[test]
     fn sizes_follow_swifts_buckets() {
@@ -476,7 +586,15 @@ mod tests {
         let mut push = |key: &str, batch| {
             q.seq += 1;
             let seq = q.seq;
-            q.items.push(Request { key: key.into(), url: String::new(), alts: vec![], px: 64, batch, seq });
+            q.items.push(Request {
+                key: key.into(),
+                url: String::new(),
+                alts: vec![],
+                px: 64,
+                card: false,
+                batch,
+                seq,
+            });
         };
         push("old-1", 1);
         push("old-2", 1);
