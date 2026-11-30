@@ -1809,7 +1809,7 @@ mod tests {
             SupportedStreamConfigRange::new(channels, SampleRate(4000), SampleRate(192_000), buffer, format)
         };
         let ranges = [range(1, SampleFormat::F32), range(2, SampleFormat::I16), range(2, SampleFormat::F32)];
-        let got = session_rate(ranges.clone().into_iter(), 2).unwrap();
+        let got = session_rate(ranges.into_iter(), 2).unwrap();
         assert_eq!((got.channels(), got.sample_rate().0, got.sample_format()), (2, 48_000, SampleFormat::F32));
         assert!(session_rate(ranges.into_iter(), 6).is_none());
     }

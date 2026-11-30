@@ -300,7 +300,7 @@ pub fn draw(scene: &Scene, (w, h): (u32, u32)) -> RgbImage {
     std::thread::scope(|s| {
         for (part, chunk) in img.chunks_mut(stride * rows as usize).enumerate() {
             s.spawn(move || {
-                for (i, px) in chunk.chunks_exact_mut(3).enumerate() {
+                for (i, px) in chunk.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                     let (x, y) = (i as u32 % w, part as u32 * rows + i as u32 / w);
                     let col = scene.art.at((x as f32 + 0.5) / w as f32, (y as f32 + 0.5) / h as f32);
                     // Half a step of noise: long gradients don't band.
