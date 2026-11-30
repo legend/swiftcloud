@@ -33,6 +33,7 @@ pub mod cdp;
 pub mod clearaudio;
 #[cfg(test)]
 mod clearaudio_probe;
+pub mod countries;
 pub mod decoded;
 pub mod download_folders;
 pub mod downmix;
@@ -66,6 +67,7 @@ pub mod offline_store;
 pub mod playback_queue;
 pub mod player;
 pub mod playlist_parts;
+pub mod profile_edit;
 pub mod remux;
 pub mod session;
 pub mod shuffle;
@@ -79,9 +81,11 @@ pub mod sync_store;
 #[cfg(test)]
 pub(crate) mod test_stores;
 pub mod textquery;
+pub mod track_edit;
 pub mod unavailable;
 pub mod unicode;
 pub mod update;
+pub mod upload;
 pub mod waveform;
 
 pub use error::{Error, Result};
