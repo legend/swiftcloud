@@ -347,6 +347,7 @@ fn read(store: &CacheStore, base: PathBuf) -> swiftcloud_core::cache::CacheResul
                 playlist_title,
                 reason: u.reason.as_str().to_string(),
                 first_seen: swift::iso8601(u.first_seen)[..10].to_string(),
+                updated: u.restored_at.unwrap_or(u.first_seen),
                 restored_at: u.restored_at.map(|at| swift::iso8601(at)[..10].to_string()),
                 downloaded: ready_set.contains(&u.track_id),
             }

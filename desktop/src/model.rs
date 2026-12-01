@@ -208,6 +208,9 @@ pub struct Unavailable {
     pub duration_ms: i64,
     #[serde(default)]
     pub waveform_url: Option<String>,
+    /// When its status last changed (Unix seconds): noticed gone, or back.
+    #[serde(default)]
+    pub updated: i64,
     /// When it was noticed back on SoundCloud.
     #[serde(default)]
     pub restored_at: Option<String>,

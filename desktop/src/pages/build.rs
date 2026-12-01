@@ -322,6 +322,19 @@ fn hue_color(h: f32, sat: f32, val: f32) -> Color {
     Color::from_rgb_u8(u(r), u(g), u(b))
 }
 
+/// The order of Unavailable's All: the newest change of status first. (The fixture says only
+/// the day.)
+pub fn unavailable_newest(entries: &[model::Unavailable]) -> Vec<usize> {
+    let day = |e: &model::Unavailable| e.restored_at.clone().unwrap_or_else(|| e.first_seen.clone());
+    let mut order: Vec<usize> = (0..entries.len()).collect();
+    // Stable: what changed together stays as it was listed.
+    order.sort_by(|&a, &b| {
+        let (a, b) = (&entries[a], &entries[b]);
+        b.updated.cmp(&a.updated).then_with(|| day(b).cmp(&day(a)))
+    });
+    order
+}
+
 /// Indices into `entries` per Unavailable group: Liked Tracks, then each playlist by
 /// title (UnavailableView.groups).
 pub fn unavailable_groups(entries: &[model::Unavailable]) -> Vec<Vec<usize>> {
@@ -1170,8 +1183,16 @@ fn unavailable(inner: &mut Inner, st: &State, g: &crate::Pages) -> (PageKind, St
     let mut playable = Vec::new();
     let mut lines = Vec::new();
     let mut covers = Vec::new();
-    for (group, rows) in unavailable_groups(&entries).into_iter().enumerate() {
+    let all = inner.unavailable_all;
+    g.set_chips(chips(&["By List", "All"], usize::from(all)));
+    let groups = match all {
+        true if !entries.is_empty() => vec![unavailable_newest(&entries)],
+        true => Vec::new(),
+        false => unavailable_groups(&entries),
+    };
+    for (group, rows) in groups.into_iter().enumerate() {
         let title = match entries[rows[0]].playlist {
+            _ if all => "All".to_string(),
             None => "Liked Tracks".to_string(),
             Some(_) => entries[rows[0]].playlist_title.clone().filter(|t| !t.is_empty()).unwrap_or("Playlist".into()),
         };
@@ -1201,9 +1222,17 @@ fn unavailable(inner: &mut Inner, st: &State, g: &crate::Pages) -> (PageKind, St
             covers.push(e.artwork.clone());
             lines.push(UnavailableRow {
                 title: s(e.title.clone().unwrap_or("Unknown track".into())),
-                subtitle: s(match &e.artist {
-                    Some(artist) => format!("{artist} · id {}", e.track_id),
-                    None => format!("No details saved · id {}", e.track_id),
+                subtitle: s({
+                    let who = e.artist.as_deref().unwrap_or("No details saved");
+                    // Without the groups' titles, each says where it was.
+                    let list = match e.playlist {
+                        None => "Liked Tracks",
+                        Some(_) => e.playlist_title.as_deref().filter(|t| !t.is_empty()).unwrap_or("Playlist"),
+                    };
+                    match all {
+                        true => format!("{who} · {list} · id {}", e.track_id),
+                        false => format!("{who} · id {}", e.track_id),
+                    }
                 }),
                 withheld: e.reason == "withheld",
                 restored: s(e.restored_at.as_deref().map(model::short_date).unwrap_or_default()),
@@ -1785,6 +1814,27 @@ mod tests {
         // A like count older than the walk (it found more than it said): no "others".
         assert_eq!(liked_by_rest(3, 2), "like this track.");
         assert_eq!(liked_by_rest(0, 500), "");
+    }
+
+    #[test]
+    fn all_of_unavailable_is_newest_change_first() {
+        let e = |id, seen: &str, back: Option<&str>, updated| model::Unavailable {
+            track_id: id,
+            first_seen: seen.into(),
+            restored_at: back.map(Into::into),
+            updated,
+            ..Default::default()
+        };
+        // Gone long ago and back today is the newest of them.
+        let v =
+            [e(1, "2026-03-01", None, 100), e(2, "2026-01-01", Some("2026-05-01"), 900), e(3, "2026-04-01", None, 400)];
+        assert_eq!(unavailable_newest(&v), [1, 2, 0]);
+        // Two of the same moment keep their order; without moments the days decide.
+        let v = [e(1, "", None, 5), e(2, "", None, 5), e(3, "", None, 9)];
+        assert_eq!(unavailable_newest(&v), [2, 0, 1]);
+        let v = [e(1, "2026-03-01", None, 0), e(2, "2026-04-01", None, 0), e(3, "2026-01-01", Some("2026-05-01"), 0)];
+        assert_eq!(unavailable_newest(&v), [2, 1, 0]);
+        assert!(unavailable_newest(&[]).is_empty());
     }
 
     #[test]
