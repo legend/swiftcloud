@@ -13,6 +13,12 @@
 //! reconfigures it (the user's other audio apps keep their settings); sources at
 //! another rate are resampled (rubato, FFT).
 //!
+//! Speed and tuning ([`Player::set_tuning`]) are the callback's first step: the ring holds
+//! the tracks as they are, so positions stay seconds of the track at any speed.
+//!
+//! Crossfade ([`Player::set_crossfade`]): the preloaded track begins that long before the
+//! current one's end, mixed as they go into the ring. The state follows where it begins.
+//!
 //! Gapless: with a next track queued ([`Player::set_next`]) the engine opens it (and
 //! decodes its first block) while the current one still has [`PRELOAD_LEAD`] seconds
 //! to decode, and when the current stream ends it keeps filling the ring from the
@@ -33,6 +39,7 @@ use crate::limiter::{self, Limiter};
 use crate::model::Track;
 use crate::source::{open_by_id, open_track, HlsSource, PcmBlock, Poll};
 use crate::stream::StreamResolver;
+use crate::tempo::{Tempo, Tuning};
 
 /// Where audio goes.
 #[derive(Clone, Copy, Debug)]
@@ -80,6 +87,10 @@ pub struct PlayerState {
     pub limiter_reduction_db: f32,
     /// Skip the leading silence of a newly opened track ([`Player::set_skip_silence`]; on by default).
     pub skip_silence: bool,
+    /// Speed and tuning ([`Player::set_tuning`]).
+    pub tuning: Tuning,
+    /// Seconds ([`Player::set_crossfade`]); 0: off.
+    pub crossfade: f64,
     /// Queued with [`Player::set_next`].
     pub next_track_id: Option<i64>,
     /// …and opened, ready to follow on without a gap.
@@ -162,6 +173,8 @@ enum Command {
     Eq(Option<EqPreset>),
     Limiter(bool),
     SkipSilence(bool),
+    Tuning(Tuning),
+    Crossfade(f64),
     Stop,
 }
 
@@ -210,6 +223,12 @@ struct RenderShared {
     underruns: AtomicU64,
     starved: AtomicBool,
     eq: Mutex<Option<Option<EqPreset>>>,
+    /// Speed and pitch, as ratios.
+    tempo: Mutex<Option<(f64, f64)>>,
+    /// The speed being played (f32 bits), and the frames taken from the ring that are still
+    /// in the tempo stage.
+    speed: AtomicU32,
+    held: AtomicU64,
     limiter_on: AtomicBool,
     /// Lowest limiter gain in the last callback (f32 bits).
     limiter_gain: AtomicU32,
@@ -281,6 +300,8 @@ impl Player {
                             limiter: true,
                             limiter_reduction_db: 0.0,
                             skip_silence: true,
+                            tuning: Tuning::default(),
+                            crossfade: 0.0,
                             next_track_id: None,
                             next_ready: false,
                             output_latency: 0.0,
@@ -402,6 +423,18 @@ impl Player {
         self.shared.render.capture.lock().unwrap().take()
     }
 
+    /// Speed and tuning, from the next audio callback on (what is queued included).
+    pub fn set_tuning(&self, tuning: Tuning) {
+        self.send(Command::Tuning(tuning.clamped()));
+    }
+
+    /// How long a track that follows by itself overlaps the one before, seconds (0: off,
+    /// they meet gaplessly). A track that is chosen starts at once, as ever.
+    pub fn set_crossfade(&self, seconds: f64) {
+        let seconds = if seconds.is_finite() { seconds.clamp(0.0, CROSSFADE_MAX) } else { 0.0 };
+        self.send(Command::Crossfade(seconds));
+    }
+
     /// Frames the output path delays audio by after the ring: the limiter's
     /// look-ahead (~2 ms, also while it's off, so switching never skips audio).
     pub fn output_latency_frames(&self) -> u64 {
@@ -419,7 +452,7 @@ impl Player {
         let gain = f32::from_bits(r.limiter_gain.load(Ordering::Relaxed));
         s.limiter_reduction_db = if gain < 1.0 { -20.0 * gain.max(1e-6).log10() } else { 0.0 };
         s.buffering = s.status == PlaybackStatus::Playing && r.starved.load(Ordering::Relaxed);
-        s.output_latency = latency_frames(r) as f64 / f64::from(r.rate.max(1));
+        s.output_latency = output_latency(r) as f64 / f64::from(r.rate.max(1));
         s
     }
 
@@ -428,10 +461,20 @@ impl Player {
     }
 }
 
-/// Frames between the ring and the listener: the limiter's look-ahead (also while it's
-/// off, see `Limiter::set_enabled`) and the device's buffering.
-fn latency_frames(r: &RenderShared) -> u64 {
+/// The output frames on their way to the listener: the limiter's look-ahead (also while
+/// it's off, see `Limiter::set_enabled`) and the device's buffering.
+fn output_latency(r: &RenderShared) -> u64 {
     limiter::latency_frames(r.rate) as u64 + r.device_latency.load(Ordering::Relaxed)
+}
+
+fn speed(r: &RenderShared) -> f64 {
+    f64::from(f32::from_bits(r.speed.load(Ordering::Relaxed)))
+}
+
+/// Frames of the ring that were taken and aren't heard yet: those, at the speed they are
+/// played at, and what the tempo stage holds.
+fn latency_frames(r: &RenderShared) -> u64 {
+    (output_latency(r) as f64 * speed(r)).round() as u64 + r.held.load(Ordering::Acquire)
 }
 
 /// What is heard of the state's track, seconds: frames taken from the ring less those
@@ -455,6 +498,51 @@ pub const PRELOAD_LEAD: f64 = 30.0;
 /// gaplessly while this many frames are queued for output; closer to the end the
 /// callback could run dry before the switch, and it falls back to a normal load.
 const LATE_SWITCH_MARGIN: usize = 8192;
+
+/// The longest crossfade, seconds (well within `PRELOAD_LEAD`).
+pub const CROSSFADE_MAX: f64 = 12.0;
+
+/// With less of the track left than this, seconds, a fade would be a bump: they meet instead.
+const CROSSFADE_MIN: f64 = 0.25;
+
+/// The end of a track under the beginning of the next.
+struct Fade {
+    prev: Current,
+    /// Output frames: of the whole fade, and mixed so far.
+    total: u64,
+    at: u64,
+}
+
+impl Fade {
+    /// Mixes the next of it into `head` (the new track's samples, from 0 up to full).
+    fn mix(&mut self, head: &mut [f32]) {
+        let tail = &self.prev.pending[self.prev.pending_at..];
+        let mut tail = tail.chunks_exact(2);
+        for f in head.chunks_exact_mut(2) {
+            // Equal power: two different songs add up as loud as one.
+            let (out, inn) = match self.at < self.total {
+                true => {
+                    let k = (self.at as f32 + 0.5) / self.total as f32 * std::f32::consts::FRAC_PI_2;
+                    (k.cos(), k.sin())
+                }
+                false => (0.0, 1.0),
+            };
+            let t = tail.next().unwrap_or(&[0.0, 0.0]);
+            f[0] = f[0] * inn + t[0] * out;
+            f[1] = f[1] * inn + t[1] * out;
+            self.at += 1;
+        }
+        self.prev.pending_at = self.prev.pending.len().min(self.prev.pending_at + head.len());
+    }
+}
+
+/// What decoding a block came to.
+enum Filled {
+    More,
+    /// The network isn't there yet.
+    Wait,
+    End,
+}
 
 struct Current {
     track: Track,
@@ -494,6 +582,45 @@ impl Current {
 
     fn duration(&self) -> f64 {
         track_duration(&self.track, self.source.info().duration)
+    }
+
+    /// Seconds not decoded yet.
+    fn left(&self) -> f64 {
+        self.duration() - self.decoded_to
+    }
+
+    /// Decodes a block to the end of `pending`.
+    fn fill(&mut self) -> Result<Filled> {
+        if self.pending_at >= self.pending.len() {
+            self.pending.clear();
+            self.pending_at = 0;
+        }
+        let polled = match self.primed.take() {
+            Some(block) => Poll::Block(block),
+            None => self.source.poll_block()?,
+        };
+        Ok(match polled {
+            Poll::Block(block) => {
+                let rate = f64::from(self.source.info().sample_rate);
+                self.decoded_to = (block.start + block.frames() as i64) as f64 / rate;
+                let stereo = to_stereo(&block.samples, block.channels);
+                match self.resampler.as_mut() {
+                    Some(r) => r.process(&stereo, &mut self.pending),
+                    None => self.pending.extend_from_slice(&stereo),
+                }
+                Filled::More
+            }
+            Poll::Pending => Filled::Wait,
+            Poll::End => Filled::End,
+        })
+    }
+
+    /// End of the stream: what the resampler still has.
+    fn finish(&mut self) {
+        if let Some(r) = self.resampler.as_mut() {
+            r.finish(&mut self.pending);
+        }
+        self.done = true;
     }
 }
 
@@ -603,6 +730,7 @@ struct Engine {
     /// The track still playing out of the ring during a switch: a seek before the
     /// boundary is heard goes back to it.
     outgoing: Option<Current>,
+    fade: Option<Fade>,
 }
 
 impl Engine {
@@ -634,6 +762,7 @@ impl Engine {
             pushed_samples: 0,
             switch: None,
             outgoing: None,
+            fade: None,
         }
     }
 
@@ -808,6 +937,11 @@ impl Engine {
                 self.render.limiter_on.store(on, Ordering::Relaxed);
                 self.set_state(|s| s.public.limiter = on);
             }
+            Command::Tuning(t) => {
+                *self.render.tempo.lock().unwrap() = Some(t.ratios());
+                self.set_state(|s| s.public.tuning = t);
+            }
+            Command::Crossfade(seconds) => self.set_state(|s| s.public.crossfade = seconds),
             Command::SkipSilence(on) => self.set_state(|s| s.public.skip_silence = on),
             Command::Stop => {
                 self.generation += 1;
@@ -890,6 +1024,8 @@ impl Engine {
         let Some(cur) = self.current.as_mut() else { return false };
         let duration = cur.track.stream_duration_ms as f64 / 1000.0;
         let target = if duration > 0.0 { seconds.clamp(0.0, (duration - 0.05).max(0.0)) } else { seconds.max(0.0) };
+        // A fade is left where it was: the seek is in the track that is playing.
+        self.fade = None;
         match cur.source.seek(target) {
             Ok(landed) => {
                 cur.pending.clear();
@@ -922,6 +1058,7 @@ impl Engine {
             chunk.commit_all();
         }
         self.render.played.store(0, Ordering::Release);
+        self.render.held.store(0, Ordering::Release);
         self.render.source_done.store(false, Ordering::Release);
         self.render.drained.store(false, Ordering::Release);
         self.render.starved.store(false, Ordering::Relaxed);
@@ -936,6 +1073,7 @@ impl Engine {
         self.render.playing.store(false, Ordering::Release);
         self.current = None;
         self.outgoing = None;
+        self.fade = None;
         self.switch = None;
         self.next = None;
         self.next_generation += 1;
@@ -969,7 +1107,7 @@ impl Engine {
         } else {
             (self.producer.buffer().capacity() / 4).saturating_sub(free)
         };
-        let per_second = f64::from(self.render.rate.max(1)) * 2.0;
+        let per_second = f64::from(self.render.rate.max(1)) * 2.0 * speed(&self.render);
         Duration::from_secs_f64(samples as f64 / per_second).clamp(Duration::from_millis(5), Duration::from_millis(250))
     }
 
@@ -981,24 +1119,52 @@ impl Engine {
     /// Fill the ring: decode, convert to stereo, resample. Never waits on the network.
     fn pump(&mut self) {
         self.starved = false;
+        let crossfade = self.shared.state.lock().unwrap().public.crossfade;
         loop {
             let next_ready = matches!(self.next, Some(Next { state: NextState::Ready(_), .. }));
+            let margin = (LATE_SWITCH_MARGIN as f64 * speed(&self.render).max(1.0)) as usize;
             let Some(cur) = self.current.as_mut() else { return };
             if cur.pending_at < cur.pending.len() {
                 let n = self.producer.slots().min(cur.pending.len() - cur.pending_at);
                 if n == 0 {
                     return;
                 }
+                if let Some(fade) = &mut self.fade {
+                    // As much of the old track as is mixed now.
+                    while !fade.prev.done && fade.prev.pending.len() - fade.prev.pending_at < n {
+                        match fade.prev.fill() {
+                            Ok(Filled::More) => {}
+                            Ok(Filled::Wait) => {
+                                self.starved = true;
+                                return;
+                            }
+                            Ok(Filled::End) => fade.prev.finish(),
+                            Err(e) => {
+                                // Its last seconds aren't worth stopping the new one for.
+                                crate::diag!("[player] crossfade {}: {e}", fade.prev.track.id);
+                                fade.prev.done = true;
+                            }
+                        }
+                    }
+                }
                 let Ok(chunk) = self.producer.write_chunk_uninit(n) else { return };
-                let written = chunk.fill_from_iter(cur.pending[cur.pending_at..].iter().copied());
+                let part = &mut cur.pending[cur.pending_at..cur.pending_at + n];
+                if let Some(fade) = &mut self.fade {
+                    fade.mix(part);
+                }
+                let written = chunk.fill_from_iter(part.iter().copied());
                 cur.pending_at += written;
                 self.pushed_samples += written as u64;
+                // Kept until the listener is past its beginning: a seek may go back to it.
+                if self.switch.is_none() && self.fade.as_ref().is_some_and(|f| f.at >= f.total) {
+                    self.fade = None;
+                }
                 continue;
             }
             if cur.done {
                 // A preload that landed after the end was decoded can still follow on
                 // while enough is queued that the callback can't have run dry.
-                if next_ready && self.queued_frames() >= LATE_SWITCH_MARGIN {
+                if next_ready && self.queued_frames() >= margin {
                     self.switch_to_next();
                     continue;
                 }
@@ -1008,33 +1174,23 @@ impl Engine {
             if self.producer.slots() < 4096 {
                 return;
             }
-            cur.pending.clear();
-            cur.pending_at = 0;
-            let polled = match cur.primed.take() {
-                Some(block) => Ok(Poll::Block(block)),
-                None => cur.source.poll_block(),
-            };
-            match polled {
-                Ok(Poll::Block(block)) => {
-                    let rate = f64::from(cur.source.info().sample_rate);
-                    cur.decoded_to = (block.start + block.frames() as i64) as f64 / rate;
-                    let stereo = to_stereo(&block.samples, block.channels);
-                    match cur.resampler.as_mut() {
-                        Some(r) => r.process(&stereo, &mut cur.pending),
-                        None => cur.pending = stereo,
-                    }
-                }
-                Ok(Poll::Pending) => {
+            if next_ready
+                && crossfade > 0.0
+                && self.fade.is_none()
+                && self.switch.is_none()
+                && self.begin_fade(crossfade)
+            {
+                continue;
+            }
+            let Some(cur) = self.current.as_mut() else { return };
+            match cur.fill() {
+                Ok(Filled::More) => {}
+                Ok(Filled::Wait) => {
                     self.starved = true;
                     return;
                 }
-                Ok(Poll::End) if next_ready => self.switch_to_next(),
-                Ok(Poll::End) => {
-                    if let Some(r) = cur.resampler.as_mut() {
-                        r.finish(&mut cur.pending);
-                    }
-                    cur.done = true;
-                }
+                Ok(Filled::End) if next_ready => self.switch_to_next(),
+                Ok(Filled::End) => cur.finish(),
                 Err(e) => {
                     let id = cur.track.id;
                     self.fail(Some(id), e);
@@ -1042,6 +1198,38 @@ impl Engine {
                 }
             }
         }
+    }
+
+    /// Begins the crossfade into the preloaded track when the current one is that close to
+    /// its end. Nothing of it waits in `pending`.
+    fn begin_fade(&mut self, seconds: f64) -> bool {
+        let Some(cur) = self.current.as_ref() else { return false };
+        let Some(Next { state: NextState::Ready(pre), track }) = self.next.as_ref() else { return false };
+        // The listener's seconds, so more of the track at a higher speed. At most half of
+        // either track: a short one isn't all fade.
+        let new = track_duration(track, pre.source.info().duration) - pre.trim;
+        let longest = (cur.duration() / 2.0).min(new / 2.0);
+        let length = (seconds * speed(&self.render)).min(longest);
+        let left = cur.left();
+        if left > length || left < CROSSFADE_MIN {
+            return false;
+        }
+        let Some(Next { track, state: NextState::Ready(pre) }) = self.next.take() else { return false };
+        let Some(prev) = self.current.take() else { return false };
+        let Preloaded { source, first, trim } = *pre;
+        let sample_rate = source.info().sample_rate;
+        let boundary = self.pushed_samples / 2;
+        let mut next = Current::new(track.clone(), source, self.render.rate, first);
+        next.audio_start = trim;
+        next.decoded_to = trim;
+        next.stretch_base = boundary;
+        let duration = next.duration();
+        self.switch = Some(Switch { boundary, previous: prev.track.id, track, duration, sample_rate, trim });
+        self.current = Some(next);
+        let total = (left * f64::from(self.render.rate)) as u64;
+        self.fade = Some(Fade { prev, total, at: 0 });
+        self.publish_next();
+        true
     }
 
     /// Frames in the ring, not yet played.
@@ -1125,7 +1313,8 @@ impl Engine {
         if self.switch.take().is_none() {
             return;
         }
-        let Some(mut prev) = self.outgoing.take() else { return };
+        let Some(mut prev) = self.outgoing.take().or_else(|| self.fade.take().map(|f| f.prev)) else { return };
+        self.fade = None;
         let rate = prev.source.info().sample_rate;
         if prev.resampler.is_none() && rate != self.render.rate {
             prev.resampler = Some(Stretch::new(rate, self.render.rate)); // it went on with the next track
@@ -1336,12 +1525,41 @@ fn ring_for(rate: u32) -> (rtrb::Producer<f32>, rtrb::Consumer<f32>) {
     rtrb::RingBuffer::new(rate as usize * 2)
 }
 
+/// Fills `to` from the ring through the tempo stage, as far as it goes; the frames
+/// written and those taken.
+fn stretched(tempo: &mut Tempo, consumer: &mut rtrb::Consumer<f32>, ended: bool, to: &mut [f32]) -> (usize, usize) {
+    let (mut done, mut taken) = (0, 0);
+    loop {
+        done += tempo.pull(&mut to[done * 2..]);
+        if done * 2 == to.len() {
+            break;
+        }
+        let n = (consumer.slots() / 2).min(512);
+        if n > 0 {
+            let Ok(chunk) = consumer.read_chunk(n * 2) else { break };
+            let (a, b) = chunk.as_slices();
+            tempo.push(a);
+            tempo.push(b);
+            chunk.commit_all();
+            taken += n;
+        } else if ended && tempo.held() > 0 {
+            tempo.pad(512); // the last of it comes out
+        } else {
+            break;
+        }
+    }
+    (done, taken)
+}
+
 /// The audio-thread side: pulls stereo from the ring, EQ, volume, limiter, channel
 /// mapping.
 struct Renderer {
     shared: Arc<RenderShared>,
     cascade: BiquadCascade,
     eq_on: bool,
+    tempo: Tempo,
+    /// The tempo stage is in use: from the first change until a flush finds it neutral.
+    stretching: bool,
     limiter: Limiter,
     flushes: u64,
     scratch: Vec<f32>,
@@ -1354,6 +1572,8 @@ impl Renderer {
             shared,
             cascade: BiquadCascade::new(f64::from(rate)),
             eq_on: false,
+            tempo: Tempo::new(rate),
+            stretching: false,
             limiter: Limiter::new(rate),
             flushes: 0,
             scratch: vec![0.0; 16_384],
@@ -1363,6 +1583,14 @@ impl Renderer {
     /// Frames the ring holds for the callback (0 while the engine flushes it).
     fn available_frames(&self) -> usize {
         self.shared.consumer.try_lock().map_or(0, |c| c.slots() / 2)
+    }
+
+    /// Frames of the ring a callback of `frames` may take.
+    fn needs(&self, frames: usize) -> usize {
+        match self.stretching || self.shared.tempo.try_lock().is_ok_and(|t| t.is_some()) {
+            true => (frames * 3 + self.shared.rate as usize / 5).min(self.shared.rate as usize / 2),
+            false => frames,
+        }
     }
 
     /// Fill `out` (interleaved, `channels` per frame) with f32 samples.
@@ -1398,18 +1626,40 @@ impl Renderer {
         if flushes != self.flushes {
             self.flushes = flushes;
             self.limiter.clear(); // its look-ahead is queued audio too
+            self.tempo.reset();
+            self.stretching = !self.tempo.is_neutral();
+        }
+        if let Ok(mut change) = self.shared.tempo.try_lock() {
+            if let Some((speed, pitch)) = change.take() {
+                self.tempo.set(speed, pitch);
+                self.stretching |= !self.tempo.is_neutral();
+                self.shared.speed.store((speed as f32).to_bits(), Ordering::Relaxed);
+            }
         }
         // `done`: frames from the ring; `written`: frames of `out` filled.
-        let (mut done, mut written) = (0, 0);
+        let ended = self.shared.source_done.load(Ordering::Acquire);
+        let (mut done, mut written, mut taken) = (0, 0, 0);
         while written < frames {
             let want = (frames - written).min(self.scratch.len() / 2);
-            let n = if done == written { want.min(consumer.slots() / 2) } else { 0 };
+            let n = match done == written {
+                true if self.stretching => {
+                    let (n, from) = stretched(&mut self.tempo, &mut consumer, ended, &mut self.scratch[..want * 2]);
+                    taken += from;
+                    n
+                }
+                true => {
+                    let n = want.min(consumer.slots() / 2);
+                    let Ok(chunk) = consumer.read_chunk(n * 2) else { break };
+                    let (a, b) = chunk.as_slices();
+                    self.scratch[..a.len()].copy_from_slice(a);
+                    self.scratch[a.len()..a.len() + b.len()].copy_from_slice(b);
+                    chunk.commit_all();
+                    taken += n;
+                    n
+                }
+                false => 0,
+            };
             let len = if n > 0 {
-                let Ok(chunk) = consumer.read_chunk(n * 2) else { break };
-                let (a, b) = chunk.as_slices();
-                self.scratch[..a.len()].copy_from_slice(a);
-                self.scratch[a.len()..a.len() + b.len()].copy_from_slice(b);
-                chunk.commit_all();
                 let block = &mut self.scratch[..n * 2];
                 if self.eq_on {
                     self.cascade.process_interleaved(block, 2);
@@ -1443,13 +1693,16 @@ impl Renderer {
         }
         out[written * channels..].fill(0.0);
         self.shared.limiter_gain.store(self.limiter.take_min_gain().to_bits(), Ordering::Relaxed);
-        self.shared.played.fetch_add(done as u64, Ordering::AcqRel);
+        // Held first: between the two the position may be a moment early, never ahead.
+        let held = if self.stretching { self.tempo.held() } else { 0 };
+        self.shared.held.store(held as u64, Ordering::Release);
+        self.shared.played.fetch_add(taken as u64, Ordering::AcqRel);
         let mut stats = RenderStats { playing: true, delivered: done, underrun: 0 };
         if done < frames {
             if self.shared.source_done.load(Ordering::Acquire) {
                 // Over once the look-ahead has played out too (stopping at the last ring
                 // frame would cut the track's last ~2 ms when it falls near a buffer's end).
-                if consumer.slots() == 0 && self.limiter.is_drained() {
+                if consumer.slots() == 0 && held == 0 && self.limiter.is_drained() {
                     self.shared.drained.store(true, Ordering::Release);
                 }
             } else {
@@ -1489,6 +1742,9 @@ fn open_output(output: Output) -> Result<(Arc<RenderShared>, rtrb::Producer<f32>
             underruns: AtomicU64::new(0),
             starved: AtomicBool::new(false),
             eq: Mutex::new(None),
+            tempo: Mutex::new(None),
+            speed: AtomicU32::new(1f32.to_bits()),
+            held: AtomicU64::new(0),
             limiter_on: AtomicBool::new(true),
             limiter_gain: AtomicU32::new(1f32.to_bits()),
             flushes: AtomicU64::new(0),
@@ -1518,7 +1774,7 @@ fn open_output(output: Output) -> Result<(Arc<RenderShared>, rtrb::Producer<f32>
                         // the engine instead (a full buffer, or the end of the stream).
                         if !realtime
                             && !(renderer.shared.playing.load(Ordering::Acquire)
-                                && (renderer.available_frames() >= 1024
+                                && (renderer.available_frames() >= renderer.needs(1024)
                                     || renderer.shared.source_done.load(Ordering::Acquire)))
                         {
                             std::thread::sleep(Duration::from_millis(1));
@@ -1742,6 +1998,10 @@ pub fn probe_output_silently(seconds: f64) -> Result<u64> {
 #[cfg(test)]
 #[path = "player_gapless_tests.rs"]
 mod gapless_tests;
+
+#[cfg(test)]
+#[path = "player_tempo_tests.rs"]
+mod tempo_tests;
 
 #[cfg(test)]
 #[path = "player_skip_tests.rs"]
