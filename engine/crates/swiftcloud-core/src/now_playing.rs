@@ -57,8 +57,17 @@ pub enum State {
     Stopped,
 }
 
+/// What the bot can't look up on SoundCloud: a local file, a track that was taken down.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Metadata {
+    pub title: String,
+    pub artist: String,
+    /// The cover on the web, when it has one.
+    pub artwork: Option<String>,
+}
+
 /// What is playing, at one moment.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Snapshot {
     pub track_id: i64,
     pub position_ms: i64,
@@ -67,11 +76,12 @@ pub struct Snapshot {
     /// Thousandths of the track's own speed: what the position is counted on with. The bot
     /// isn't told; it asks when it wants to know.
     pub speed: u32,
+    pub metadata: Option<Arc<Metadata>>,
 }
 
 impl Snapshot {
     pub const STOPPED: Snapshot =
-        Snapshot { track_id: 0, position_ms: 0, duration_ms: 0, state: State::Stopped, speed: 1000 };
+        Snapshot { track_id: 0, position_ms: 0, duration_ms: 0, state: State::Stopped, speed: 1000, metadata: None };
 
     fn body(&self) -> Value {
         let state = match self.state {
@@ -79,11 +89,26 @@ impl Snapshot {
             State::Paused => "paused",
             State::Stopped => "stopped",
         };
+        let Some(m) = &self.metadata else {
+            return json!({
+                "trackId": self.track_id,
+                "positionMs": self.position_ms,
+                "durationMs": self.duration_ms,
+                "state": state,
+            });
+        };
+        // A bot from before this reads the outer part alone: nothing it could show.
+        let cut = |s: &str| s.chars().take(200).collect::<String>();
         json!({
-            "trackId": self.track_id,
-            "positionMs": self.position_ms,
-            "durationMs": self.duration_ms,
-            "state": state,
+            "trackId": 0, "positionMs": 0, "durationMs": 0, "state": "stopped",
+            "metadata": {
+                "title": cut(&m.title),
+                "artist": cut(&m.artist),
+                "artworkUrl": m.artwork,
+                "positionMs": self.position_ms,
+                "durationMs": self.duration_ms,
+                "state": state,
+            },
         })
     }
 
@@ -265,7 +290,7 @@ impl Policy {
     pub fn answer(&self, now: Instant) -> Snapshot {
         match (self.enabled, self.seen.0.state) {
             (false, _) | (_, State::Stopped) => Snapshot::STOPPED,
-            _ => self.seen.0.after(now.saturating_duration_since(self.seen.1)),
+            _ => self.seen.0.clone().after(now.saturating_duration_since(self.seen.1)),
         }
     }
 }

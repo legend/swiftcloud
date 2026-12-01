@@ -16,7 +16,7 @@ fn s(secs: f64) -> Duration {
 }
 
 fn snap(track_id: i64, position_ms: i64, state: State) -> Snapshot {
-    Snapshot { track_id, position_ms, duration_ms: 200_000, state, speed: 1000 }
+    Snapshot { track_id, position_ms, duration_ms: 200_000, state, speed: 1000, metadata: None }
 }
 
 fn playing(track_id: i64, position_ms: i64) -> Snapshot {
@@ -549,4 +549,17 @@ fn a_position_is_counted_on_at_the_speed_it_plays_at() {
         assert_eq!(told.position_ms, want);
         assert!(told.body().get("speed").is_none(), "the protocol stays what it is");
     }
+}
+
+#[test]
+fn what_soundcloud_cannot_say_goes_as_metadata_an_older_bot_passes_over() {
+    let m = Metadata { title: "x".repeat(300), artist: "Me".into(), artwork: None };
+    let snap = Snapshot { metadata: Some(Arc::new(m)), ..playing(-7, 10_000) };
+    let body = snap.body();
+    assert_eq!((body["trackId"].as_i64(), body["state"].as_str()), (Some(0), Some("stopped")));
+    let told = &body["metadata"];
+    assert_eq!((told["state"].as_str(), told["positionMs"].as_i64()), (Some("playing"), Some(10_000)));
+    assert_eq!(told["title"].as_str().map(str::len), Some(200));
+    assert!(told["artworkUrl"].is_null() && told.as_object().unwrap().len() == 6);
+    assert!(playing(7, 0).body().get("metadata").is_none());
 }
