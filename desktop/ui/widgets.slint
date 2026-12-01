@@ -288,7 +288,8 @@ export component AccentSlider inherits Rectangle {
     accessible-action-decrement => { root.step(-0.02); }
     height: 20px;
     property <length> knob: 18px;
-    property <bool> dragging;
+    /// The pointer moves it (else a change is a key's).
+    out property <bool> dragging;
     property <float> dragged;
     /// The last position sent, so a pointer that moved within a pixel sends nothing.
     property <float> sent: -1;

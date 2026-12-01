@@ -87,6 +87,8 @@ pub(crate) struct Inner {
     unavailable: Vec<model::Unavailable>,
     eq: eq::EqState,
     sound: sound::Sound,
+    /// It changed since it was last written.
+    sound_unsaved: bool,
     /// The last profile saved here, and when.
     edit_sent: Option<(std::time::Instant, swiftcloud_core::profile_edit::Profile)>,
     /// The open confirmation dialog.
@@ -400,6 +402,7 @@ impl Navigator {
                 downloads: lib.downloads.active.clone(),
                 unavailable: lib.unavailable.clone(),
                 sound: Default::default(),
+                sound_unsaved: false,
                 edit_sent: None,
                 eq: eq::EqState::new(lib.eq_preset.as_deref(), lib.eq_enabled),
                 confirm: None,
@@ -839,7 +842,7 @@ impl Navigator {
         on!(on_dialog_pick, |nav, i| nav.dialog_pick(i as usize));
         on!(on_autoplay_toggled, |nav, on| nav.autoplay_toggled(on));
         on!(on_skip_silence_toggled, |nav, on| nav.skip_silence_toggled(on));
-        on!(on_sound_slid, |nav, what, v| nav.sound_slid(what, v));
+        on!(on_sound_slid, |nav, what, v, dragged| nav.sound_slid(what, v, dragged));
         on!(on_sound_act, |nav, what| nav.sound_act(&what));
         self.show_sound();
         on!(ui on_toast_action, |nav| nav.toast_action());
