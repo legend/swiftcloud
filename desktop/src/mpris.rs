@@ -402,6 +402,7 @@ mod tests {
         s.track = Some(MediaTrack {
             local: false,
             id: 42,
+            gone: false,
             title: "T".into(),
             artist: "A".into(),
             album: None,

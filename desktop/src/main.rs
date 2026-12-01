@@ -84,6 +84,7 @@ mod eq_drag_tests;
 mod focus;
 mod icons;
 mod likes_state;
+mod local_rows;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "macos")]
@@ -739,6 +740,7 @@ impl controller::View for BarView {
             album: track.genre.clone(),
             art_url,
             art_web,
+            gone: st.lib.unavailable.iter().any(|u| u.track_id == track.id && u.restored_at.is_none()),
             link: track.permalink.clone().filter(|p| p.starts_with("https://")),
         })
     }
@@ -964,6 +966,14 @@ fn source_flags(opts: &Options) -> source::Flags {
     }
 }
 
+fn renderer(opts: &Options) -> &'static str {
+    let checked = opts.parity || opts.fixture.is_some();
+    match cfg!(target_os = "macos") && !checked {
+        true => "skia",
+        false => "skia-software",
+    }
+}
+
 /// The look the run asks for: Some(dark), or None to follow the system.
 fn appearance(opts: &Options) -> Option<bool> {
     let screenshot_run =
@@ -1045,15 +1055,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::env::set_var("SLINT_DEFAULT_FONT", "/System/Library/Fonts/SFNS.ttf");
     }
 
-    // Skia on the CPU: the GPU surfaces (wgpu/Metal) skip frames while the window is
-    // occluded, which leaves background windows (and their captures) empty. Measured on
+    // macOS draws with Metal (Skia falls back to the CPU by itself where there is none): at
+    // 2x a page of covers took the CPU 25 ms a frame. Metal skips frames while the window is
+    // covered, which leaves captures of one empty: those runs stay on the CPU.
+    //
+    // Elsewhere Skia on the CPU, which repaints only what changed. Measured on
     // Linux (Ryzen 9950X3D, 1650x1140, the 1284-row likes fixture): skia-software holds
     // the 62.5 fps scroll target at 71% of one core, while the GPU paths don't — femtovg
     // (NVIDIA EGL → Hyprland) runs ~20 fps: the driver's submit cost dwarfs the raster.
     // A box where that flips (Intel/AMD iGPU) can override: SWIFTCLOUD_RENDERER=femtovg.
     let mut selector = slint::BackendSelector::new()
         .backend_name("winit".into())
-        .renderer_name(std::env::var("SWIFTCLOUD_RENDERER").unwrap_or_else(|_| "skia-software".into()));
+        .renderer_name(std::env::var("SWIFTCLOUD_RENDERER").unwrap_or_else(|_| renderer(&opts).into()));
     {
         use slint::winit_030::winit;
         #[allow(unused_mut)]
@@ -1070,6 +1083,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             // Never activate on launch: --focused only forces the key-window look.
             #[allow(unused_mut)]
             let mut attrs = attrs.with_active(false);
+            // A covered window isn't drawn: nothing would be measured.
+            if std::env::args().any(|a| a == "--bench-scroll") {
+                attrs = attrs.with_window_level(winit::window::WindowLevel::AlwaysOnTop);
+            }
             #[cfg(target_os = "macos")]
             {
                 use winit::platform::macos::WindowAttributesExtMacOS;

@@ -341,6 +341,7 @@ mod tests {
             track: Some(MediaTrack {
                 local: false,
                 id: 7,
+                gone: false,
                 title: "A".into(),
                 artist: "Someone".into(),
                 album: None,

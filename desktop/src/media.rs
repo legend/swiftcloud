@@ -18,6 +18,8 @@ pub struct MediaTrack {
     pub art_url: Option<String>,
     /// The artwork on the web (https), for those that can't read a local file: Discord.
     pub art_web: Option<String>,
+    /// SoundCloud took it down (its download plays).
+    pub gone: bool,
     /// The track's page on soundcloud.com (None for a local file).
     pub link: Option<String>,
 }

@@ -141,11 +141,14 @@ answers (`now_playing.rs`, `desktop/src/scbot.rs`; Settings › Playback, `pref.
 - Bot: `{"v":1,"id":n,"method":"now-playing"}`. App: `{"v":1,"id":n,"result":{"trackId":int,
   "positionMs":int,"durationMs":int,"state":"playing"|"paused"|"stopped"}}` (stopped: `trackId` 0).
   No title or artist: the bot looks the track up itself, and shows no private one. It waits 1.5 s.
+  What it can't look up (a local file, a track SoundCloud took down) is said as `"metadata":
+  {"title","artist","artworkUrl":string|null,"positionMs","durationMs","state"}` beside an outer
+  `stopped`, which is all an older bot reads.
   Nothing else is ever sent but the bot's ping every 60 s and its pong.
 - Opened by playing, kept 10 min through a pause and 1 min through a stop. The bot closes with 4003
   when the link ends, 4008 for the oldest of more than four, 1012 when it restarts or after 12 h
   (the app comes back within 30 s, spread out).
-- Never for local files, private tracks, or runs that aren't the person's own window on their own
+- Never for private tracks, or runs that aren't the person's own window on their own
   library (copies, the fixture, `--parity`, null audio, `--api-base`).
 - 1.1 instead posted every 30 s to `/swiftcloud/now-playing`. The bot still takes those; an account
   that isn't linked gets 429 with `Retry-After: 300`.

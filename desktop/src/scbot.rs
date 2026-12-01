@@ -4,7 +4,8 @@
 //!
 //! The answer follows the same published states as Discord Rich Presence and the system's
 //! media session. It speaks for the person only from their own window: the app on its own
-//! library, signed in to the official API, playing aloud. Local files are never told, and a
+//! library, signed in to the official API, playing aloud. Of a local file or a track that was
+//! taken down, title, artist and cover address are told (the bot can't look them up); a
 //! private track reads as stopped.
 
 use std::cell::RefCell;
@@ -12,7 +13,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use slint::ComponentHandle;
-use swiftcloud_core::now_playing::{self, Reporter, Snapshot, State};
+use swiftcloud_core::now_playing::{self, Metadata, Reporter, Snapshot, State};
 
 use crate::media::{MediaSession, MediaState, MediaStatus, MediaTrack};
 use crate::prefs::Prefs;
@@ -56,7 +57,13 @@ fn snapshot(state: &MediaState) -> Snapshot {
         // The queue's end leaves the last track in the bar, at its end.
         MediaStatus::Paused | MediaStatus::Stopped => return Snapshot::STOPPED,
     };
+    // Nothing the bot could look up: it is told what it is.
+    let unknown = track.local || track.gone;
+    let metadata = unknown.then(|| {
+        Arc::new(Metadata { title: track.title.clone(), artist: track.artist.clone(), artwork: track.art_web.clone() })
+    });
     Snapshot {
+        metadata,
         track_id: track.id,
         position_ms: (state.position.max(0.0) * 1000.0) as i64,
         duration_ms: (state.duration.max(0.0) * 1000.0) as i64,
@@ -65,15 +72,14 @@ fn snapshot(state: &MediaState) -> Snapshot {
     }
 }
 
-/// Not for local files (their ids are hashes, often negative). The model doesn't keep a track's `sharing`, but a private
-/// one's address ends in its secret ("/s-…").
+/// The model doesn't keep a track's `sharing`, but a private one's address ends in its secret ("/s-…").
 fn shareable(track: &MediaTrack) -> bool {
     let private = track.link.as_deref().is_some_and(|link| {
         let path = link.split(['?', '#']).next().unwrap_or_default();
         path.trim_end_matches('/').rsplit('/').next().is_some_and(|last| last.starts_with("s-"))
             && path.trim_end_matches('/').split('/').count() > 5
     });
-    !track.local && track.id > 0 && !private
+    track.local || (track.id > 0 && !private)
 }
 
 #[derive(Clone)]
@@ -149,6 +155,7 @@ mod tests {
             track: Some(MediaTrack {
                 id,
                 local: false,
+                gone: false,
                 title: "A".into(),
                 artist: "B".into(),
                 album: None,
@@ -184,11 +191,17 @@ mod tests {
     #[test]
     fn a_state_becomes_what_is_told() {
         let mut s = state(7, Some("https://soundcloud.com/a/b"));
-        let told =
-            Snapshot { track_id: 7, position_ms: 12_345, duration_ms: 200_000, state: State::Playing, speed: 1000 };
+        let told = Snapshot {
+            track_id: 7,
+            position_ms: 12_345,
+            duration_ms: 200_000,
+            state: State::Playing,
+            speed: 1000,
+            metadata: None,
+        };
         assert_eq!(snapshot(&s), told);
         s.status = MediaStatus::Paused;
-        assert_eq!(snapshot(&s), Snapshot { state: State::Paused, ..told });
+        assert_eq!(snapshot(&s), Snapshot { state: State::Paused, ..told.clone() });
         s.position = 200.0;
         assert_eq!(snapshot(&s), Snapshot::STOPPED, "the queue's end");
         s.status = MediaStatus::Playing;
@@ -199,11 +212,19 @@ mod tests {
     }
 
     #[test]
-    fn local_private_and_simulated_plays_are_not_told() {
-        assert_eq!(snapshot(&state(-7, None)), Snapshot::STOPPED, "a local file");
-        let mut s = state(7, None);
-        s.track.as_mut().unwrap().local = true;
-        assert_eq!(snapshot(&s), Snapshot::STOPPED, "one whose hash is positive");
+    fn private_and_simulated_plays_are_not_told_and_local_ones_by_name() {
+        // A local file is told by what it is called, whatever its id; so is one taken down.
+        for (id, local, gone) in [(-7, true, false), (7, true, false), (7, false, true)] {
+            let mut s = state(id, None);
+            (s.track.as_mut().unwrap().local, s.track.as_mut().unwrap().gone) = (local, gone);
+            let m = snapshot(&s).metadata.expect("metadata");
+            assert_eq!((m.title.as_str(), m.artist.as_str(), &m.artwork), ("A", "B", &None));
+        }
+        assert!(snapshot(&state(7, None)).metadata.is_none(), "what SoundCloud has, the bot looks up");
+        // A taken-down private track stays untold.
+        let mut s = state(7, Some("https://soundcloud.com/a/b/s-Ab12Cd"));
+        s.track.as_mut().unwrap().gone = true;
+        assert_eq!(snapshot(&s), Snapshot::STOPPED);
         for private in ["https://soundcloud.com/a/b/s-Ab12Cd", "https://soundcloud.com/a/b/s-Ab12Cd?si=x"] {
             assert_eq!(snapshot(&state(7, Some(private))), Snapshot::STOPPED, "{private}");
         }
