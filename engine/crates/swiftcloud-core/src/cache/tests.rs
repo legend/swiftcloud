@@ -1030,6 +1030,20 @@ fn unavailable_notices_of_hidden_parts_belong_to_the_main_playlist() {
     let first = store.unavailable_records(ACCOUNT).unwrap().into_iter().find(|r| r.source == "playlist:10").unwrap();
     assert_eq!((first.track_id, first.first_seen), (1, 400), "the earlier sighting, once");
 
+    // Back: the part's row with the main's, or the entry would stay gone and be found back at
+    // every check. A main row marked before that was so doesn't hold the part's up.
+    store
+        .with_conn(|c| c.execute("UPDATE unavailable_tracks SET restored_at = 600 WHERE source = 'playlist:10'", []))
+        .unwrap();
+    let back = |id: i64| {
+        let all = store.unavailable_records(ACCOUNT).unwrap();
+        all.into_iter().find(|r| r.track_id == id && r.source == "playlist:10").unwrap().restored_at
+    };
+    assert_eq!(back(1), None);
+    assert_eq!(store.mark_restored(ACCOUNT, &[1, 2], "playlist:10").unwrap(), [1], "2 was known");
+    assert!(back(1).is_some());
+    assert!(store.mark_restored(ACCOUNT, &[1, 2], "playlist:10").unwrap().is_empty(), "said once");
+
     // Dismissing the main's entry clears the part's notice too, and nothing else.
     store.delete_unavailable(ACCOUNT, 1, "playlist:10").unwrap();
     let left: Vec<(i64, String)> =

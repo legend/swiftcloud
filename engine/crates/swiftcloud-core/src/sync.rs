@@ -783,13 +783,14 @@ impl UnavailableLibrary {
         }
     }
 
-    fn back(&self, account: i64, ids: &[i64], source: &str) {
-        if ids.is_empty() {
-            return;
-        }
-        self.catalog.store().mark_restored(account, ids, source);
-        if let Some(f) = &self.on_restored {
-            f(ids);
+    /// Marks what is back (by source) and says so once for all of them, whatever lists a
+    /// track is in. Only what wasn't known is said: a check runs every few minutes.
+    fn back(&self, account: i64, sources: impl IntoIterator<Item = (String, Vec<i64>)>) {
+        let store = self.catalog.store();
+        let news: std::collections::BTreeSet<i64> =
+            sources.into_iter().flat_map(|(source, ids)| store.mark_restored(account, &ids, &source)).collect();
+        if let Some(f) = self.on_restored.as_ref().filter(|_| !news.is_empty()) {
+            f(&news.into_iter().collect::<Vec<_>>());
         }
     }
 
@@ -809,7 +810,7 @@ impl UnavailableLibrary {
         store.note_unavailable(account, &blocked, "likes", None, UnavailableReason::Blocked);
         let back: Vec<i64> =
             result.available.iter().filter(|t| !t.is_blocked() && gone.contains(&t.id())).map(TrackInfo::id).collect();
-        self.back(account, &back, "likes");
+        self.back(account, [("likes".to_string(), back)]);
         self.load();
         let both: Vec<i64> = removed.into_iter().chain(blocked).collect();
         if !both.is_empty() {
@@ -856,9 +857,7 @@ impl UnavailableLibrary {
         for (id, source) in gone.into_iter().filter(|g| playable.contains(&g.0)) {
             sources.entry(source).or_default().push(id);
         }
-        for (source, ids) in sources {
-            self.back(account, &ids, &source);
-        }
+        self.back(account, sources);
         self.load();
         if !found.is_empty() {
             if let Some(f) = &self.on_found {

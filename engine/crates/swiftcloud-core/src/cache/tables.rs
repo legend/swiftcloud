@@ -584,19 +584,46 @@ impl CacheStore {
         })
     }
 
-    /// The tracks are back: their entries stay, with when that was noticed.
-    pub fn mark_restored(&self, account: i64, ids: &[i64], source: &str) -> CacheResult<()> {
+    /// The tracks are back: their entries stay, with when that was noticed. A main playlist's
+    /// entry comes back with its hidden parts' ones (else the folded one stays gone). Returns
+    /// the tracks that weren't known to be back.
+    pub fn mark_restored(&self, account: i64, ids: &[i64], source: &str) -> CacheResult<Vec<i64>> {
         let now = now_unix();
+        let sources: Vec<Vec<String>> =
+            ids.iter().map(|id| self.folded_sources(account, *id, source)).collect::<CacheResult<_>>()?;
         self.transaction(|c| {
-            for id in ids {
-                c.execute(
-                    "UPDATE unavailable_tracks SET restored_at = ? \
-                     WHERE account_id = ? AND track_id = ? AND source = ? AND restored_at IS NULL",
-                    params![now, account, id, source],
-                )?;
+            let mut back = Vec::new();
+            for (id, sources) in ids.iter().zip(&sources) {
+                let mut changed = 0;
+                for source in sources {
+                    changed += c.execute(
+                        "UPDATE unavailable_tracks SET restored_at = ? \
+                         WHERE account_id = ? AND track_id = ? AND source = ? AND restored_at IS NULL",
+                        params![now, account, id, source],
+                    )?;
+                }
+                if changed > 0 {
+                    back.push(*id);
+                }
             }
-            Ok(())
+            Ok(back)
         })
+    }
+
+    /// The sources of a track's rows that are listed as `source`'s entry: itself, and for a
+    /// main playlist its hidden parts (`part_mains`).
+    fn folded_sources(&self, account: i64, track_id: i64, source: &str) -> CacheResult<Vec<String>> {
+        let mut sources = vec![source.to_string()];
+        if let Some(main) = source.strip_prefix("playlist:").and_then(|s| s.parse::<i64>().ok()) {
+            let own: Vec<UnavailableRecord> =
+                self.raw_unavailable_records(account)?.into_iter().filter(|r| r.track_id == track_id).collect();
+            let mains = self.part_mains(account, &playlist_sources(&own))?;
+            sources.extend(own.iter().filter_map(|r| {
+                let part: i64 = r.source.strip_prefix("playlist:")?.parse().ok()?;
+                (mains.get(&part)?.id == main).then(|| r.source.clone())
+            }));
+        }
+        Ok(sources)
     }
 
     /// The tracks that are gone now (a restored one isn't). `Removed` takes those SoundCloud
@@ -632,16 +659,7 @@ impl CacheStore {
     /// Forgets one entry. The entry of a main playlist also takes its hidden parts' notices
     /// of the track (they are listed as the main's, `part_mains`).
     pub fn delete_unavailable(&self, account: i64, track_id: i64, source: &str) -> CacheResult<()> {
-        let mut sources = vec![source.to_string()];
-        if let Some(main) = source.strip_prefix("playlist:").and_then(|s| s.parse::<i64>().ok()) {
-            let own: Vec<UnavailableRecord> =
-                self.raw_unavailable_records(account)?.into_iter().filter(|r| r.track_id == track_id).collect();
-            let mains = self.part_mains(account, &playlist_sources(&own))?;
-            sources.extend(own.iter().filter_map(|r| {
-                let part: i64 = r.source.strip_prefix("playlist:")?.parse().ok()?;
-                (mains.get(&part)?.id == main).then(|| r.source.clone())
-            }));
-        }
+        let sources = self.folded_sources(account, track_id, source)?;
         self.with_conn(|c| {
             for source in &sources {
                 c.execute(
