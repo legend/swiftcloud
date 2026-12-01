@@ -64,10 +64,14 @@ pub struct Snapshot {
     pub position_ms: i64,
     pub duration_ms: i64,
     pub state: State,
+    /// Thousandths of the track's own speed: what the position is counted on with. The bot
+    /// isn't told; it asks when it wants to know.
+    pub speed: u32,
 }
 
 impl Snapshot {
-    pub const STOPPED: Snapshot = Snapshot { track_id: 0, position_ms: 0, duration_ms: 0, state: State::Stopped };
+    pub const STOPPED: Snapshot =
+        Snapshot { track_id: 0, position_ms: 0, duration_ms: 0, state: State::Stopped, speed: 1000 };
 
     fn body(&self) -> Value {
         let state = match self.state {
@@ -86,7 +90,7 @@ impl Snapshot {
     /// The same, `by` later.
     fn after(mut self, by: Duration) -> Self {
         if self.state == State::Playing {
-            self.position_ms += by.as_millis() as i64;
+            self.position_ms += by.as_millis() as i64 * i64::from(self.speed) / 1000;
             if self.duration_ms > 0 {
                 self.position_ms = self.position_ms.min(self.duration_ms);
             }

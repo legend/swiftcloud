@@ -16,7 +16,7 @@ fn s(secs: f64) -> Duration {
 }
 
 fn snap(track_id: i64, position_ms: i64, state: State) -> Snapshot {
-    Snapshot { track_id, position_ms, duration_ms: 200_000, state }
+    Snapshot { track_id, position_ms, duration_ms: 200_000, state, speed: 1000 }
 }
 
 fn playing(track_id: i64, position_ms: i64) -> Snapshot {
@@ -537,4 +537,16 @@ fn live() {
     }
     r.quit();
     settled();
+}
+
+#[test]
+fn a_position_is_counted_on_at_the_speed_it_plays_at() {
+    let start = Instant::now();
+    let mut p = Policy::new(true, start);
+    for (speed, want) in [(1000, 14_000), (800, 13_200), (1500, 16_000), (2000, 18_000)] {
+        p.observe(start, Snapshot { speed, ..playing(7, 10_000) });
+        let told = p.answer(start + Duration::from_secs(4));
+        assert_eq!(told.position_ms, want);
+        assert!(told.body().get("speed").is_none(), "the protocol stays what it is");
+    }
 }
