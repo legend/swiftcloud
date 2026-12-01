@@ -204,7 +204,7 @@ fn the_buttons_stay_in_a_short_window_and_the_pictures_are_buttons() {
     settle();
     let save = ElementHandle::find_by_accessible_label(&ui, "Save").next().unwrap();
     assert!(save.absolute_position().y + save.size().height < 500.0, "{:?}", save.absolute_position());
-    for what in ["Change header image", "Change profile picture"] {
+    for what in ["Add header image", "Add profile picture"] {
         assert!(ElementHandle::find_by_accessible_label(&ui, what).next().is_some());
     }
     // Nothing is taken out of a form that is being saved.
@@ -213,6 +213,32 @@ fn the_buttons_stay_in_a_short_window_and_the_pictures_are_buttons() {
     g.set_phase(3);
     g.invoke_act("link-remove:0".into());
     assert_eq!(g.get_links().row_count(), links);
+}
+
+#[test]
+fn a_picture_is_removed_by_its_hover_button() {
+    let (ui, nav, _state) = window();
+    nav.open_launch("edit-profile");
+    settle();
+    let g = ui.global::<Edit>();
+    let find = |label: &str| ElementHandle::find_by_accessible_label(&ui, label).next();
+    assert!(find("Remove profile picture").is_none(), "nothing to remove");
+    g.set_has_avatar(true);
+    settle();
+    let bin = find("Remove profile picture").unwrap();
+    let (at, size) = (bin.absolute_position(), bin.size());
+    let position = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let button = slint::platform::PointerEventButton::Left;
+    let w = ui.window();
+    // The bin's click isn't the picture's behind it, which would open a file chooser.
+    w.dispatch_event(slint::platform::WindowEvent::PointerMoved { position });
+    settle();
+    assert_eq!(find("Remove profile picture").unwrap().computed_opacity(), 1.0, "shown under the pointer");
+    w.dispatch_event(slint::platform::WindowEvent::PointerPressed { position, button });
+    w.dispatch_event(slint::platform::WindowEvent::PointerReleased { position, button });
+    settle();
+    assert!(!g.get_has_avatar() && find("Remove profile picture").is_none());
+    assert!(find("Add profile picture").is_some());
 }
 
 #[test]
