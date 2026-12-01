@@ -234,6 +234,8 @@ pub struct PlaylistEdit {
     pub title: Option<String>,
     pub description: Option<String>,
     pub sharing: Option<String>,
+    /// "album", "ep", "single", "compilation"; "playlist" for none of them.
+    pub set_type: Option<String>,
     /// Track ids in order (sent as `[{"urn": "soundcloud:tracks:<id>"}]`).
     pub tracks: Option<Vec<i64>>,
 }
@@ -320,6 +322,7 @@ pub fn plan_write(
                         sharing: Some(sharing.to_string()),
                         description: Some(description(title, main_id)),
                         tracks: Some(chunk.clone()),
+                        set_type: None,
                     },
                 });
                 plan.parts_after.push(PartSlot::Created(i));

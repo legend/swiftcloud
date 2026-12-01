@@ -326,12 +326,14 @@ fn delete_is_offered_for_own_playlists_only_and_shown_red() {
     });
     for p in [A, B, 112] {
         let (entries, red) = menu(&r, "card", &format!("playlist:{p}"), 0);
-        assert_eq!(entries[entries.len() - 2..], ["-", DELETE], "{p}");
+        // 112 is an album.
+        let label = if p == 112 { "Delete Album…" } else { DELETE };
+        assert_eq!(entries[entries.len() - 2..], ["-", label], "{p}");
         assert_eq!(red as usize, entries.len() - 1);
     }
     for p in [200, 300, 303, 900, 901] {
         let (entries, red) = menu(&r, "card", &format!("playlist:{p}"), 0);
-        assert!(!entries.is_empty() && entries.iter().all(|e| e != DELETE), "{p}");
+        assert!(!entries.is_empty() && entries.iter().all(|e| !e.starts_with("Delete")), "{p}");
         assert_eq!(red, -1);
     }
     let row = r.nav.0.inner.borrow().sidebar_map.iter().position(|s| *s == Some(Section::Playlist(A))).unwrap();

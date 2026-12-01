@@ -751,14 +751,27 @@ impl Services {
         // (AppCore.wireDownloads). Downloaded ones are left alone.
         let unavailable = {
             let (offline, cache) = (offline.clone(), stream_cache.clone());
-            Arc::new(UnavailableLibrary::new(catalog.clone(), provider.clone()).with_on_found(move |ids| {
-                let Some(m) = &offline else { return };
-                for &id in ids.iter().filter(|&&id| !m.is_ready(id)) {
-                    if let Some(file) = cache.cached_file(id) {
-                        let _ = m.adopt(id, &file, "Kept from your listening cache after SoundCloud took it down");
+            let titles = store.clone();
+            let back = move |ids: &[i64]| {
+                let title = match ids {
+                    [one] => {
+                        SyncStore::track(&*titles, *one).map(|t| format!("“{}” is back on SoundCloud", t.track.title))
                     }
-                }
-            }))
+                    _ => None,
+                };
+                let many = || format!("{} back on SoundCloud", model::plural(ids.len(), "track"));
+                notice(title.unwrap_or_else(many));
+            };
+            Arc::new(UnavailableLibrary::new(catalog.clone(), provider.clone()).with_on_restored(back).with_on_found(
+                move |ids| {
+                    let Some(m) = &offline else { return };
+                    for &id in ids.iter().filter(|&&id| !m.is_ready(id)) {
+                        if let Some(file) = cache.cached_file(id) {
+                            let _ = m.adopt(id, &file, "Kept from your listening cache after SoundCloud took it down");
+                        }
+                    }
+                },
+            ))
         };
         // The page learns when a sync runs. A sync that ends sends the library it made first
         // (Liked Tracks must not show "No liked tracks yet" in between), then the end.
@@ -1817,9 +1830,11 @@ impl Services {
     /// was found.
     pub fn check_playlist_drops(self: &Arc<Self>) {
         self.spawn("unavailable-drops", |s| {
-            let before = s.unavailable.entries().len();
+            let state = |s: &Services| s.unavailable.entries().into_iter().map(|e| e.record).collect::<Vec<_>>();
+            s.unavailable.load();
+            let before = state(s);
             let _ = s.unavailable.check_playlist_drops();
-            if s.unavailable.entries().len() != before {
+            if state(s) != before {
                 s.reload();
             }
         });
@@ -2192,20 +2207,36 @@ impl Services {
     // Playlists: always through PlaylistLibrary (the 500-track parts), then the window
     // reads the cache again.
 
-    pub fn create_playlist(self: &Arc<Self>, title: String, private: bool, ids: Vec<i64>) {
-        self.spawn("playlist", move |s| match s.playlists.create(&title, private, &ids) {
-            Ok(p) => {
-                notice(format!("Created “{}”", p.title));
-                s.reload();
+    /// The local files among `ids`, and the rest: SoundCloud's playlists take only its own.
+    fn split_local(&self, ids: Vec<i64>) -> (Vec<i64>, Vec<i64>) {
+        ids.into_iter().partition(|id| swiftcloud_core::local_tracks::path_for_track_id(&self.store, *id).is_some())
+    }
+
+    pub fn create_playlist(self: &Arc<Self>, title: String, private: bool, ids: Vec<i64>, album: bool) {
+        let set_type = album.then_some("album");
+        self.spawn("playlist", move |s| {
+            let (local, ids) = s.split_local(ids);
+            match s.playlists.create_as(&title, private, &ids, set_type) {
+                Ok(p) => {
+                    crate::local_rows::add(&s.store, p.id, &local);
+                    // What SoundCloud made of it, not what was asked for.
+                    notice(match album && !p.is_album {
+                        true => format!("Created “{}”, but SoundCloud made it a playlist", p.title),
+                        false => format!("Created “{}”", p.title),
+                    });
+                    s.reload();
+                }
+                Err(e) => s.fail(e),
             }
-            Err(e) => s.fail(e),
         });
     }
 
-    pub fn rename_playlist(self: &Arc<Self>, id: i64, title: String) {
-        self.spawn("playlist", move |s| match s.playlists.rename(id, &title) {
-            Ok(()) => s.reload(),
-            Err(e) => s.fail(e),
+    /// Edits what is said about a playlist or album.
+    pub fn save_playlist(self: &Arc<Self>, id: i64, edit: swiftcloud_core::playlist_parts::PlaylistEdit) {
+        self.spawn("playlist", move |s| {
+            let result = s.playlists.edit(id, &edit).map_err(edit::Failure::from);
+            s.reload();
+            post(ServiceEvent::Edit(Box::new(edit::EditEvent::PlaylistSaved(id, result))));
         });
     }
 
@@ -2220,6 +2251,7 @@ impl Services {
         self.spawn("playlist", move |s| match s.playlists.delete(id) {
             Ok(()) => {
                 notice(format!("Deleted “{title}”"));
+                crate::local_rows::change(&s.store, id, Vec::clear);
                 post(ServiceEvent::PlaylistGone(id));
                 s.reload();
             }
@@ -2231,22 +2263,35 @@ impl Services {
         if ids.len() > 50 {
             notice(format!("Adding {} to “{title}”…", model::plural(ids.len(), "track")));
         }
-        self.spawn("playlist", move |s| match s.playlists.add(&ids, playlist) {
-            Ok(()) => {
-                notice(match ids.len() {
-                    1 => format!("Added to “{title}”"),
-                    n => format!("Added {n} tracks to “{title}”"),
-                });
-                s.reload();
+        self.spawn("playlist", move |s| {
+            let count = ids.len();
+            let (local, ids) = s.split_local(ids);
+            crate::local_rows::add(&s.store, playlist, &local);
+            let sent = if ids.is_empty() { Ok(()) } else { s.playlists.add(&ids, playlist) };
+            match sent {
+                Ok(()) => {
+                    notice(match count {
+                        1 => format!("Added to “{title}”"),
+                        n => format!("Added {n} tracks to “{title}”"),
+                    });
+                    s.reload();
+                }
+                Err(e) => s.fail(e),
             }
-            Err(e) => s.fail(e),
         });
     }
 
     pub fn remove_from_playlist(self: &Arc<Self>, track: i64, playlist: i64) {
-        self.spawn("playlist", move |s| match s.playlists.remove(&std::iter::once(track).collect(), playlist) {
-            Ok(()) => s.reload(),
-            Err(e) => s.fail(e),
+        self.spawn("playlist", move |s| {
+            let (local, _) = s.split_local(vec![track]);
+            if !local.is_empty() {
+                crate::local_rows::change(&s.store, playlist, |rows| rows.retain(|id| *id != track));
+                return s.reload();
+            }
+            match s.playlists.remove(&std::iter::once(track).collect(), playlist) {
+                Ok(()) => s.reload(),
+                Err(e) => s.fail(e),
+            }
         });
     }
 
@@ -3342,11 +3387,7 @@ mod tests {
         cache.store(4242, |f| f.write_all(b"streamed audio")).unwrap();
         cache.store(4243, |f| f.write_all(b"streamed audio")).unwrap();
         // A likes sync finds 4242 gone from SoundCloud; 4243 is still there.
-        services.unavailable.record_likes(
-            &[4242, 4243],
-            &Availability { available: Vec::new(), missing: vec![4242] },
-            true,
-        );
+        services.unavailable.record_likes(&[4242, 4243], &Availability { available: Vec::new(), missing: vec![4242] });
         let m = services.offline.as_ref().unwrap();
         assert!(m.is_ready(4242), "adopted");
         assert_eq!(

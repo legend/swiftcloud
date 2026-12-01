@@ -99,6 +99,7 @@ pub enum EditEvent {
     Tags(PathBuf, Box<(FileTags, Option<Picture>)>),
     Track(i64, Result<Box<(TrackForm, Option<String>)>, Failure>),
     TrackSaved(i64, Result<(), Failure>),
+    PlaylistSaved(i64, Result<(), Failure>),
     TrackGone(i64),
     Progress(u64, u64),
     /// The upload ended: the track's id, None when it was stopped.

@@ -169,7 +169,11 @@ export struct UnavailableRow {
     subtitle: string,
     known: bool,
     blocked: bool,
+    /// Blocked, and the api doesn't list it either.
+    withheld: bool,
     noticed: string,
+    /// When it was noticed back; empty: it is still gone.
+    restored: string,
     downloaded: bool,
     /// Index into Pages.main-tracks when it can still play (downloaded).
     playable: int,

@@ -1600,10 +1600,9 @@ impl Navigator {
         let tracks = {
             let st = self.0.state.borrow();
             match Page::parse(key) {
-                Some(Page::Pushed(Route::Playlist(id))) => st
-                    .lib
-                    .playlist(id)
-                    .map(|p| (st.lib.tracks_for(&p.track_ids), key.to_string(), p.title.clone(), None)),
+                Some(Page::Pushed(Route::Playlist(id))) => {
+                    st.lib.playlist(id).map(|p| (st.lib.playlist_tracks(p), key.to_string(), p.title.clone(), None))
+                }
                 Some(Page::Pushed(Route::Track(id))) => {
                     // Track cards play their shelf (Trending) from that track.
                     let shelf = st.lib.tracks_for(&st.lib.home.trending);
@@ -1653,7 +1652,7 @@ impl Navigator {
         } else {
             self.list_track(list, row)
         };
-        let Some(track) = track.filter(|t| !t.local) else { return };
+        let Some(track) = track else { return };
         let title = self.0.state.borrow().lib.playlist(playlist).map(|p| p.title.clone()).unwrap_or_default();
         if let Some(services) = self.writes("add to playlists") {
             services.add_to_playlist(vec![track.id], playlist, title);
@@ -1791,6 +1790,21 @@ impl Navigator {
                 [e.artist.clone(), e.title.clone()].into_iter().flatten().collect::<Vec<_>>().join(" "),
             )
         };
+        let (back, track) = {
+            let e = &self.0.inner.borrow().unavailable[index];
+            (e.restored_at.is_some(), e.track_id)
+        };
+        if back {
+            match entry {
+                0 => self.open(&format!("track:{track}")),
+                1 => {
+                    self.copy_plain(&track.to_string());
+                }
+                3 => self.remove_unavailable_entry(index),
+                _ => {}
+            }
+            return;
+        }
         // Entries per UnavailableRowView: [Find Re-uploads,] [Open Playlist,] Copy Track ID, -, Remove / Dismiss.
         let mut names: Vec<&str> = Vec::new();
         if known {
@@ -1947,8 +1961,10 @@ impl Navigator {
             "go-current" => self.go_to_current_track(),
             "settings" => self.open_settings(),
             "new-playlist" => self.new_playlist(Vec::new()),
+            "new-album" => self.new_album(),
+            "edit-playlist" => self.edit_playlist(),
             "add-picked" => {
-                let ids = self.picked_ids();
+                let ids = self.picked(true);
                 self.add_to_playlist(ids);
             }
             "add-folder" => self.add_music_folder(),
@@ -1994,7 +2010,7 @@ impl Navigator {
         }
         if kind == Some(PageKind::Playlist) {
             match (own, entry) {
-                (true, 0) => self.rename_dialog(),
+                (true, 0) => self.edit_playlist(),
                 (true, 1) => self.toggle_privacy(),
                 (true, 5) => {
                     if let Some(p) = self.current_playlist() {

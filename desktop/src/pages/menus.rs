@@ -78,8 +78,12 @@ impl TrackMenu {
         v.push(item("Add to Queue", AddToQueue));
         if self.local {
             // `TrackMenu` for a local file: play and queue, then "Show in Finder".
-            v.push(sep());
-            v.push(item(crate::storage::reveal_label(), ShowInFolder));
+            // It can't go to SoundCloud: a playlist keeps it on this computer (`local_rows`).
+            v.extend([sep(), item("Add to Playlist…", AddToPlaylist)]);
+            if let Some(playlist) = &self.remove_from {
+                v.push(item(format!("Remove from “{playlist}”"), RemoveFromPlaylist));
+            }
+            v.extend([sep(), item(crate::storage::reveal_label(), ShowInFolder)]);
             return v;
         }
         v.push(item("Start Station", StartStation));
@@ -212,6 +216,7 @@ pub enum AccountAct {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlaylistMenu {
     pub id: i64,
+    pub album: bool,
     pub own: bool,
     /// Own, and not a continuation part of another playlist.
     pub deletable: bool,
@@ -269,7 +274,11 @@ impl PlaylistMenu {
             ],
             library,
             links,
-            if self.deletable { vec![item("Delete Playlist…", Act::PlaylistDelete(id))] } else { Vec::new() },
+            if self.deletable {
+                vec![item(if self.album { "Delete Album…" } else { "Delete Playlist…" }, Act::PlaylistDelete(id))]
+            } else {
+                Vec::new()
+            },
         ])
     }
 }
@@ -363,9 +372,10 @@ impl Navigator {
         }
     }
 
-    /// TrackMenuPopup's whole list for a row with an own track; empty for other rows.
+    /// TrackMenuPopup's whole list for a row with an own track or a local file; empty for
+    /// other rows.
     pub(super) fn own_entries(&self, list: &str, i: i32) -> ModelRc<SharedString> {
-        let t = usize::try_from(i).ok().and_then(|i| self.menu_track(list, i)).filter(|t| self.own_track(t));
+        let t = usize::try_from(i).ok().and_then(|i| self.menu_track(list, i)).filter(|t| t.local || self.own_track(t));
         let entries = t.map(|t| self.track_menu_for(list, &t).entries(true)).unwrap_or_default();
         ModelRc::new(VecModel::from(entries.into_iter().map(|(label, _)| s(label)).collect::<Vec<_>>()))
     }
@@ -451,6 +461,7 @@ impl Navigator {
         let owner = p.owner.filter(|_| !p.system).and_then(|u| st.lib.user(u)).map(|u| (u.id, u.username.clone()));
         Some(PlaylistMenu {
             id,
+            album: p.album,
             own: st.lib.owns(p),
             deletable: st.lib.can_delete(p),
             system: p.system,
@@ -613,14 +624,14 @@ impl Navigator {
 
     fn playlist_tracks(&self, id: i64) -> Vec<Track> {
         let st = self.0.state.borrow();
-        st.lib.playlist(id).map(|p| st.lib.tracks_for(&p.track_ids)).unwrap_or_default()
+        st.lib.playlist(id).map(|p| st.lib.playlist_tracks(p)).unwrap_or_default()
     }
 
     /// Play (or shuffle) a playlist from a card or the sidebar.
     fn play_playlist(&self, id: i64, shuffle: bool) {
         let found = {
             let st = self.0.state.borrow();
-            st.lib.playlist(id).map(|p| (st.lib.tracks_for(&p.track_ids), p.title.clone()))
+            st.lib.playlist(id).map(|p| (st.lib.playlist_tracks(p), p.title.clone()))
         };
         if let Some((tracks, title)) = found {
             self.play_tracks(tracks, None, shuffle.then_some(true), &format!("playlist:{id}"), &title);
@@ -675,9 +686,9 @@ mod tests {
         let m = TrackMenu { local: true, liked: true, downloads: true, ..Default::default() };
         assert_eq!(
             labels(&m.entries(true)),
-            ["Play", "Play Next", "Add to Queue", "-", crate::storage::reveal_label()]
+            ["Play", "Play Next", "Add to Queue", "-", "Add to Playlist…", "-", crate::storage::reveal_label()]
         );
-        assert_eq!(m.action(4, true), Some(TrackAction::ShowInFolder));
+        assert_eq!(m.action(6, true), Some(TrackAction::ShowInFolder));
         assert_eq!(m.action(3, true), None);
     }
 
@@ -775,6 +786,7 @@ mod tests {
     fn playlist_menu_drops_what_does_not_apply() {
         let own = PlaylistMenu {
             id: 7,
+            album: false,
             own: true,
             deletable: true,
             system: false,

@@ -65,7 +65,7 @@ export component PlaylistPage inherits PageScroll {
             alignment: center;
             MoreMenu {
                 entries: Pages.hero.own
-                    ? ["Rename…", Pages.hero.pill != "" ? "Make Public" : "Make Private", "Play Next", "Add to Queue", "Copy Link", "Delete Playlist…"]
+                    ? ["Edit…", Pages.hero.pill != "" ? "Make Public" : "Make Private", "Play Next", "Add to Queue", "Copy Link", Pages.hero.kind == "ALBUM" ? "Delete Album…" : "Delete Playlist…"]
                     : ["Play Next", "Add to Queue", Pages.hero.reposted ? "Remove Repost" : "Repost", "Copy Link", "Open on SoundCloud"];
                 activated(i) => { Pages.action("more:" + i); }
             }

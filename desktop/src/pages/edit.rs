@@ -17,6 +17,10 @@ use crate::{Edit, EditLink};
 
 pub(super) const PROFILE_SHEET: i32 = 7;
 pub(super) const TRACK_SHEET: i32 = 8;
+pub(super) const PLAYLIST_SHEET: i32 = 9;
+
+/// SoundCloud's names of `Edit.list-type`.
+const SET_TYPES: [&str; 5] = ["playlist", "album", "ep", "single", "compilation"];
 
 /// How long SoundCloud may go on showing the profile from before a save.
 const SAVE_SHOWS_WITHIN: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
@@ -29,6 +33,16 @@ enum Form {
     Profile,
     Track(i64),
     Upload,
+    Playlist(i64),
+}
+
+/// A playlist's details, as its form has them.
+#[derive(Clone, Default, PartialEq)]
+struct ListForm {
+    title: String,
+    description: String,
+    private: bool,
+    kind: i32,
 }
 
 #[derive(Default)]
@@ -40,6 +54,7 @@ pub(super) struct Editing {
     avatar: Change,
     banner: Change,
     track: TrackForm,
+    list: ListForm,
     artwork: Option<Picture>,
     file: Option<PathBuf>,
     /// What the chosen file filled in, and whether its cover is the artwork: another file
@@ -231,6 +246,82 @@ impl Navigator {
         }
     }
 
+    /// Edit… on an own playlist's or album's page.
+    pub(super) fn edit_playlist(&self) {
+        if self.uploading() {
+            return self.toast("A track is being uploaded: edit this when it is done.");
+        }
+        let Some(p) = self.current_playlist() else { return };
+        let allowed = self.0.inner.borrow().services.is_none() || self.writes("edit playlists").is_some();
+        if !allowed || !self.0.state.borrow().lib.owns(&p) || !self.begin(Form::Playlist(p.id), PLAYLIST_SHEET) {
+            return;
+        }
+        // What kind of album isn't known here: it is sent only when another is chosen.
+        let form = ListForm {
+            title: p.title,
+            description: p.description.filter(|d| !d.contains("[ubc:main=")).unwrap_or_default(),
+            private: !p.public,
+            kind: i32::from(p.album),
+        };
+        self.edit_ui(|g| {
+            g.set_list_heading(s(if p.album { "Edit Album" } else { "Edit Playlist" }));
+            g.set_title(s(form.title.clone()));
+            g.set_description(s(form.description.clone()));
+            g.set_private(form.private);
+            g.set_list_type(form.kind);
+            g.set_phase(0);
+        });
+        self.editing(|e| e.list = form);
+        self.edited();
+    }
+
+    fn form_list(&self) -> ListForm {
+        let mut f = ListForm::default();
+        self.edit_ui(|g| {
+            f = ListForm {
+                title: g.get_title().into(),
+                description: g.get_description().into(),
+                private: g.get_private(),
+                kind: g.get_list_type(),
+            }
+        });
+        f
+    }
+
+    fn list_edited(&self) {
+        let (now, before) = (self.form_list(), self.editing(|e| e.list.clone()));
+        let problem = if now.title.trim().is_empty() { "Enter a title." } else { "" };
+        self.edit_ui(|g| {
+            g.set_list_problem(s(problem));
+            g.set_dirty(now != before);
+            g.set_can_save(now != before && problem.is_empty());
+        });
+    }
+
+    fn list_saved(&self, id: i64, result: Result<(), Failure>) {
+        if !self.editing(|e| matches!(e.form, Form::Playlist(p) if p == id)) {
+            return;
+        }
+        self.editing(|e| e.saving = false);
+        let wanted = self.form_list().kind != 0;
+        let changed = self.editing(|e| e.list.kind) != self.form_list().kind;
+        match result {
+            Ok(()) => {
+                self.editing(|e| *e = Editing::default());
+                if self.sheet_open(PLAYLIST_SHEET) {
+                    self.sheet(0);
+                }
+                // What SoundCloud made of it (the library was read again before this).
+                let is = self.0.state.borrow().lib.playlist(id).is_some_and(|p| p.album);
+                self.toast(match changed && is != wanted {
+                    true => "Saved, but SoundCloud kept its type",
+                    false => "Saved",
+                });
+            }
+            Err(f) => self.failed(0, f),
+        }
+    }
+
     pub(super) fn delete_track_dialog(&self, id: i64) {
         if self.0.inner.borrow().services.is_some() && self.writes("delete tracks").is_none() {
             return;
@@ -321,7 +412,9 @@ impl Navigator {
             g.set_conflict(false);
         });
         let profile = self.editing(|e| matches!(e.form, Form::Profile));
-        if profile {
+        if self.editing(|e| matches!(e.form, Form::Playlist(_))) {
+            self.list_edited();
+        } else if profile {
             self.profile_edited();
         } else {
             self.track_edited();
@@ -567,6 +660,27 @@ impl Navigator {
                     services.upload_track(file, track, artwork, stop);
                 }
             }
+            Form::Playlist(id) => {
+                let now = self.form_list();
+                let before = self.editing(|e| {
+                    e.form = Form::Playlist(id);
+                    e.saving = true;
+                    e.list.clone()
+                });
+                let text = |a: &str, b: &str| (a.trim() != b.trim()).then(|| a.trim().to_string());
+                services.save_playlist(
+                    id,
+                    swiftcloud_core::playlist_parts::PlaylistEdit {
+                        title: text(&now.title, &before.title),
+                        description: text(&now.description, &before.description),
+                        sharing: (now.private != before.private)
+                            .then(|| swiftcloud_core::playlist_parts::sharing(now.private).to_string()),
+                        set_type: (now.kind != before.kind)
+                            .then(|| SET_TYPES.get(now.kind as usize).unwrap_or(&"playlist").to_string()),
+                        tracks: None,
+                    },
+                );
+            }
             Form::None => {}
         }
     }
@@ -615,6 +729,7 @@ impl Navigator {
             EditEvent::File(path) => self.file_picked(path),
             EditEvent::Track(id, result) => self.track_form_loaded(id, result),
             EditEvent::TrackSaved(id, result) => self.track_saved(id, result),
+            EditEvent::PlaylistSaved(id, result) => self.list_saved(id, result),
             EditEvent::TrackGone(id) => self.track_gone(id),
             EditEvent::Progress(sent, total) => self.upload_progress(sent, total),
             EditEvent::Uploaded(result) => self.upload_ended(result),

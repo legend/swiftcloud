@@ -174,10 +174,14 @@ impl Navigator {
             item("Play Next", Act::Tracks(TracksAction::PlayNext, all.clone())),
             item("Add to Queue", Act::Tracks(TracksAction::AddToQueue, all)),
         ];
-        if !remote.is_empty() {
+        if remote.is_empty() {
+            let all = tracks.iter().map(|t| t.id).collect();
+            v.extend([sep(), item("Add to Playlist…", Act::Tracks(TracksAction::AddToPlaylist, all))]);
+        } else {
             v.push(sep());
             v.push(item("Like All", Act::Tracks(TracksAction::LikeAll, remote.clone())));
-            v.push(item("Add to Playlist…", Act::Tracks(TracksAction::AddToPlaylist, remote.clone())));
+            let all = tracks.iter().map(|t| t.id).collect();
+            v.push(item("Add to Playlist…", Act::Tracks(TracksAction::AddToPlaylist, all)));
             if self.downloads_enabled() {
                 let downloaded = tracks.iter().filter(|t| !t.local).all(|t| t.downloaded);
                 let (label, action) = if downloaded {

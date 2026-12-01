@@ -21,6 +21,7 @@ struct FakePlaylist {
     sharing: String,
     description: Option<String>,
     ids: Vec<i64>,
+    set_type: Option<String>,
 }
 
 type Model = Arc<Mutex<(BTreeMap<i64, FakePlaylist>, i64)>>;
@@ -29,6 +30,9 @@ fn playlist_json(id: i64, p: &FakePlaylist) -> Value {
     let mut j = shapes::playlist(id, &p.title, ME, &p.ids);
     j["sharing"] = json!(p.sharing);
     j["description"] = json!(p.description);
+    if let Some(t) = &p.set_type {
+        j["is_album"] = json!(t != "playlist");
+    }
     j
 }
 
@@ -74,6 +78,7 @@ fn install_fake(s: &MockServer) -> Model {
                 sharing: b["sharing"].as_str().unwrap_or("public").into(),
                 description: b["description"].as_str().map(str::to_string),
                 ids: ids_of(&b).unwrap_or_default(),
+                set_type: b["set_type"].as_str().map(str::to_string),
             },
         );
         // The official API names objects by urn.
@@ -117,7 +122,7 @@ fn put(model: &Model, id: i64, title: &str, ids: Vec<i64>, description: Option<S
         .lock()
         .unwrap()
         .0
-        .insert(id, FakePlaylist { title: title.into(), sharing: "public".into(), description, ids });
+        .insert(id, FakePlaylist { title: title.into(), sharing: "public".into(), description, ids, set_type: None });
 }
 
 fn setup() -> (Fixture, Model, PlaylistLibrary) {
@@ -527,4 +532,34 @@ mod on_cache {
         other_peoples_parted_playlists_merge_by_title,
         listing_restores_from_the_store,
     );
+}
+
+#[test]
+fn albums_are_made_and_edited_through_set_type() {
+    let f = fixture(true);
+    let m = install_fake(&f.s);
+    let lib = PlaylistLibrary::new(f.catalog.clone(), fixed_account(Some(ME)));
+    let p = lib.create_as("Record", true, &[1, 2], Some("album")).unwrap();
+    let body = f.s.writes().iter().find(|r| r.method == "POST").unwrap().json();
+    assert_eq!(body["playlist"]["set_type"], "album");
+    assert_eq!((body["playlist"]["sharing"].as_str(), p.is_album), (Some("private"), true));
+    // An ordinary playlist says nothing of it.
+    f.s.clear_log();
+    lib.create("List", false, &[]).unwrap();
+    assert!(f.s.writes()[0].json()["playlist"].get("set_type").is_none());
+
+    // Only what is given is sent, and nothing when there is nothing.
+    f.s.clear_log();
+    let edit = PlaylistEdit { description: Some("About".into()), set_type: Some("ep".into()), ..Default::default() };
+    lib.edit(p.id, &edit).unwrap();
+    let puts: Vec<_> = f.s.writes();
+    assert_eq!(puts.len(), 1);
+    assert_eq!(puts[0].json(), json!({"playlist": {"description": "About", "set_type": "ep"}}));
+    f.s.clear_log();
+    lib.edit(p.id, &PlaylistEdit::default()).unwrap();
+    assert!(f.s.writes().is_empty());
+    let edit = PlaylistEdit { title: Some("Other".into()), sharing: Some("public".into()), ..Default::default() };
+    lib.edit(p.id, &edit).unwrap();
+    let st = m.lock().unwrap();
+    assert_eq!((st.0[&p.id].title.as_str(), st.0[&p.id].sharing.as_str()), ("Other", "public"));
 }

@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use swiftcloud_core::cache::CacheStore;
 
 const AUTOPLAY: &str = "player.autoplay";
+const AUTOPLAY_RESET: &str = "player.autoplayOn14";
 /// The Equalizer page's tuning, speed and crossfade (`pages::sound`).
 const SOUND: &str = "player.sound";
 const SKIP_SILENCE: &str = "player.skipSilence";
@@ -89,12 +90,18 @@ impl Prefs {
         }
     }
 
-    /// `Player.autoplay`: on unless switched off.
+    /// Autoplay similar tracks: on unless switched off. An "off" from before 1.4 is let go
+    /// once: it was often never chosen.
     pub fn autoplay(&self) -> bool {
+        if self.store.is_some() && self.get(AUTOPLAY_RESET).is_none() {
+            self.set(AUTOPLAY_RESET, Some("1"));
+            self.set(AUTOPLAY, Some("1"));
+        }
         self.get(AUTOPLAY).is_none_or(|v| matches!(v.as_str(), "1" | "true" | "YES"))
     }
 
     pub fn set_autoplay(&self, on: bool) {
+        self.set(AUTOPLAY_RESET, Some("1"));
         self.set(AUTOPLAY, Some(if on { "1" } else { "0" }));
     }
 

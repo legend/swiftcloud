@@ -141,10 +141,15 @@ impl Navigator {
     // ------------------------------------------------------------ Unavailable
 
     /// What Remove All touches: everything except downloaded tracks (the download is the
-    /// only copy left, and it's protected only while it's listed here).
+    /// only copy left, and it's protected only while it's listed here) and those that are back.
     fn removable_unavailable(&self) -> Vec<(i64, Option<i64>)> {
         let inner = self.0.inner.borrow();
-        inner.unavailable.iter().filter(|e| !e.downloaded).map(|e| (e.track_id, e.playlist)).collect()
+        inner
+            .unavailable
+            .iter()
+            .filter(|e| !e.downloaded && e.restored_at.is_none())
+            .map(|e| (e.track_id, e.playlist))
+            .collect()
     }
 
     /// "Remove All…": asks first (`UnavailableView.confirmRemoveAll`).
@@ -157,7 +162,10 @@ impl Navigator {
         if total == 0 {
             return;
         }
-        let kept = self.0.inner.borrow().unavailable.len() - total;
+        let kept = {
+            let inner = self.0.inner.borrow();
+            inner.unavailable.iter().filter(|e| e.restored_at.is_none()).count() - total
+        };
         self.ask(Confirm::RemoveAllUnavailable { likes, playlists: total - likes, kept });
     }
 
@@ -197,6 +205,13 @@ impl Navigator {
         let (track, playlist) = {
             let inner = self.0.inner.borrow();
             let Some(e) = inner.unavailable.get(index) else { return };
+            // One that is back is liked and plays: only its notice goes.
+            if e.restored_at.is_some() {
+                if let Some(services) = inner.services.clone() {
+                    services.dismiss_unavailable(e.track_id, e.playlist);
+                }
+                return;
+            }
             (e.track_id, e.playlist)
         };
         match playlist {

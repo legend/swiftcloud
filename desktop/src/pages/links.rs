@@ -138,7 +138,7 @@ mod tests {
         for entries in [
             r#"["Copy Link", "Open on SoundCloud"]"#,
             r#""Play Next", "Add to Queue", Pages.hero.reposted ? "Remove Repost" : "Repost", "Copy Link", "Open on SoundCloud"]"#,
-            r#""Play Next", "Add to Queue", "Copy Link", "Delete Playlist…"]"#,
+            r#""Play Next", "Add to Queue", "Copy Link", Pages.hero.kind == "ALBUM" ? "Delete Album…" : "Delete Playlist…"]"#,
         ] {
             assert!(src.contains(entries), "{entries}");
         }

@@ -1038,7 +1038,7 @@ fn playlists(inner: &mut Inner, st: &State, g: &crate::Pages, albums: bool) -> (
     g.set_phase(inner.phase);
     if items.is_empty() {
         g.set_empty(if albums {
-            empty("square.stack", "No albums yet", "Albums you like on SoundCloud appear here.", "")
+            empty("square.stack", "No albums yet", "Create one, or like albums on SoundCloud.", "")
         } else {
             empty("music.note.list", "No playlists yet", "Create one, or like playlists on SoundCloud.", "")
         });
@@ -1137,14 +1137,18 @@ fn history(inner: &mut Inner, st: &State, g: &crate::Pages) -> (PageKind, String
 
 fn unavailable(inner: &mut Inner, st: &State, g: &crate::Pages) -> (PageKind, String) {
     let entries = inner.unavailable.clone();
-    let likes = entries.iter().filter(|e| e.playlist.is_none()).count();
-    let lists = entries.len() - likes;
+    let gone = |list: bool| entries.iter().filter(|e| e.restored_at.is_none() && e.playlist.is_some() == list).count();
+    let (likes, lists) = (gone(false), gone(true));
+    let back = entries.len() - likes - lists;
     let mut parts = Vec::new();
     if likes > 0 {
         parts.push(model::plural(likes, "liked track"));
     }
     if lists > 0 {
         parts.push(model::plural(lists, "playlist track"));
+    }
+    if back > 0 {
+        parts.push(format!("{back} restored"));
     }
     g.set_title(s("Unavailable"));
     g.set_subtitle(s(if parts.is_empty() {
@@ -1197,9 +1201,14 @@ fn unavailable(inner: &mut Inner, st: &State, g: &crate::Pages) -> (PageKind, St
             covers.push(e.artwork.clone());
             lines.push(UnavailableRow {
                 title: s(e.title.clone().unwrap_or("Unknown track".into())),
-                subtitle: s(e.artist.clone().unwrap_or(format!("No details saved · id {}", e.track_id))),
+                subtitle: s(match &e.artist {
+                    Some(artist) => format!("{artist} · id {}", e.track_id),
+                    None => format!("No details saved · id {}", e.track_id),
+                }),
+                withheld: e.reason == "withheld",
+                restored: s(e.restored_at.as_deref().map(model::short_date).unwrap_or_default()),
                 known: e.title.is_some(),
-                blocked: e.reason == "blocked",
+                blocked: matches!(e.reason.as_str(), "blocked" | "withheld"),
                 noticed: s(model::short_date(&e.first_seen)),
                 downloaded: e.downloaded,
                 playable: playable_at,
@@ -1214,7 +1223,7 @@ fn unavailable(inner: &mut Inner, st: &State, g: &crate::Pages) -> (PageKind, St
     crate::covers::set("unavail", covers);
     set_list(inner, st, g, "main", playable, ("unavailable", "Unavailable"), Rows { numbered: false, peaks: false });
     g.set_unavailable(model(lines));
-    g.set_unavailable_removable(entries.iter().any(|e| !e.downloaded));
+    g.set_unavailable_removable(entries.iter().any(|e| !e.downloaded && e.restored_at.is_none()));
     (PageKind::Unavailable, "Unavailable".into())
 }
 
@@ -1320,10 +1329,11 @@ fn playlist(inner: &mut Inner, st: &State, g: &crate::Pages, id: i64) -> (PageKi
     };
     g.set_phase(inner.phase);
     let own = lib.owns(&p);
-    let tracks = lib.tracks_for(&p.track_ids);
+    let tracks = lib.playlist_tracks(&p);
+    let local = tracks.iter().filter(|t| t.local).count();
     let owner = p.owner.and_then(|o| lib.user(o)).filter(|_| !p.system);
     let total: i64 = tracks.iter().map(|t| t.duration_ms).sum();
-    let mut meta = vec![model::plural(p.count(), "track")];
+    let mut meta = vec![model::plural(p.count() + local, "track")];
     if total > 0 {
         meta.push(model::long_duration(total));
     }
@@ -1369,8 +1379,11 @@ fn playlist(inner: &mut Inner, st: &State, g: &crate::Pages, id: i64) -> (PageKi
     let (more, more_count) = super::feed::playlist_more(inner, lib, &p);
     g.set_playlist_more(more);
     g.set_playlist_more_count(s(model::plural(more_count, "track")));
-    if more == 0 && p.track_ids.len() > tracks.len() {
-        g.set_note(s(format!("{} tracks are unavailable (removed or private).", p.track_ids.len() - tracks.len())));
+    if more == 0 && p.track_ids.len() > tracks.len() - local {
+        g.set_note(s(format!(
+            "{} tracks are unavailable (removed or private).",
+            p.track_ids.len() - (tracks.len() - local)
+        )));
     }
     let shown = sorted_filtered(tracks, inner.sort, &inner.filter);
     if shown.is_empty() && more == 0 {

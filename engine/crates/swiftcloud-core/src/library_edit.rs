@@ -97,6 +97,9 @@ fn edit_json(edit: &PlaylistEdit) -> Value {
     if let Some(s) = &edit.sharing {
         attrs.insert("sharing".into(), json!(s));
     }
+    if let Some(t) = &edit.set_type {
+        attrs.insert("set_type".into(), json!(t));
+    }
     if let Some(ids) = &edit.tracks {
         attrs.insert("tracks".into(), track_refs(ids));
     }
@@ -132,6 +135,7 @@ struct State {
 struct Written {
     title: Option<String>,
     sharing: Option<String>,
+    set_type: Option<String>,
     ids: Option<Vec<i64>>,
 }
 
@@ -148,6 +152,7 @@ impl State {
         let mut w = self.written(id).unwrap_or_default();
         w.title = edit.title.clone().or(w.title);
         w.sharing = edit.sharing.clone().or(w.sharing);
+        w.set_type = edit.set_type.clone().or(w.set_type);
         w.ids = edit.tracks.clone().or(w.ids);
         self.written.insert(id, (w, Instant::now()));
     }
@@ -418,20 +423,32 @@ impl PlaylistLibrary {
 
     /// Creates a playlist; past 500 tracks the rest go into `(k of n - UBC)` parts.
     pub fn create(&self, title: &str, is_private: bool, track_ids: &[i64]) -> Result<Playlist> {
+        self.create_as(title, is_private, track_ids, None)
+    }
+
+    /// The same as an album ("album"), an EP and so on.
+    pub fn create_as(
+        &self,
+        title: &str,
+        is_private: bool,
+        track_ids: &[i64],
+        set_type: Option<&str>,
+    ) -> Result<Playlist> {
         let _w = self.writing.lock().unwrap();
         let plan = parts::plan_create(track_ids);
         let share = parts::sharing(is_private);
-        let j = self.official(
-            Method::Post,
-            "playlists",
-            Some(json!({"playlist": {"title": title, "sharing": share, "tracks": track_refs(&plan.main_tracks)}})),
-        )?;
+        let mut body = json!({"playlist": {"title": title, "sharing": share, "tracks": track_refs(&plan.main_tracks)}});
+        if let Some(t) = set_type {
+            body["playlist"]["set_type"] = json!(t);
+        }
+        let j = self.official(Method::Post, "playlists", Some(body))?;
         let id = urn::id_of(&j).ok_or_else(|| Error::Decoding("created playlist".into()))?;
         self.state.lock().unwrap().wrote(
             id,
             &PlaylistEdit {
                 title: Some(title.into()),
                 sharing: Some(share.into()),
+                set_type: set_type.map(Into::into),
                 tracks: Some(plan.main_tracks.clone()),
                 ..Default::default()
             },
@@ -455,6 +472,23 @@ impl PlaylistLibrary {
             self.reload(playlist_id)?;
         }
         Ok(())
+    }
+
+    /// Edits what is said about a playlist or album. A long one's hidden parts follow its
+    /// title and privacy; the rest is the main's alone.
+    pub fn edit(&self, playlist_id: i64, edit: &PlaylistEdit) -> Result<()> {
+        if let Some(title) = &edit.title {
+            self.rename(playlist_id, title)?;
+        }
+        if let Some(sharing) = &edit.sharing {
+            self.set_privacy(playlist_id, sharing == "private")?;
+        }
+        let own = PlaylistEdit { title: None, sharing: None, tracks: None, ..edit.clone() };
+        if own.is_empty() {
+            return Ok(());
+        }
+        let _w = self.writing.lock().unwrap();
+        self.run_updates(vec![PlaylistOp::Update { id: playlist_id, edit: own }])
     }
 
     pub fn set_privacy(&self, playlist_id: i64, is_private: bool) -> Result<()> {
@@ -691,6 +725,7 @@ impl PlaylistLibrary {
             "kind": "playlist",
             "title": title,
             "sharing": w.sharing.unwrap_or_else(|| "public".into()),
+            "set_type": w.set_type,
             "track_count": ids.len(),
             "tracks": ids.iter().map(|id| json!({"id": id, "kind": "track"})).collect::<Vec<_>>(),
             "user": self.catalog.store().user(uid).map_or_else(|| json!({"id": uid, "username": ""}), |u| json!({
@@ -706,6 +741,10 @@ impl PlaylistLibrary {
         }
         if let Some(s) = w.sharing {
             j["sharing"] = json!(s);
+        }
+        if let Some(t) = w.set_type {
+            j["is_album"] = json!(t != "playlist");
+            j["set_type"] = json!(t);
         }
         if let Some(ids) = w.ids {
             let known: HashMap<i64, Value> = j["tracks"]
