@@ -11,7 +11,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{imageops, RgbImage};
 use swiftcloud_core::dto::TrackInfo;
 use swiftcloud_core::error::Error;
-use swiftcloud_core::profile_edit::{Profile, ProfileEditor, BANNER_BYTES, BANNER_SIZE};
+use swiftcloud_core::profile_edit::{Profile, ProfileEditor, BANNER_BYTES, BANNER_SIZE, DROPPED};
 use swiftcloud_core::track_edit::{Processing, TrackEditor, TrackForm};
 
 use super::{notice, post, toast, ServiceEvent, Services};
@@ -62,7 +62,12 @@ pub struct Failure {
 
 impl From<Error> for Failure {
     fn from(e: Error) -> Self {
-        Failure { text: e.describe(), elsewhere: matches!(e, Error::BlockedByBotProtection) }
+        let elsewhere = match &e {
+            Error::BlockedByBotProtection => true,
+            Error::Message(m) => m == DROPPED,
+            _ => false,
+        };
+        Failure { text: e.describe(), elsewhere }
     }
 }
 
