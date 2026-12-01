@@ -26,7 +26,7 @@ export component PlaylistsPage inherits PageScroll {
             }
             // A chip, like the tab's: the same capsule as All / Created by You / Liked. It
             // sits one chip's spacing from the last one: the header's 4 pt plus this 2 pt.
-            if !root.albums : VerticalLayout {
+            VerticalLayout {
                 alignment: center;
                 padding-left: Theme.pages-chip-spacing - Theme.space-s;
                 Rectangle {
@@ -46,14 +46,14 @@ export component PlaylistsPage inherits PageScroll {
                             color: Theme.label;
                         }
                         label := UText {
-                            text: "New Playlist";
+                            text: root.albums ? "New Album" : "New Playlist";
                             style: Theme.callout-medium;
                             color: Theme.label;
                         }
                     }
                     new-ta := TouchArea {
                         mouse-cursor: pointer;
-                        clicked => { Pages.action("new-playlist"); }
+                        clicked => { Pages.action(root.albums ? "new-album" : "new-playlist"); }
                     }
                 }
             }
@@ -353,7 +353,7 @@ component UnavailableRowView inherits Rectangle {
             radius: Theme.radius-s;
             source: root.cover;
             has-source: root.cover.width > 0;
-            dim: root.line.downloaded ? 1 : 0.55;
+            dim: root.line.downloaded || root.line.restored != "" ? 1 : 0.55;
         }
         VerticalLayout {
             x: Theme.pages-unavailable-artwork + Theme.space-m;
@@ -397,23 +397,27 @@ component UnavailableRowView inherits Rectangle {
                             height: 17px;
                             width: reason.preferred-width + 16px;
                             border-radius: self.height / 2;
-                            background: root.line.blocked ? Theme.system-orange.with-alpha(0.18) : Theme.system-red.with-alpha(0.16);
+                            background: root.line.restored != "" ? Theme.system-green.with-alpha(0.2)
+                                : root.line.blocked ? Theme.system-orange.with-alpha(0.18) : Theme.system-red.with-alpha(0.16);
                             reason := UText {
                                 x: 8px;
-                                text: root.line.blocked ? "Blocked" : "Removed";
+                                text: root.line.restored != "" ? "Restored" : root.line.blocked ? "Blocked" : "Removed";
                                 style: Theme.caption-semibold;
                             }
                         }
                     }
                     UText {
-                        text: "Noticed " + root.line.noticed;
+                        text: root.line.restored != "" ? "Gone " + root.line.noticed + " · back " + root.line.restored
+                            : "Noticed " + root.line.noticed;
                         style: Theme.caption;
                         color: Theme.secondary;
                         horizontal-alignment: right;
                     }
                 }
                 TipTouch {
-                    tip: root.line.blocked
+                    tip: root.line.restored != "" ? "It was gone from SoundCloud and is back."
+                        : root.line.withheld ? "Still on SoundCloud, but withheld: blocked by the rights holder or in your region."
+                        : root.line.blocked
                         ? "Still listed, but blocked by the rights holder or in your region."
                         : "Deleted, made private, or taken down (SoundCloud doesn't say which).";
                 }
@@ -430,10 +434,10 @@ component UnavailableRowView inherits Rectangle {
                     x: -160px;
                     y: 34px;
                     MenuCard {
-                        entries: root.line.known
+                        entries: root.line.restored != "" ? ["Open Track", "Copy Track ID", "-", "Dismiss"] : root.line.known
                             ? (root.line.playlist ? ["Find Re-uploads", "Open Playlist", "Copy Track ID", "-", "Dismiss"] : ["Find Re-uploads", "Copy Track ID", "-", "Remove from Likes…"])
                             : (root.line.playlist ? ["Open Playlist", "Copy Track ID", "-", "Dismiss"] : ["Copy Track ID", "-", "Remove from Likes…"]);
-                        destructive: root.line.playlist ? -1 : (root.line.known ? 3 : 2);
+                        destructive: root.line.restored != "" || root.line.playlist ? -1 : (root.line.known ? 3 : 2);
                         activated(e) => { Pages.download(root.line.group * 1000 + root.line.index, "unavailable:" + e); }
                     }
                 }
@@ -506,7 +510,7 @@ export component UnavailablePage inherits PageScroll {
     if Pages.phase == 0 && !Pages.empty.show : Gutter {
         list: false;
         UText {
-            text: "SoundCloud answers the same way for deleted, privated and copyright-removed tracks, so they're grouped as Removed. Tracks removed before SwiftCloud saw them have no saved details, only their id. Playlists drop removed tracks silently, so those are caught from here on by comparing with the last copy SwiftCloud saw.";
+            text: "Removed tracks were deleted or made private. Blocked ones are still on SoundCloud, but withheld by the rights holder or in your region. Nothing here is forgotten by a check: a track that returns is marked Restored and keeps the date it was noticed missing.";
             style: Theme.callout;
             color: Theme.secondary;
             wrap: word-wrap;

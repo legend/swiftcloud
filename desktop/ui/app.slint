@@ -22,7 +22,7 @@ import { AppMenuBar } from "menubar.slint";
 import { WelcomeSheet } from "welcome.slint";
 import { WaveComment } from "wave-hover.slint";
 import { QueuePanel, SignInSheet, AccountSheet, SettingsSheet, SheetMotion, ConfirmDialog, TextDialogSheet, ConfirmDialogSheet, PickPlaylistSheet } from "overlays.slint";
-import { EditProfileSheet, EditTrackSheet, Edit, EditLink } from "edit-sheets.slint";
+import { EditProfileSheet, EditTrackSheet, EditPlaylistSheet, Edit, EditLink } from "edit-sheets.slint";
 import { Appearance, ContentBackground, ThemeSwatch } from "appearance.slint";
 import { BadgeGrid } from "badges.slint";
 import { Chip, EmptyInfo, EmptyState, LoadingState } from "widgets.slint";
@@ -1035,6 +1035,11 @@ export component AppWindow inherits Window {
     }
 
     if Pages.sheet == 7 : EditProfileSheet {
+        width: root.width;
+        height: root.height;
+        close => { Edit.act("escape"); }
+    }
+    if Pages.sheet == 9 : EditPlaylistSheet {
         width: root.width;
         height: root.height;
         close => { Edit.act("escape"); }

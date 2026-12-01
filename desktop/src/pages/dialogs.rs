@@ -17,10 +17,7 @@ use crate::services::AccountState;
 pub(super) enum Dialog {
     New {
         ids: Vec<i64>,
-    },
-    Rename {
-        id: i64,
-        title: String,
+        album: bool,
     },
     Delete {
         id: i64,
@@ -116,8 +113,9 @@ impl Navigator {
         let Some(ui) = self.0.ui.upgrade() else { return };
         let g = ui.global::<crate::Pages>();
         let (field, ok, placeholder, private, destructive) = match &dialog {
+            Dialog::New { album: true, .. } => ("", "Create", "Album title", true, false),
             Dialog::New { .. } => ("", "Create", "Playlist title", true, false),
-            Dialog::Rename { title, .. } => (title.as_str(), "Rename", "Title", false, false),
+            Dialog::Delete { id, .. } if self.is_album(*id) => ("", "Delete Album", "", false, true),
             Dialog::Delete { .. } => ("", "Delete Playlist", "", false, true),
             Dialog::DeleteTrack { .. } => ("", "Delete Track", "", false, true),
             Dialog::Folder { root } => (root.as_str(), "Move Downloads Here", "/path/to/folder", false, false),
@@ -150,7 +148,6 @@ impl Navigator {
         g.set_sheet(match self.0.inner.borrow().dialog {
             Some(
                 Dialog::New { .. }
-                | Dialog::Rename { .. }
                 | Dialog::Folder { .. }
                 | Dialog::MusicFolder
                 | Dialog::SavePreset
@@ -181,7 +178,19 @@ impl Navigator {
             return;
         }
         let note = self.seed_note(&ids);
-        self.set_dialog(Dialog::New { ids }, "New Playlist", &note);
+        self.set_dialog(Dialog::New { ids, album: false }, "New Playlist", &note);
+    }
+
+    /// New Album… (the Albums page). Empty: tracks are added to it as to a playlist.
+    pub(super) fn new_album(&self) {
+        if self.writes("create albums").is_some() {
+            let note = "Add your tracks to it afterwards, as to a playlist.";
+            self.set_dialog(Dialog::New { ids: Vec::new(), album: true }, "New Album", note);
+        }
+    }
+
+    fn is_album(&self, id: i64) -> bool {
+        self.0.state.borrow().lib.playlist(id).is_some_and(|p| p.album)
     }
 
     /// Change… without a system chooser: ask for the folder's path.
@@ -217,15 +226,15 @@ impl Navigator {
         self.set_dialog(Dialog::Pick { ids, targets }, "Add to Playlist", &note);
     }
 
-    /// The tracks ticked on the page, in list order, without local files.
-    pub(super) fn picked_ids(&self) -> Vec<i64> {
+    /// The tracks ticked on the page, in list order; with local files where they can go too.
+    pub(super) fn picked(&self, local: bool) -> Vec<i64> {
         let inner = self.0.inner.borrow();
         let mut seen = HashSet::new();
         ["main", "side", "extra"]
             .iter()
             .filter_map(|name| inner.lists.get(name))
             .flat_map(|l| l.tracks.iter())
-            .filter(|t| !t.local && inner.picks.contains(&t.id) && seen.insert(t.id))
+            .filter(|t| (local || !t.local) && inner.picks.contains(&t.id) && seen.insert(t.id))
             .map(|t| t.id)
             .collect()
     }
@@ -236,13 +245,6 @@ impl Navigator {
             _ => return None,
         };
         self.0.state.borrow().lib.playlist(id).cloned()
-    }
-
-    pub(super) fn rename_dialog(&self) {
-        let Some(p) = self.current_playlist() else { return };
-        if self.writes("edit playlists").is_some() {
-            self.set_dialog(Dialog::Rename { id: p.id, title: p.title }, "Rename Playlist", "");
-        }
     }
 
     /// Delete Playlist… (the page's ⋯, a card's or sidebar row's menu): only asks; the
@@ -290,7 +292,13 @@ impl Navigator {
                 _ => return,
             }
         };
-        let Some(order) = crate::reorder::reorder_visible(&p.track_ids, &shown, from, gap) else { return };
+        // Local files stay after SoundCloud's tracks, and among themselves as they were added.
+        let remote: Vec<i64> = shown.iter().copied().filter(|id| p.track_ids.contains(id)).collect();
+        if from >= remote.len() {
+            return;
+        }
+        let gap = gap.min(remote.len());
+        let Some(order) = crate::reorder::reorder_visible(&p.track_ids, &remote, from, gap) else { return };
         // Fixture mode (no engine) only changes the window; otherwise it needs the account.
         let services = if self.0.inner.borrow().services.is_some() {
             match self.writes("edit playlists") {
@@ -363,14 +371,9 @@ impl Navigator {
     fn playlist_dialog_submit(&self, dialog: Dialog, title: &str, private: bool) {
         let Some(services) = self.writes("edit playlists") else { return };
         match dialog {
-            Dialog::New { ids } => {
-                services.create_playlist(title.to_string(), private, ids);
+            Dialog::New { ids, album } => {
+                services.create_playlist(title.to_string(), private, ids, album);
                 self.clear_picks();
-            }
-            Dialog::Rename { id, title: old } => {
-                if title != old {
-                    services.rename_playlist(id, title.to_string());
-                }
             }
             Dialog::Delete { id, title } => services.delete_playlist(id, title),
             Dialog::Pick { .. }

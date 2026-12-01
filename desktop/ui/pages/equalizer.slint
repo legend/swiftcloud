@@ -449,21 +449,6 @@ export component EqualizerPage inherits PageScroll {
                 text: Pages.sound.crossfade;
                 changed(v) => { Pages.sound-slid(2, v, self.dragging); }
             }
-            UText {
-                text: "Tuning takes songs to be at 440 Hz and moves them to the pitch you choose. Crossfade overlaps a song with the one that follows it; skipping is still instant.";
-                style: Theme.caption;
-                color: Theme.secondary;
-                wrap: word-wrap;
-            }
-        }
-    }
-    Gutter {
-        list: false;
-        UText {
-            text: "The equalizer applies live to streams of any length, downloads and local files. DRM-protected tracks play without it: their audio is decrypted by the operating system, out of the app's reach.";
-            style: Theme.caption;
-            color: Theme.secondary;
-            wrap: word-wrap;
         }
     }
 }

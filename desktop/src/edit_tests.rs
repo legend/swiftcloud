@@ -523,3 +523,76 @@ fn a_form_from_before_the_last_save_says_so_and_can_take_it() {
     );
     assert!(g.get_can_save() && !g.get_late());
 }
+
+#[test]
+fn an_albums_details_are_edited_and_only_what_changed() {
+    let (ui, nav, state) = window();
+    let list = |id, album| crate::model::Playlist {
+        id,
+        title: format!("P{id}"),
+        owner: Some(ME),
+        album,
+        public: false,
+        ..Default::default()
+    };
+    state.borrow_mut().lib.absorb(&[], &[], &[list(50, true)]);
+    nav.open_launch("playlist:50");
+    settle();
+    let (g, pages) = (ui.global::<Edit>(), ui.global::<Pages>());
+    pages.invoke_action("edit-playlist".into());
+    settle();
+    assert_eq!((pages.get_sheet(), g.get_list_heading().as_str(), g.get_title().as_str()), (9, "Edit Album", "P50"));
+    assert!(g.get_private() && g.get_list_type() == 1 && !g.get_can_save());
+    press(&ui, "EP");
+    assert!(g.get_list_type() == 2 && g.get_can_save() && g.get_dirty());
+    g.set_title(" ".into());
+    g.invoke_edited();
+    assert!(!g.get_can_save() && !g.get_list_problem().is_empty());
+    g.set_title("Record".into());
+    g.invoke_edited();
+    post(&nav, EditEvent::PlaylistSaved(50, Err(Failure { text: "No.".into(), elsewhere: false })));
+    assert_eq!((pages.get_sheet(), g.get_error().as_str(), g.get_title().as_str()), (9, "No.", "Record"));
+    post(&nav, EditEvent::PlaylistSaved(51, Ok(())));
+    assert_eq!(pages.get_sheet(), 9, "another's answer");
+    post(&nav, EditEvent::PlaylistSaved(50, Ok(())));
+    assert_eq!(pages.get_sheet(), 0);
+    // Somebody else's can't be.
+    state.borrow_mut().lib.absorb(&[], &[], &[crate::model::Playlist { owner: Some(99), ..list(60, true) }]);
+    nav.open_launch("playlist:60");
+    settle();
+    pages.invoke_action("edit-playlist".into());
+    settle();
+    assert_eq!(pages.get_sheet(), 0);
+}
+
+#[test]
+fn local_files_are_listed_after_a_playlists_own_tracks() {
+    let (ui, nav, state) = window();
+    {
+        let mut st = state.borrow_mut();
+        let p = crate::model::Playlist {
+            id: 50,
+            title: "P".into(),
+            owner: Some(ME),
+            track_ids: vec![2, 1],
+            ..Default::default()
+        };
+        st.lib.absorb(
+            &[Track { id: -7, title: "File".into(), local: true, ..Default::default() }],
+            &[],
+            std::slice::from_ref(&p),
+        );
+        st.lib.local_rows.insert(50, vec![-7, 999]);
+        let ids: Vec<i64> = st.lib.playlist_tracks(&p).iter().map(|t| t.id).collect();
+        assert_eq!(ids, [2, 1, -7], "a file that is gone is left out");
+    }
+    nav.open_launch("playlist:50");
+    settle();
+    let pages = ui.global::<Pages>();
+    assert_eq!(pages.get_main_tracks().row_count(), 3);
+    assert!(pages.get_hero().meta.starts_with("3 tracks"), "{}", pages.get_hero().meta);
+    let m: ModelRc<SharedString> = pages.invoke_own_entries("main".into(), 2);
+    let entries: Vec<String> = m.iter().map(String::from).collect();
+    assert!(entries.contains(&"Add to Playlist…".to_string()), "{entries:?}");
+    assert!(entries.iter().any(|e| e.starts_with("Remove from")), "{entries:?}");
+}

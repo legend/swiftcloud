@@ -7,7 +7,7 @@ import { GlassButton } from "glass.slint";
 import { TipTouch } from "tooltip.slint";
 import { Pages } from "pages/data.slint";
 import { Artwork } from "track-row.slint";
-import { AccentSlider, Switch, LinkButton, Spinner, ProgressBar } from "widgets.slint";
+import { AccentSlider, TabChips, Chip, Switch, LinkButton, Spinner, ProgressBar } from "widgets.slint";
 import { SheetMotion } from "overlays.slint";
 
 export struct EditLink {
@@ -91,6 +91,12 @@ export global Edit {
         crop-x = max(crop-w / crop-zoom / 2, min(1 - crop-w / crop-zoom / 2, x));
         crop-y = max(crop-h / crop-zoom / 2, min(1 - crop-h / crop-zoom / 2, y));
     }
+
+    // Playlist
+    in property <string> list-heading;
+    in property <string> list-problem;
+    /// 0 playlist, 1 album, 2 EP, 3 single, 4 compilation.
+    in-out property <int> list-type;
 
     /// A field changed.
     callback edited();
@@ -731,6 +737,33 @@ export component EditProfileSheet inherits EditSheet {
             }
         }
     }
+}
+
+/// A playlist's or album's own details (its tracks are edited on its page).
+export component EditPlaylistSheet inherits EditSheet {
+    title: Edit.list-heading;
+    Field { label: "Title"; text <=> Edit.title; problem: Edit.list-problem; }
+    TextArea { label: "Description"; text <=> Edit.description; }
+    VerticalLayout {
+        spacing: 6px;
+        UText { text: "Type"; style: Theme.callout; color: Theme.secondary; }
+        HorizontalLayout {
+            spacing: 6px;
+            alignment: start;
+            for name[i] in ["Playlist", "Album", "EP", "Single", "Compilation"] : GlassButton {
+                regular: true;
+                label: name;
+                accent-content: Edit.list-type == i;
+                clicked => {
+                    if Edit.phase == 0 {
+                        Edit.list-type = i;
+                        Edit.edited();
+                    }
+                }
+            }
+        }
+    }
+    SwitchRow { label: "Private"; on <=> Edit.private; }
 }
 
 export component EditTrackSheet inherits EditSheet {

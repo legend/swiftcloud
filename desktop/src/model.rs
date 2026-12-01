@@ -208,6 +208,9 @@ pub struct Unavailable {
     pub duration_ms: i64,
     #[serde(default)]
     pub waveform_url: Option<String>,
+    /// When it was noticed back on SoundCloud.
+    #[serde(default)]
+    pub restored_at: Option<String>,
     /// The playlist it dropped out of; None = Liked Tracks.
     #[serde(default)]
     pub playlist: Option<i64>,
@@ -376,6 +379,9 @@ pub struct Library {
     pub history: Vec<i64>,
     #[serde(default)]
     pub unavailable: Vec<Unavailable>,
+    /// Local files in playlists (`local_rows.rs`).
+    #[serde(skip)]
+    pub local_rows: crate::local_rows::Rows,
     #[serde(default)]
     pub downloads: Downloads,
     #[serde(default)]
@@ -490,6 +496,13 @@ impl Library {
     /// Tracks for ids, skipping unknown ones (removed or never cached).
     pub fn tracks_for(&self, ids: &[i64]) -> Vec<Track> {
         ids.iter().filter_map(|id| self.track(*id).cloned()).collect()
+    }
+
+    /// A playlist's tracks: SoundCloud's, then the local files put in it here.
+    pub fn playlist_tracks(&self, p: &Playlist) -> Vec<Track> {
+        let mut v = self.tracks_for(&p.track_ids);
+        v.extend(self.local_rows.get(&p.id).map(|ids| self.tracks_for(ids)).unwrap_or_default());
+        v
     }
 
     pub fn user_mut(&mut self, id: i64) -> Option<&mut User> {
@@ -658,6 +671,7 @@ impl Library {
             users: vec![],
             following: vec![],
             history: vec![],
+            local_rows: Default::default(),
             unavailable: vec![],
             downloads: Downloads::default(),
             local_files: LocalFiles::default(),
