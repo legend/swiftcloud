@@ -945,6 +945,22 @@ fn profile(inner: &mut Inner, st: &State, g: &crate::Pages, id: Option<i64>) -> 
         banner,
         ..Default::default()
     };
+    let links = super::people::profile_links(inner, user.id);
+    let rows: Vec<crate::LinkRow> = links
+        .chunks(4)
+        .map(|row| crate::LinkRow {
+            links: model(
+                row.iter()
+                    .map(|(title, url, mail)| crate::LinkChip {
+                        title: s(title.clone()),
+                        url: s(url.clone()),
+                        mail: *mail,
+                    })
+                    .collect(),
+            ),
+        })
+        .collect();
+    g.set_links(model(rows));
     inner.hero_key = HeroKey::Context(context.clone());
     g.set_hero(hero);
     set_description(g, user.description.as_deref());

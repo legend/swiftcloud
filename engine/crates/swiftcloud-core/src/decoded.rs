@@ -360,6 +360,37 @@ impl DecodedFile {
     }
 }
 
+/// What a file symphonia reads says about itself, where `into` has nothing yet.
+pub fn own_tags(path: &std::path::Path, into: &mut crate::local_tracks::FileTags) {
+    let Ok(file) = std::fs::File::open(path) else { return };
+    let stream = MediaSourceStream::new(Box::new(file), MediaSourceStreamOptions::default());
+    let (fmt, meta) = (FormatOptions::default(), MetadataOptions::default());
+    let Ok(mut probed) = symphonia::default::get_probe().format(&Hint::new(), stream, &fmt, &meta) else { return };
+    let mut take = |rev: &MetadataRevision| {
+        for tag in rev.tags() {
+            let value = tag.value.to_string().trim_matches(|c: char| c.is_whitespace() || c == '\0').to_string();
+            let slot = match tag.std_key {
+                Some(StandardTagKey::TrackTitle) => &mut into.title,
+                Some(StandardTagKey::Artist) => &mut into.artist,
+                Some(StandardTagKey::Genre) => &mut into.genre,
+                _ => continue,
+            };
+            if !value.is_empty() {
+                slot.get_or_insert(value);
+            }
+        }
+        if into.picture.is_none() {
+            into.picture = rev.visuals().first().map(|v| v.data.to_vec());
+        }
+    };
+    if let Some(rev) = probed.metadata.get().as_ref().and_then(|m| m.current()) {
+        take(rev);
+    }
+    if let Some(rev) = probed.format.metadata().current() {
+        take(rev);
+    }
+}
+
 fn merge_tags(into: &mut Tags, rev: &MetadataRevision) {
     for tag in rev.tags() {
         // (RIFF INFO strings end in a NUL.)

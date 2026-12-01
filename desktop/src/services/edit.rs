@@ -11,6 +11,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{imageops, RgbImage};
 use swiftcloud_core::dto::TrackInfo;
 use swiftcloud_core::error::Error;
+use swiftcloud_core::local_tracks::{self, FileTags};
 use swiftcloud_core::profile_edit::{Profile, ProfileEditor, BANNER_BYTES, BANNER_SIZE, NOT_SHOWN};
 use swiftcloud_core::track_edit::{Processing, TrackEditor, TrackForm};
 
@@ -85,8 +86,13 @@ pub struct Saved {
 pub enum EditEvent {
     Profile(Result<Box<Profile>, Failure>),
     ProfileSaved(Saved),
-    Picture(Shape, Result<Box<Picture>, String>),
+    /// A picture was chosen: to be positioned.
+    Picture(Shape, Result<Box<RgbImage>, String>),
+    /// The part of it to use.
+    Cropped(Shape, Result<Box<Picture>, String>),
     File(PathBuf),
+    /// What the chosen file says about itself, with its cover.
+    Tags(PathBuf, Box<(FileTags, Option<Picture>)>),
     Track(i64, Result<Box<(TrackForm, Option<String>)>, Failure>),
     TrackSaved(i64, Result<(), Failure>),
     TrackGone(i64),
@@ -101,25 +107,73 @@ fn send(e: EditEvent) {
     post(ServiceEvent::Edit(Box::new(e)));
 }
 
-/// `image` cut to `shape`, around its middle.
-fn shaped(image: &RgbImage, shape: Shape) -> Result<Picture, String> {
+/// Which part of a picture: the frame's middle (0…1 of the picture) and how far it is zoomed in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Crop {
+    pub x: f32,
+    pub y: f32,
+    pub zoom: f32,
+}
+
+impl Crop {
+    pub const MIDDLE: Crop = Crop { x: 0.5, y: 0.5, zoom: 1.0 };
+}
+
+impl Shape {
+    /// Its width and height, or the proportions of them.
+    pub fn size(self) -> (u32, u32) {
+        match self {
+            Shape::Banner => BANNER_SIZE,
+            Shape::Avatar => (AVATAR_SIDE, AVATAR_SIDE),
+            Shape::Artwork => (ARTWORK_SIDE, ARTWORK_SIDE),
+        }
+    }
+
+    /// How much of a picture's width and height fits at zoom 1.
+    pub fn fit(self, (w, h): (u32, u32)) -> (f32, f32) {
+        let (tw, th) = self.size();
+        let wide = (w as f32 / h as f32) / (tw as f32 / th as f32);
+        if wide > 1.0 {
+            (1.0 / wide, 1.0)
+        } else {
+            (1.0, wide)
+        }
+    }
+}
+
+/// The part of `image` that `crop` shows, off the UI thread.
+pub fn crop_picture(shape: Shape, image: Arc<RgbImage>, crop: Crop) {
+    let _ = std::thread::Builder::new()
+        .name("swiftcloud-crop".into())
+        .spawn(move || send(EditEvent::Cropped(shape, shaped(&image, shape, crop).map(Box::new))));
+}
+
+/// Reads what a file says about itself.
+pub fn read_tags(path: PathBuf) {
+    let _ = std::thread::Builder::new().name("swiftcloud-tags".into()).spawn(move || {
+        let tags = local_tracks::file_tags(&path);
+        let cover = tags.picture.clone().and_then(|b| crate::appearance::picture::read(b).ok());
+        let cover = cover.and_then(|i| shaped(&i, Shape::Artwork, Crop::MIDDLE).ok());
+        send(EditEvent::Tags(path, Box::new((tags, cover))));
+    });
+}
+
+/// `image` cut to `shape` where `crop` has it.
+fn shaped(image: &RgbImage, shape: Shape, crop: Crop) -> Result<Picture, String> {
+    let (iw, ih) = image.dimensions();
+    let (fw, fh) = shape.fit((iw, ih));
+    let zoom = crop.zoom.max(1.0);
+    let part = |share: f32, len: u32| ((share / zoom * len as f32).round() as u32).clamp(1, len);
+    let (cw, ch) = (part(fw, iw), part(fh, ih));
+    let start = |middle: f32, len: u32, part: u32| {
+        ((middle * len as f32 - part as f32 / 2.0).round().max(0.0) as u32).min(len - part)
+    };
+    // Squares aren't blown up; a header has the one size SoundCloud takes.
     let (w, h) = match shape {
         Shape::Banner => BANNER_SIZE,
-        Shape::Avatar | Shape::Artwork => {
-            let max = if shape == Shape::Avatar { AVATAR_SIDE } else { ARTWORK_SIDE };
-            let side = image.width().min(image.height()).min(max);
-            (side, side)
-        }
+        _ => (cw.min(ch).min(shape.size().0), cw.min(ch).min(shape.size().0)),
     };
-    let (iw, ih) = (u64::from(image.width()), u64::from(image.height()));
-    // The largest part of the picture with the target's proportions.
-    let (cw, ch) = if iw * u64::from(h) > ih * u64::from(w) {
-        ((ih * u64::from(w) / u64::from(h)).max(1), ih)
-    } else {
-        (iw, (iw * u64::from(h) / u64::from(w)).max(1))
-    };
-    let (cw, ch) = (cw as u32, ch as u32);
-    let part = imageops::crop_imm(image, (image.width() - cw) / 2, (image.height() - ch) / 2, cw, ch);
+    let part = imageops::crop_imm(image, start(crop.x, iw, cw), start(crop.y, ih, ch), cw, ch);
     let pixels = imageops::resize(&*part, w, h, imageops::FilterType::Triangle);
     let limit = if shape == Shape::Banner { BANNER_BYTES } else { usize::MAX };
     for quality in [AVATAR_QUALITY, 85, 75, 60, 40] {
@@ -134,9 +188,8 @@ fn shaped(image: &RgbImage, shape: Shape) -> Result<Picture, String> {
     Err("The picture is too big.".into())
 }
 
-pub fn picture(path: &Path, shape: Shape) -> Result<Picture, String> {
-    let image = crate::appearance::picture::load(path).map_err(|e| format!("The picture can't be used: {e}."))?;
-    shaped(&image, shape)
+pub fn picture(path: &Path) -> Result<RgbImage, String> {
+    crate::appearance::picture::load(path).map_err(|e| format!("The picture can't be used: {e}."))
 }
 
 fn pick(
@@ -163,7 +216,7 @@ pub fn choose_picture(shape: Shape) {
         Shape::Banner => "Choose a header image.",
         Shape::Artwork => "Choose the artwork.",
     };
-    let done = |path: PathBuf, shape| send(EditEvent::Picture(shape, picture(&path, shape).map(Box::new)));
+    let done = |path: PathBuf, shape| send(EditEvent::Picture(shape, picture(&path).map(Box::new)));
     pick("picture", "Pictures", move |dir| system::pick_picture(prompt, dir), done, shape);
 }
 
@@ -365,15 +418,37 @@ mod tests {
             400..600 => image::Rgb([255, 0, 0]),
             _ => image::Rgb([255, 255, 255]),
         });
-        let p = shaped(&wide, Shape::Avatar).unwrap();
+        let p = shaped(&wide, Shape::Avatar, Crop::MIDDLE).unwrap();
         assert_eq!(p.pixels.dimensions(), (200, 200), "never blown up");
         assert_eq!(p.pixels.get_pixel(0, 100).0, [255, 0, 0]);
         assert_eq!(p.pixels.get_pixel(199, 100).0, [255, 0, 0]);
         assert_eq!(image::load_from_memory(&p.jpeg).unwrap().to_rgb8().dimensions(), (200, 200));
 
         let big = RgbImage::new(2400, 1800);
-        assert_eq!(shaped(&big, Shape::Avatar).unwrap().pixels.dimensions(), (500, 500));
-        assert_eq!(shaped(&big, Shape::Artwork).unwrap().pixels.dimensions(), (1400, 1400));
+        assert_eq!(shaped(&big, Shape::Avatar, Crop::MIDDLE).unwrap().pixels.dimensions(), (500, 500));
+        assert_eq!(shaped(&big, Shape::Artwork, Crop::MIDDLE).unwrap().pixels.dimensions(), (1400, 1400));
+    }
+
+    #[test]
+    fn a_crop_is_the_part_the_frame_shows() {
+        // Every pixel says where it is.
+        let image = RgbImage::from_fn(1000, 500, |x, y| image::Rgb([(x / 4) as u8, (y / 2) as u8, 0]));
+        let crop = Crop { x: 0.75, y: 0.25, zoom: 2.0 };
+        let p = shaped(&image, Shape::Avatar, crop).unwrap();
+        // 250 × 250 around (750, 125).
+        assert_eq!(p.pixels.dimensions(), (250, 250));
+        assert_eq!(p.pixels.get_pixel(0, 0).0[..2], [156, 0]);
+        assert_eq!(p.pixels.get_pixel(249, 249).0[..2], [218, 124]);
+        // Out of the picture it stops at the edge.
+        let p = shaped(&image, Shape::Avatar, Crop { x: 2.0, y: -1.0, zoom: 4.0 }).unwrap();
+        assert_eq!(p.pixels.get_pixel(124, 0).0[..2], [249, 0]);
+        for size in [(1, 1), (2560, 16), (16, 2560), (2480, 520)] {
+            for shape in [Shape::Avatar, Shape::Banner, Shape::Artwork] {
+                let (w, h) = shape.fit(size);
+                assert!(w <= 1.0 && h <= 1.0 && (w == 1.0 || h == 1.0), "{size:?}");
+                shaped(&RgbImage::new(size.0, size.1), shape, Crop { x: 0.0, y: 1.0, zoom: 4.0 }).unwrap();
+            }
+        }
     }
 
     #[test]
@@ -384,7 +459,7 @@ mod tests {
             image::Rgb([(seed >> 24) as u8, (seed >> 16) as u8, (seed >> 8) as u8])
         });
         for image in [noise, RgbImage::new(16, 16), RgbImage::new(2560, 16)] {
-            let p = shaped(&image, Shape::Banner).unwrap();
+            let p = shaped(&image, Shape::Banner, Crop::MIDDLE).unwrap();
             assert_eq!(p.pixels.dimensions(), BANNER_SIZE);
             assert!(p.jpeg.len() <= BANNER_BYTES);
         }

@@ -5,8 +5,9 @@ import { UText } from "text.slint";
 import { Icon } from "icon.slint";
 import { GlassButton } from "glass.slint";
 import { TipTouch } from "tooltip.slint";
+import { Pages } from "pages/data.slint";
 import { Artwork } from "track-row.slint";
-import { Switch, LinkButton, Spinner, ProgressBar } from "widgets.slint";
+import { AccentSlider, Switch, LinkButton, Spinner, ProgressBar } from "widgets.slint";
 import { SheetMotion } from "overlays.slint";
 
 export struct EditLink {
@@ -69,6 +70,23 @@ export global Edit {
     /// 0…1 of the file sent; the percent.
     in property <float> progress;
     in property <string> progress-text;
+
+    /// A picture is being positioned: 0 none, 1 the profile picture, 2 the header, 3 artwork.
+    in property <int> crop;
+    in property <image> crop-image;
+    /// How much of the picture's width and height fits the frame at zoom 1.
+    in property <float> crop-w: 1;
+    in property <float> crop-h: 1;
+    in-out property <float> crop-zoom: 1;
+    /// The frame's middle in the picture, 0…1.
+    in-out property <float> crop-x: 0.5;
+    in-out property <float> crop-y: 0.5;
+    /// Moves the frame, kept inside the picture.
+    public function crop-to(x: float, y: float, zoom: float) {
+        crop-zoom = max(1, min(4, zoom));
+        crop-x = max(crop-w / crop-zoom / 2, min(1 - crop-w / crop-zoom / 2, x));
+        crop-y = max(crop-h / crop-zoom / 2, min(1 - crop-h / crop-zoom / 2, y));
+    }
 
     /// A field changed.
     callback edited();
@@ -134,7 +152,7 @@ component Field inherits VerticalLayout {
             color: Theme.label;
             vertical-alignment: center;
             single-line: true;
-            enabled: Edit.phase == 0;
+            enabled: Edit.phase == 0 && Edit.crop == 0;
             edited => { root.typed(); Edit.edited(); }
             key-pressed(e) => { root.key(e.text) ? accept : reject }
         }
@@ -194,7 +212,7 @@ component TextArea inherits VerticalLayout {
                 color: Theme.label;
                 single-line: false;
                 wrap: word-wrap;
-                enabled: Edit.phase == 0;
+                enabled: Edit.phase == 0 && Edit.crop == 0;
                 edited => { Edit.edited(); }
                 // The line being typed stays in sight.
                 cursor-position-changed(p) => {
@@ -292,6 +310,115 @@ component Buttons inherits HorizontalLayout {
     }
 }
 
+/// Positioning a picture: dragging moves it, the wheel and the slider zoom.
+component CropView inherits Rectangle {
+    property <bool> wide: Edit.crop == 2;
+    property <length> side: min(300px, root.height - 180px);
+    property <length> fw: wide ? root.width - 2 * Theme.space-xl : side;
+    property <length> fh: wide ? fw * 520 / 2480 : side;
+    property <length> iw: fw / (Edit.crop-w / Edit.crop-zoom);
+    property <length> ih: fh / (Edit.crop-h / Edit.crop-zoom);
+    background: Theme.dark ? #2c3136 : #f5f5f5;
+    TouchArea { }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Return { Edit.act("crop-done"); return accept; }
+            if e.text == Key.Escape { Edit.act("crop-cancel"); return accept; }
+            if e.text == Key.LeftArrow { Edit.crop-to(Edit.crop-x - 0.01, Edit.crop-y, Edit.crop-zoom); return accept; }
+            if e.text == Key.RightArrow { Edit.crop-to(Edit.crop-x + 0.01, Edit.crop-y, Edit.crop-zoom); return accept; }
+            if e.text == Key.UpArrow { Edit.crop-to(Edit.crop-x, Edit.crop-y - 0.01, Edit.crop-zoom); return accept; }
+            if e.text == Key.DownArrow { Edit.crop-to(Edit.crop-x, Edit.crop-y + 0.01, Edit.crop-zoom); return accept; }
+            if e.text == "+" || e.text == "=" { Edit.crop-to(Edit.crop-x, Edit.crop-y, Edit.crop-zoom + 0.1); return accept; }
+            if e.text == "-" { Edit.crop-to(Edit.crop-x, Edit.crop-y, Edit.crop-zoom - 0.1); return accept; }
+            // Tab too: the fields behind take no keys now.
+            return accept;
+        }
+    }
+    init => { keys.focus(); }
+    VerticalLayout {
+        padding: Theme.space-xl;
+        padding-top: 20px;
+        padding-bottom: 20px;
+        spacing: Theme.space-m;
+        UText {
+            text: Edit.crop == 1 ? "Position Profile Picture" : root.wide ? "Position Header Image" : "Position Artwork";
+            style: Theme.sheet-title;
+        }
+        UText { text: "Drag to move, scroll to zoom."; style: Theme.callout; color: Theme.secondary; }
+        HorizontalLayout {
+            alignment: center;
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: center;
+                frame := Rectangle {
+                    width: root.fw;
+                    height: root.fh;
+                    clip: true;
+                    border-radius: root.wide ? Theme.radius-m : 8px;
+                    background: #808080;
+                    Image {
+                        x: root.fw / 2 - Edit.crop-x * root.iw;
+                        y: root.fh / 2 - Edit.crop-y * root.ih;
+                        width: root.iw;
+                        height: root.ih;
+                        source: Edit.crop-image;
+                        image-fit: fill;
+                    }
+                    // What the round picture leaves out.
+                    if Edit.crop == 1 : Rectangle {
+                        x: -150px;
+                        y: -150px;
+                        width: root.fw + 300px;
+                        height: root.fh + 300px;
+                        border-radius: self.width / 2;
+                        border-width: 150px;
+                        border-color: #00000080;
+                    }
+                    drag := TouchArea {
+                        property <float> from-x;
+                        property <float> from-y;
+                        accessible-role: image;
+                        accessible-label: "Picture position";
+                        mouse-cursor: self.pressed ? MouseCursor.grabbing : MouseCursor.grab;
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down {
+                                self.from-x = Edit.crop-x;
+                                self.from-y = Edit.crop-y;
+                            }
+                        }
+                        moved => {
+                            if self.pressed {
+                                Edit.crop-to(self.from-x - (self.mouse-x - self.pressed-x) / root.iw,
+                                             self.from-y - (self.mouse-y - self.pressed-y) / root.ih, Edit.crop-zoom);
+                            }
+                        }
+                        scroll-event(e) => {
+                            Edit.crop-to(Edit.crop-x, Edit.crop-y, Edit.crop-zoom * (1 + max(-0.2, min(0.2, e.delta-y / 400px))));
+                            return accept;
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            UText { text: "Zoom"; style: Theme.callout; color: Theme.secondary; vertical-alignment: center; }
+            AccentSlider {
+                horizontal-stretch: 1;
+                label: "Zoom";
+                value: (Edit.crop-zoom - 1) / 3;
+                changed(v) => { Edit.crop-to(Edit.crop-x, Edit.crop-y, 1 + 3 * v); }
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            Rectangle { horizontal-stretch: 1; }
+            GlassButton { label: "Back"; clicked => { Edit.act("crop-cancel"); } }
+            GlassButton { label: "Use Picture"; prominent: true; tint: Look.system-accent; clicked => { Edit.act("crop-done"); } }
+        }
+    }
+}
+
 /// A sheet whose title and buttons stay put while the form between them scrolls.
 component EditSheet inherits Rectangle {
     in property <string> title;
@@ -307,7 +434,7 @@ component EditSheet inherits Rectangle {
     TouchArea { clicked => { root.close(); } }
     card := Rectangle {
         width: min(560px, root.width - 40px);
-        height: min(root.head + body.preferred-height + foot.preferred-height, root.height - 40px);
+        height: min(max(Edit.crop == 0 ? 0px : 460px, root.head + body.preferred-height + foot.preferred-height), root.height - 40px);
         x: (root.width - self.width) / 2;
         y: max(20px, (root.height - self.height) / 2 - 30px);
         opacity: root.t;
@@ -375,6 +502,7 @@ component EditSheet inherits Rectangle {
                 GlassButton { label: "Hide"; prominent: true; tint: Look.system-accent; clicked => { Edit.act("hide"); } }
             }
         }
+        if Edit.crop != 0 : CropView { width: 100%; height: 100%; }
         // A problem appearing or a row added keeps the end in view.
         property <length> over: view.content-height - view.height;
         changed over => { view.content-y = max(min(0px, view.content-y), min(0px, -self.over)); }
@@ -591,9 +719,9 @@ export component EditTrackSheet inherits EditSheet {
         }
         UText {
             horizontal-stretch: 1;
-            text: Edit.file == "" ? "WAV, FLAC, AIFF, MP3, AAC, OGG… up to 5 GB" : Edit.file;
+            text: Edit.file == "" ? Pages.drop-upload ? "Drop to choose this file" : "Or drop one here: WAV, FLAC, AIFF, MP3… up to 5 GB" : Edit.file;
             style: Theme.body;
-            color: Edit.file == "" ? Theme.secondary : Theme.label;
+            color: Pages.drop-upload ? Theme.accent : Edit.file == "" ? Theme.secondary : Theme.label;
         }
     }
     if Edit.uploading && Edit.phase == 3 : VerticalLayout {

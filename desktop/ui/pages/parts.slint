@@ -8,10 +8,11 @@ import { Icon } from "../icon.slint";
 import { GlassButton, MoreMenu } from "../glass.slint";
 import { TrackRow, Artwork, HeartButton, VerifiedBadge } from "../track-row.slint";
 import { PlayCircle, Pill, MenuCard, EmptyState, LoadingState, LinkText, Spinner } from "../widgets.slint";
+import { TipTouch } from "../tooltip.slint";
 import { ContextMenu } from "../context-menu.slint";
 import { WaveData } from "../player-bar.slint";
 import { WaveComment, TimeBubble, CommentMarkers } from "../wave-hover.slint";
-import { Pages, PageTrack, Card, ShelfData, HeroData, StatItem, RowSpan } from "data.slint";
+import { Pages, PageTrack, Card, ShelfData, HeroData, StatItem, RowSpan, LinkChip } from "data.slint";
 
 /// The vertically scrolling page; content ends with the player bar clearance.
 export component PageScroll inherits Flickable {
@@ -812,6 +813,41 @@ component CountLink inherits Rectangle {
     }
 }
 
+/// One of a profile's links; the whole address is its tip.
+component LinkPill inherits Rectangle {
+    in property <LinkChip> link;
+    preferred-width: min(150px, 33px + title.preferred-width);
+    max-width: self.preferred-width;
+    min-width: 40px;
+    preferred-height: 22px;
+    height: 22px;
+    border-radius: 11px;
+    background: Theme.label.with-alpha(ta.has-hover ? 0.11 : 0.06);
+    accessible-role: button;
+    accessible-label: root.link.title;
+    accessible-action-default => { Pages.action("link:" + root.link.url); }
+    Icon {
+        x: 8px;
+        width: 12px;
+        height: 100%;
+        name: "link";
+        size: 11;
+        color: Theme.secondary;
+    }
+    title := UText {
+        x: 23px;
+        width: parent.width - 31px;
+        text: root.link.title;
+        style: Theme.caption-medium;
+        overflow: elide;
+    }
+    ta := TipTouch {
+        tip: root.link.url;
+        mouse-cursor: pointer;
+        clicked => { Pages.action("link:" + root.link.url); }
+    }
+}
+
 /// HeroHeader (plain variant): cover beside the text when it fits (cover 220 + 24 +
 /// 380), else stacked with a 160 cover. Actions come as children.
 /// A description or bio (`Pages.description`) in `style`: Slint's styled text, wrapping
@@ -1081,6 +1117,11 @@ export component BannerHeroHeader inherits Rectangle {
             wrap: word-wrap;
             max-height: 3 * Theme.callout.line-height;
             max-width: 560px;
+        }
+        for r in Pages.links : HorizontalLayout {
+            alignment: start;
+            spacing: 6px;
+            for l in r.links : LinkPill { link: l; }
         }
     }
     actions := HorizontalLayout {

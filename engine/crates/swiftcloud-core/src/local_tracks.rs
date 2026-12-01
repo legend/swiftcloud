@@ -341,6 +341,63 @@ struct Tags {
     title: Option<String>,
     artist: Option<String>,
     album: Option<String>,
+    genre: Option<String>,
+    /// The cover, as the JPEG or PNG it is in the file.
+    picture: Option<Vec<u8>>,
+}
+
+/// What a file says about itself, for the upload form.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FileTags {
+    pub title: Option<String>,
+    pub artist: Option<String>,
+    pub genre: Option<String>,
+    pub picture: Option<Vec<u8>>,
+}
+
+/// More than any tag holds.
+const TAGS_MAX: u64 = 16 << 20;
+
+pub fn file_tags(path: &Path) -> FileTags {
+    let t = packed_tags(path).unwrap_or_default();
+    let mut tags = FileTags { title: t.title, artist: t.artist, genre: t.genre, picture: t.picture };
+    if crate::decoded::sniff(path) {
+        crate::decoded::own_tags(path, &mut tags);
+    }
+    tags
+}
+
+/// The tags of the kinds `read_tags` knows, wherever an MP4's `moov` is.
+fn packed_tags(path: &Path) -> Option<Tags> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = std::fs::File::open(path).ok()?;
+    let boxes = crate::remux::top_level_boxes(&mut f).unwrap_or_default();
+    let moov = boxes.iter().find(|b| &b.kind == b"moov");
+    let (from, len) = moov.map_or((0, TAGS_MAX), |m| (m.offset, m.size.min(TAGS_MAX)));
+    f.seek(SeekFrom::Start(from)).ok()?;
+    let mut b = Vec::new();
+    f.take(len).read_to_end(&mut b).ok()?;
+    if moov.is_some() {
+        mp4_tags(&b)
+    } else {
+        read_tags(&b)
+    }
+}
+
+/// The JPEG or PNG in a picture frame, past its description.
+fn picture_in(b: &[u8]) -> Option<Vec<u8>> {
+    let at = b.windows(8).position(|w| w[..3] == [0xFF, 0xD8, 0xFF] || w == b"\x89PNG\r\n\x1a\n")?;
+    Some(b[at..].to_vec())
+}
+
+/// "(17)Rock" is Rock; a bare number of ID3's old list says nothing.
+fn genre_name(text: &str) -> Option<String> {
+    let t = text.trim();
+    let t = match t.strip_prefix('(').and_then(|r| r.split_once(')')) {
+        Some((n, rest)) if n.bytes().all(|b| b.is_ascii_digit()) => rest.trim(),
+        _ => t,
+    };
+    (!t.is_empty() && !t.bytes().all(|b| b.is_ascii_digit())).then(|| t.to_string())
 }
 
 fn read_tags(b: &[u8]) -> Option<Tags> {
@@ -375,6 +432,8 @@ fn aiff_tags(b: &[u8]) -> Tags {
                 tags.title = id3.title.or(tags.title);
                 tags.artist = id3.artist.or(tags.artist);
                 tags.album = id3.album;
+                tags.genre = id3.genre;
+                tags.picture = id3.picture;
             }
             _ => {}
         }
@@ -414,6 +473,8 @@ fn id3_tags(b: &[u8]) -> Tags {
             b"TIT2" | b"TT2" => tags.title = text(),
             b"TPE1" | b"TP1" => tags.artist = text(),
             b"TALB" | b"TAL" => tags.album = text(),
+            b"TCON" | b"TCO" => tags.genre = text().as_deref().and_then(genre_name),
+            b"APIC" | b"PIC" if tags.picture.is_none() => tags.picture = picture_in(&b[body..body + size]),
             _ => {}
         }
         o = body + size;
@@ -460,6 +521,10 @@ fn mp4_tags(b: &[u8]) -> Option<Tags> {
     for item in crate::remux::parse_boxes(&ilst.payload, 0, ilst.payload.len()) {
         let data =
             crate::remux::parse_boxes(&item.payload, 0, item.payload.len()).into_iter().find(|d| &d.kind == b"data");
+        if &item.kind == b"covr" {
+            tags.picture = data.and_then(|d| picture_in(&d.payload));
+            continue;
+        }
         let Some(text) = data.and_then(|d| d.payload.get(8..).map(|t| String::from_utf8_lossy(t).trim().to_string()))
         else {
             continue;
@@ -469,6 +534,7 @@ fn mp4_tags(b: &[u8]) -> Option<Tags> {
             b"\xa9nam" => tags.title = text,
             b"\xa9ART" => tags.artist = text,
             b"\xa9alb" => tags.album = text,
+            b"\xa9gen" => tags.genre = text.as_deref().and_then(genre_name),
             _ => {}
         }
     }
@@ -478,6 +544,35 @@ fn mp4_tags(b: &[u8]) -> Option<Tags> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_upload_reads_the_files_own_tags() {
+        let frame = |id: &[u8; 4], body: &[u8]| [&id[..], &(body.len() as u32).to_be_bytes(), &[0, 0], body].concat();
+        let cover = [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3, 4, 5];
+        let frames = [
+            frame(b"TIT2", b"\x03Song"),
+            frame(b"TPE1", b"\x03Someone"),
+            frame(b"TCON", b"\x03(17)Rock"),
+            frame(b"APIC", &[b"\x00image/jpeg\x00\x03\x00", &cover[..]].concat()),
+        ]
+        .concat();
+        let mut file = b"ID3\x03\x00\x00\x00\x00".to_vec();
+        file.extend([(frames.len() >> 7) as u8, (frames.len() & 0x7f) as u8]);
+        file.extend(frames);
+        let dir = scratch("tags");
+        std::fs::write(dir.join("a.mp3"), &file).unwrap();
+        let t = file_tags(&dir.join("a.mp3"));
+        assert_eq!((t.title.as_deref(), t.artist.as_deref()), (Some("Song"), Some("Someone")));
+        assert_eq!((t.genre.as_deref(), t.picture.as_deref()), (Some("Rock"), Some(&cover[..])));
+        // Cut anywhere, it is never more than missing.
+        for n in 0..file.len() {
+            std::fs::write(dir.join("b.mp3"), &file[..n]).unwrap();
+            file_tags(&dir.join("b.mp3"));
+        }
+        assert_eq!(file_tags(&dir.join("none.mp3")), FileTags::default());
+        assert_eq!((genre_name("17"), genre_name("(5)"), genre_name("House")), (None, None, Some("House".into())));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[test]
     fn ids_follow_the_mac_app() {

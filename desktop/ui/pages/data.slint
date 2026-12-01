@@ -58,6 +58,17 @@ export struct StatItem {
     key: string,
 }
 
+/// A profile's links, four to a row.
+export struct LinkChip {
+    title: string,
+    url: string,
+    mail: bool,
+}
+
+export struct LinkRow {
+    links: [LinkChip],
+}
+
 /// HeroHeader of the detail pages (playlist, track, profile).
 export struct HeroData {
     kind: string,
@@ -312,6 +323,7 @@ export global Pages {
     /// A track's description / a profile's bio, written as Markdown (src/markdown.rs).
     in property <styled-text> description;
     in property <bool> has-description;
+    in property <[LinkRow]> links;
     /// A playlist's missing tracks: 0 none, 2 loading, 3 failed, and "N tracks".
     in property <int> playlist-more;
     in property <string> playlist-more-count;
@@ -385,6 +397,8 @@ export global Pages {
     /// Local Files: a folder is being imported, and one hovers over the window.
     in property <bool> importing;
     in property <bool> drop-targeted;
+    /// A song is over the own profile (or the upload sheet): letting go uploads it.
+    in property <bool> drop-upload;
     /// The platform's file manager ("Show in Finder" / "Show in Folder").
     in property <string> reveal-label: "Show in Folder";
     in property <[DownloadRow]> downloads;
