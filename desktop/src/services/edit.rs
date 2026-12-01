@@ -78,6 +78,10 @@ pub struct Saved {
     pub details: bool,
     /// Accepted, but they don't show: they may still come, so the form keeps them.
     pub pending: bool,
+    /// Nothing was saved: these were changed somewhere else too, and the person decides.
+    pub conflicts: Vec<&'static str>,
+    /// The profile as it was saved: with what had changed elsewhere.
+    pub merged: Option<Box<Profile>>,
     pub avatar: bool,
     pub banner: bool,
     pub error: Option<Failure>,
@@ -250,7 +254,8 @@ impl Services {
 
     /// Writes the profile: the details, then the pictures. What worked before something
     /// didn't stays, and is said.
-    pub fn save_profile(self: &Arc<Self>, before: Profile, after: Profile, avatar: Change, banner: Change) {
+    /// `over`: also over what was changed somewhere else meanwhile.
+    pub fn save_profile(self: &Arc<Self>, before: Profile, after: Profile, avatar: Change, banner: Change, over: bool) {
         self.spawn("save-profile", move |s| {
             let editor = s.profiles();
             // The account may have been switched since the form was filled.
@@ -259,6 +264,15 @@ impl Services {
                 return send(EditEvent::ProfileSaved(Saved { error: Some(e), ..Default::default() }));
             }
             let mut saved = Saved::default();
+            let merge = match editor.merge(&before, &after) {
+                Ok(m) => m,
+                Err(e) => return send(EditEvent::ProfileSaved(Saved { error: Some(e.into()), ..saved })),
+            };
+            if !over && !merge.conflicts.is_empty() {
+                return send(EditEvent::ProfileSaved(Saved { conflicts: merge.conflicts, ..saved }));
+            }
+            let (before, after) = (merge.before, merge.after);
+            saved.merged = Some(Box::new(after.clone()));
             let result = (|| -> swiftcloud_core::error::Result<()> {
                 match editor.save(&before, &after) {
                     Ok(()) => saved.details = true,

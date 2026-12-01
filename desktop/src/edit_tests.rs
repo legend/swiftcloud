@@ -461,3 +461,65 @@ fn a_song_dropped_on_the_own_profile_is_uploaded_with_its_tags() {
     assert_eq!((g.get_title().as_str(), g.get_artist().as_str(), g.get_genre().as_str()), ("Other", "Band", "Mine"));
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn what_changed_elsewhere_is_asked_about_before_it_is_undone() {
+    let (ui, nav, _state) = window();
+    nav.open_launch("edit-profile");
+    settle();
+    let (g, pages) = (ui.global::<Edit>(), ui.global::<Pages>());
+    g.set_bio("mine".into());
+    g.invoke_edited();
+    post(&nav, EditEvent::ProfileSaved(Saved { conflicts: vec!["bio", "links"], ..Default::default() }));
+    assert!(g.get_conflict() && g.get_error().contains("bio, links") && g.get_phase() == 0);
+    assert_eq!((pages.get_sheet(), g.get_bio().as_str()), (7, "mine"));
+    for label in ["Load Newest", "Save Mine"] {
+        assert!(ElementHandle::find_by_accessible_label(&ui, label).next().is_some(), "{label}");
+    }
+    g.invoke_edited();
+    assert!(!g.get_conflict(), "another edit, another save");
+}
+
+#[test]
+fn a_form_from_before_the_last_save_says_so_and_can_take_it() {
+    let (ui, nav, state) = window();
+    let g = ui.global::<Edit>();
+    let open = || {
+        nav.open_launch("edit-profile");
+        settle();
+    };
+    open();
+    assert!(!g.get_late());
+    // Saved with a bio that had changed elsewhere: the page shows that too.
+    let merged = Profile {
+        id: ME,
+        username: "me".into(),
+        permalink: "me".into(),
+        first_name: "Other".into(),
+        last_name: "Last".into(),
+        city: "Lyon".into(),
+        country_code: "FR".into(),
+        description: "elsewhere".into(),
+        ..Default::default()
+    };
+    let saved =
+        Saved { details: true, avatar: true, banner: true, merged: Some(Box::new(merged)), ..Default::default() };
+    post(&nav, EditEvent::ProfileSaved(saved));
+    let user = state.borrow().lib.user(ME).cloned().unwrap();
+    assert_eq!((user.full_name.as_deref(), user.description.as_deref()), (Some("Other Last"), Some("elsewhere")));
+    open();
+    assert!(!g.get_late(), "shown as it was saved");
+    press(&ui, "Cancel");
+    // SoundCloud's old copy again.
+    let old =
+        Profile { id: ME, username: "me".into(), permalink: "me".into(), city: "Old".into(), ..Default::default() };
+    open();
+    post(&nav, EditEvent::Profile(Ok(Box::new(old))));
+    assert!(g.get_late() && !g.get_can_save());
+    press(&ui, "Use Last Save");
+    assert_eq!(
+        (g.get_city().as_str(), g.get_bio().as_str(), g.get_country().as_str()),
+        ("Lyon", "elsewhere", "France")
+    );
+    assert!(g.get_can_save() && !g.get_late());
+}

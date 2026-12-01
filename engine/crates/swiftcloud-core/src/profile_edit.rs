@@ -39,6 +39,8 @@ pub struct Profile {
     /// Another display name can cost it.
     pub verified: bool,
     pub links: Vec<Link>,
+    /// When SoundCloud last changed it (its own text, which sorts).
+    pub modified: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -85,6 +87,7 @@ impl Profile {
             banner_url: j["visuals"]["visuals"][0]["visual_url"].as_str().map(str::to_string),
             verified: j["verified"].as_bool().unwrap_or(false),
             links,
+            modified: s("last_modified"),
         })
     }
 
@@ -102,6 +105,11 @@ impl Profile {
             "permalink": self.permalink.trim(),
             "username": self.username.trim(),
         })
+    }
+
+    /// The texts are the same (not the links or pictures, saved on their own).
+    pub fn same_details(&self, other: &Profile) -> bool {
+        self.attributes() == other.attributes()
     }
 
     /// What is wrong with it, as the site says it.
@@ -378,6 +386,60 @@ pub const NOT_SHOWN: &str = "SoundCloud accepted the changes but doesn't show th
 /// How often a save is looked for before it counts as dropped.
 const CHECKS: usize = 6;
 
+/// An edit put onto the profile as it is now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Merge {
+    pub before: Profile,
+    pub after: Profile,
+    /// What was changed here and, differently, somewhere else: saving undoes the latter.
+    pub conflicts: Vec<&'static str>,
+}
+
+/// SoundCloud may show a profile as it was long ago: only a later one is gone by.
+fn merged(before: &Profile, after: &Profile, now: Profile) -> Merge {
+    let newer = now.modified > before.modified;
+    let mut base = before.clone();
+    let mut to = after.clone();
+    let mut conflicts = Vec::new();
+    if newer {
+        type Get = fn(&mut Profile) -> &mut String;
+        let fields: [(&str, Get); 7] = [
+            ("display name", |p| &mut p.username),
+            ("profile URL", |p| &mut p.permalink),
+            ("first name", |p| &mut p.first_name),
+            ("last name", |p| &mut p.last_name),
+            ("city", |p| &mut p.city),
+            ("country", |p| &mut p.country_code),
+            ("bio", |p| &mut p.description),
+        ];
+        let mut now = now.clone();
+        for (name, get) in fields {
+            let theirs = get(&mut now).clone();
+            let (was, mine) = (get(&mut base).clone(), get(&mut to).clone());
+            if mine.trim() == was.trim() {
+                *get(&mut to) = theirs.clone();
+            } else if theirs != was && theirs.trim() != mine.trim() {
+                conflicts.push(name);
+            }
+            *get(&mut base) = theirs;
+        }
+        base.modified = now.modified.clone();
+        to.modified = now.modified;
+    }
+    // Links are a write of their own, and say nothing of when: another list is another list.
+    let pairs = |p: &Profile| p.links.iter().map(|l| (l.url.clone(), l.title.trim().to_string())).collect::<Vec<_>>();
+    if pairs(after) == pairs(before) {
+        base.links = now.links.clone();
+        to.links = now.links;
+    } else {
+        if pairs(&now) != pairs(before) && pairs(&now) != pairs(after) {
+            conflicts.push("links");
+        }
+        base.links = now.links;
+    }
+    Merge { before: base, after: to, conflicts }
+}
+
 pub struct ProfileEditor {
     client: Arc<ApiClient>,
     uploader: Uploader,
@@ -415,6 +477,16 @@ impl ProfileEditor {
             Err(Error::Http { status: 404, .. }) => Ok(true),
             Err(e) => Err(e),
         }
+    }
+
+    /// What would be saved now, and what that would undo: the profile is read again, since
+    /// a save writes every field and it may have been changed elsewhere meanwhile.
+    pub fn merge(&self, before: &Profile, after: &Profile) -> Result<Merge> {
+        let now = self.load()?;
+        if now.id != before.id {
+            return Err(Error::Message("Another account is signed in now.".into()));
+        }
+        Ok(merged(before, after, now))
     }
 
     /// Saves what differs between `before` (as loaded) and `after`. The links are a write of

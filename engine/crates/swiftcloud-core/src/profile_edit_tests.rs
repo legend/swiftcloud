@@ -265,3 +265,54 @@ fn no_city_is_null_and_a_save_that_does_not_show_is_said() {
     assert!(err.to_string().contains("doesn't show them"), "{err}");
     assert_eq!(s.count("PUT", "/me"), 2, "never sent again by itself");
 }
+
+#[test]
+fn an_edit_is_put_onto_the_profile_as_it_is_now() {
+    let link = |u: &str| Link { url: u.into(), title: "t".into(), ..Default::default() };
+    let p = |city: &str, bio: &str, at: &str| Profile {
+        id: 1,
+        city: city.into(),
+        description: bio.into(),
+        modified: at.into(),
+        links: vec![link("a")],
+        ..Default::default()
+    };
+    let before = p("Bern", "old", "2026-01-01T00:00:00Z");
+    let after = Profile { city: "Basel".into(), ..before.clone() };
+    // Somebody changed the bio since: it stays, and the city is this edit's.
+    let m = merged(&before, &after, p("Bern", "new", "2026-02-01T00:00:00Z"));
+    assert_eq!((m.after.city.as_str(), m.after.description.as_str()), ("Basel", "new"));
+    assert_eq!((m.before.description.as_str(), m.conflicts.len()), ("new", 0));
+    // The same field.
+    let m = merged(&before, &after, p("Lyon", "old", "2026-02-01T00:00:00Z"));
+    assert_eq!((m.after.city.as_str(), m.conflicts), ("Basel", vec!["city"]));
+    // To the same: the save is there already.
+    let m = merged(&before, &after, p("Basel", "old", "2026-02-01T00:00:00Z"));
+    assert!(m.conflicts.is_empty() && m.before.city == "Basel");
+    // An old copy, or the same: what the form had is the newer.
+    for at in ["2025-12-01T00:00:00Z", "2026-01-01T00:00:00Z", ""] {
+        let m = merged(&before, &after, p("Older", "older", at));
+        assert_eq!((m.after.city.as_str(), m.after.description.as_str()), ("Basel", "old"), "{at}");
+        assert!(m.conflicts.is_empty());
+    }
+    // Links: kept when they weren't touched, asked about when both did.
+    let mut now = before.clone();
+    now.links = vec![link("a"), link("b")];
+    let m = merged(&before, &after, now.clone());
+    assert_eq!((m.after.links.len(), m.conflicts.len()), (2, 0));
+    let mine = Profile { links: vec![link("c")], ..before.clone() };
+    let m = merged(&before, &mine, now);
+    assert_eq!((m.after.links.clone(), m.conflicts), (vec![link("c")], vec!["links"]));
+}
+
+#[test]
+fn a_merge_reads_the_profile_and_writes_nothing() {
+    let (s, e) = setup();
+    let before = e.load().unwrap();
+    let after = Profile { description: "x".into(), ..before.clone() };
+    let m = e.merge(&before, &after).unwrap();
+    assert!(m.conflicts.is_empty() && s.writes().is_empty());
+    e.save(&m.before, &m.after).unwrap();
+    assert_eq!(e.load().unwrap().description, "x");
+    assert!(e.merge(&Profile { id: 5, ..before }, &after).is_err(), "another account's");
+}

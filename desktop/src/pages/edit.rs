@@ -18,6 +18,9 @@ use crate::{Edit, EditLink};
 pub(super) const PROFILE_SHEET: i32 = 7;
 pub(super) const TRACK_SHEET: i32 = 8;
 
+/// How long SoundCloud may go on showing the profile from before a save.
+const SAVE_SHOWS_WITHIN: std::time::Duration = std::time::Duration::from_secs(2 * 60 * 60);
+
 /// What the open form is for.
 #[derive(Default)]
 enum Form {
@@ -47,6 +50,8 @@ pub(super) struct Editing {
     cropping: Option<(Shape, Arc<image::RgbImage>)>,
     /// Being uploaded; set to stop it.
     upload: Option<Arc<AtomicBool>>,
+    /// Save was pressed again after being told what it undoes.
+    over: bool,
     /// A save is under way: the form waits for its answer.
     saving: bool,
 }
@@ -123,6 +128,8 @@ impl Navigator {
             g.set_error(s(""));
             g.set_elsewhere(false);
             g.set_pending(false);
+            g.set_conflict(false);
+            g.set_late(false);
             g.set_crop(0);
             g.set_dirty(false);
             g.set_can_save(false);
@@ -160,6 +167,7 @@ impl Navigator {
         let (city, country) = place.split_once(", ").unwrap_or((&place, ""));
         self.profile_loaded(Ok(Box::new(Profile {
             id: u.id,
+            modified: String::new(),
             username: u.username,
             permalink: u.handle.trim_start_matches('@').into(),
             first_name: first.into(),
@@ -310,6 +318,7 @@ impl Navigator {
             g.set_error(s(""));
             g.set_elsewhere(false);
             g.set_pending(false);
+            g.set_conflict(false);
         });
         let profile = self.editing(|e| matches!(e.form, Form::Profile));
         if profile {
@@ -452,6 +461,16 @@ impl Navigator {
                 }
             }
             "save" => self.edit_save(),
+            "save-over" => {
+                self.editing(|e| e.over = true);
+                self.edit_save();
+            }
+            // What was typed is given up for what is there now.
+            "newest" => {
+                self.editing(|e| *e = Editing { form: Form::Profile, ..Default::default() });
+                self.edit_reload();
+            }
+            "last-save" => self.use_last_save(),
             "reload" => self.edit_reload(),
             "website" => self.edit_website(),
             "avatar" => edit::choose_picture(Shape::Avatar),
@@ -510,6 +529,7 @@ impl Navigator {
             g.set_error(s(""));
             g.set_elsewhere(false);
             g.set_pending(false);
+            g.set_conflict(false);
             g.set_phase(3);
         });
         let track = self.form_track();
@@ -521,7 +541,8 @@ impl Navigator {
                     e.saving = true;
                     (e.profile.clone(), e.avatar.clone(), e.banner.clone())
                 });
-                services.save_profile(before, after, avatar, banner);
+                let over = self.editing(|e| std::mem::take(&mut e.over));
+                services.save_profile(before, after, avatar, banner, over);
             }
             Form::Track(id) => {
                 let (before, artwork) = self.editing(|e| {
@@ -631,14 +652,10 @@ impl Navigator {
             };
             (avatar, banner)
         };
+        self.show_details(&p);
+        let late = self.unseen_save(&p).is_some();
+        self.edit_ui(|g| g.set_late(late));
         self.edit_ui(|g| {
-            g.set_username(s(p.username.clone()));
-            g.set_permalink(s(p.permalink.clone()));
-            g.set_first_name(s(p.first_name.clone()));
-            g.set_last_name(s(p.last_name.clone()));
-            g.set_city(s(p.city.clone()));
-            g.set_country(s(countries::name_of(&p.country_code).unwrap_or(&p.country_code)));
-            g.set_bio(s(p.description.clone()));
             g.set_has_avatar(p.avatar_url.is_some() && avatar.1);
             g.set_avatar(avatar.0);
             g.set_has_banner(p.banner_url.is_some() && banner.1);
@@ -653,9 +670,53 @@ impl Navigator {
         self.edited();
     }
 
+    fn show_details(&self, p: &Profile) {
+        self.edit_ui(|g| {
+            g.set_username(s(p.username.clone()));
+            g.set_permalink(s(p.permalink.clone()));
+            g.set_first_name(s(p.first_name.clone()));
+            g.set_last_name(s(p.last_name.clone()));
+            g.set_city(s(p.city.clone()));
+            g.set_country(s(countries::name_of(&p.country_code).unwrap_or(&p.country_code)));
+            g.set_bio(s(p.description.clone()));
+        });
+    }
+
+    /// The last profile this window sent, when the one shown hasn't got it: SoundCloud may
+    /// show an old one for a long time, and saving that would undo it.
+    fn unseen_save(&self, shown: &Profile) -> Option<Profile> {
+        let inner = self.0.inner.borrow();
+        let (at, sent) = inner.edit_sent.as_ref()?;
+        let unseen = sent.id == shown.id && at.elapsed() < SAVE_SHOWS_WITHIN && !sent.same_details(shown);
+        unseen.then(|| sent.clone())
+    }
+
+    /// Fills the form with the last save.
+    fn use_last_save(&self) {
+        let shown = self.editing(|e| e.profile.clone());
+        let Some(sent) = self.unseen_save(&shown) else { return };
+        self.show_details(&sent);
+        self.edit_ui(|g| g.set_late(false));
+        self.edited();
+    }
+
     fn profile_saved(&self, saved: Saved) {
-        let after = self.form_profile();
-        let Some(after) = after else { return };
+        let Some(form) = self.form_profile() else { return };
+        // What was sent, with what had changed elsewhere.
+        let sent = saved.merged.as_deref().cloned();
+        let after = sent.clone().unwrap_or(form);
+        if !saved.conflicts.is_empty() {
+            self.editing(|e| e.saving = false);
+            self.edited();
+            let what = saved.conflicts.join(", ");
+            let text = format!("Changed somewhere else since you opened this: {what}. Saving replaces it with yours.");
+            self.failed(0, Failure { text, elsewhere: false });
+            return self.edit_ui(|g| g.set_conflict(true));
+        }
+        // The last one sent, while SoundCloud may still show the one before.
+        if let Some(p) = sent.filter(|_| saved.details || saved.pending) {
+            self.0.inner.borrow_mut().edit_sent = Some((std::time::Instant::now(), p));
+        }
         {
             // The library first, so the page doesn't show the old until it is read again.
             let mut inner = self.0.inner.borrow_mut();
