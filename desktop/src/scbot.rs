@@ -61,6 +61,7 @@ fn snapshot(state: &MediaState) -> Snapshot {
         position_ms: (state.position.max(0.0) * 1000.0) as i64,
         duration_ms: (state.duration.max(0.0) * 1000.0) as i64,
         state: told,
+        speed: (state.rate() * 1000.0).round() as u32,
     }
 }
 
@@ -183,7 +184,8 @@ mod tests {
     #[test]
     fn a_state_becomes_what_is_told() {
         let mut s = state(7, Some("https://soundcloud.com/a/b"));
-        let told = Snapshot { track_id: 7, position_ms: 12_345, duration_ms: 200_000, state: State::Playing };
+        let told =
+            Snapshot { track_id: 7, position_ms: 12_345, duration_ms: 200_000, state: State::Playing, speed: 1000 };
         assert_eq!(snapshot(&s), told);
         s.status = MediaStatus::Paused;
         assert_eq!(snapshot(&s), Snapshot { state: State::Paused, ..told });
