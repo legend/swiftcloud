@@ -95,7 +95,8 @@ fn a_card_does_what_a_row_does() {
     let all = cards(&ui);
     let (x, y, w, h) = all[1];
     assert!(w >= 146.0 && h > w, "{w} x {h}");
-    let middle = (x + w / 2.0, y + w / 2.0);
+    // Off the play button, which is in the middle of the cover.
+    let middle = (x + w / 2.0, y + w * 0.12);
     click(&ui, middle.0, middle.1);
     assert_eq!(taken(&log), ["select likes 1 false false"]);
     // Twice: plays.
@@ -106,8 +107,14 @@ fn a_card_does_what_a_row_does() {
     assert!(taken(&log).contains(&"play 1".to_string()));
     wait(800);
     // Its buttons, shown by the hover, are their own.
-    click(&ui, x + w - 28.0, y + w - 28.0);
+    click(&ui, x + w / 2.0, y + w / 2.0);
     assert_eq!(taken(&log), ["play 1"], "the circle");
+    click(&ui, x + w / 2.0 + w * 0.17, y + w / 2.0);
+    assert_eq!(taken(&log), ["play 1"], "all of it");
+    click(&ui, x + w - 28.0, y + w - 28.0);
+    assert_eq!(taken(&log), ["select likes 1 false false"], "a corner isn't it");
+    let d = ElementHandle::find_by_element_type_name(&ui, "PlayCircle").map(|e| e.size().width).fold(0.0, f32::max);
+    assert!(d >= 48.0 && d <= w * 0.4, "{d} on {w}");
     click(&ui, x + 18.0, y + 18.0);
     assert_eq!(taken(&log), ["pick 1"], "the box");
     click(&ui, x + 7.0, y + w + 16.0);

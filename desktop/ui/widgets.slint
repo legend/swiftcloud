@@ -32,6 +32,8 @@ export struct EmptyInfo {
 export component PlayCircle inherits Rectangle {
     in property <bool> playing;
     in property <bool> enabled: true;
+    /// Only drawn: what it lies on takes the pointer.
+    in property <bool> passive;
     callback clicked();
     width: Theme.buttons-play-circle;
     height: self.width;
@@ -51,7 +53,7 @@ export component PlayCircle inherits Rectangle {
         dx: root.playing ? 0px : root.width * 0.03;
     }
     touch := TouchArea {
-        enabled: root.enabled;
+        enabled: root.enabled && !root.passive;
         mouse-cursor: pointer;
         clicked => { root.clicked(); }
     }

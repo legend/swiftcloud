@@ -390,6 +390,9 @@ impl Appearance {
         on!(on_reset, |a| a.reset());
         on!(on_look_changed, |a| a.show());
         on!(on_resized, |a| {
+            if let Some(ui) = a.0.ui.upgrade() {
+                crate::art::set_scale(ui.window().scale_factor());
+            }
             let again = a.clone();
             // Once the drag rests; meanwhile the last bitmap is stretched to cover.
             a.0.size_timer.start(TimerMode::SingleShot, Duration::from_millis(200), move || again.draw_picture());

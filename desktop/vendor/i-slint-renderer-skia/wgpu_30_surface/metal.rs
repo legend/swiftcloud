@@ -113,6 +113,33 @@ pub fn set_layer_contents_gravity(surface: &wgpu::Surface<'_>) {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub fn tag_srgb(surface: &wgpu::Surface<'_>) {
+    use std::ffi::c_void;
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        static kCGColorSpaceSRGB: *const c_void;
+        fn CGColorSpaceCreateWithName(name: *const c_void) -> *mut c_void;
+        fn CGColorSpaceRelease(space: *mut c_void);
+    }
+    /// `CGColorSpaceRef` as the Objective-C runtime encodes it.
+    #[repr(transparent)]
+    struct ColorSpace(*mut c_void);
+    unsafe impl objc2::Encode for ColorSpace {
+        const ENCODING: objc2::Encoding = objc2::Encoding::Pointer(&objc2::Encoding::Struct("CGColorSpace", &[]));
+    }
+    // SAFETY: the layer retains the colour space it is given; ours is released after. The hal
+    // surface is only borrowed for the call.
+    unsafe {
+        if let Some(hal_surface) = surface.as_hal::<wgpu::wgc::api::Metal>() {
+            let space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            let layer = hal_surface.render_layer().lock();
+            let _: () = objc2::msg_send![&**layer, setColorspace: ColorSpace(space)];
+            CGColorSpaceRelease(space);
+        }
+    }
+}
+
 pub fn make_metal_context(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<skia_safe::gpu::DirectContext> {
     let backend = unsafe {
         let maybe_metal_device = device.as_hal::<wgpu::wgc::api::Metal>();
