@@ -13,6 +13,8 @@ use std::time::Duration;
 
 use super::feed::{phase, Paging};
 use super::*;
+use swiftcloud_core::profile_edit::Link;
+
 use crate::services::{IdsPage, ProfileData};
 
 /// `catalog.user(id:maxAge: 60)`.
@@ -37,6 +39,7 @@ pub(super) struct Profile {
     load: Paging,
     popular: Vec<i64>,
     related: Vec<i64>,
+    links: Vec<Link>,
     tabs: [Tab; TABS],
 }
 
@@ -49,6 +52,10 @@ impl Profile {
     pub(super) fn forget_tracks(&mut self) {
         self.load.forget();
         self.tabs[0].paging.forget();
+    }
+
+    pub(super) fn set_links(&mut self, links: Vec<Link>) {
+        self.links = links;
     }
 
     pub(super) fn drop_track(&mut self, id: i64) {
@@ -122,6 +129,29 @@ pub(super) fn profile_parts(inner: &Inner, id: i64) -> (Vec<i64>, Vec<i64>, bool
     }
 }
 
+/// The profile's links as its header shows them: a title, the address, whether it is a mail
+/// one. Only those that can be opened, and no more than fit the header.
+pub(super) fn profile_links(inner: &Inner, id: i64) -> Vec<(String, String, bool)> {
+    const MOST: usize = 12;
+    let Some(p) = inner.remote.profiles.get(&id) else { return Vec::new() };
+    p.links
+        .iter()
+        .filter_map(|l| {
+            let mail = !l.url.contains("://") && l.url.contains('@');
+            let url = match mail && !l.url.starts_with("mailto:") {
+                true => format!("mailto:{}", l.url.trim()),
+                false => l.url.trim().to_string(),
+            };
+            let url = crate::markdown::safe_link(&url)?;
+            let host = url.split("://").last().and_then(|r| r.split('/').next()).unwrap_or("");
+            let host = host.trim_start_matches("www.").trim_start_matches("mailto:");
+            let title = Some(l.title.trim()).filter(|t| !t.is_empty()).unwrap_or(host).to_string();
+            Some((title, url, mail))
+        })
+        .take(MOST)
+        .collect()
+}
+
 /// A paged tab (1…5): asks for its first page.
 pub(super) fn tab_view(inner: &mut Inner, id: i64, tab: usize) -> ListView {
     let Some(i) = tab.checked_sub(1).filter(|i| *i < TABS) else { return ListView::default() };
@@ -185,6 +215,9 @@ impl Navigator {
             if let Ok(data) = &result {
                 p.popular = data.popular.clone();
                 p.related = data.related.clone();
+                if let Some(links) = &data.links {
+                    p.links = links.clone();
+                }
             }
         }
         match result {

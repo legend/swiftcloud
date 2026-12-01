@@ -7,11 +7,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use slint::{Rgb8Pixel, SharedPixelBuffer};
 use swiftcloud_core::countries::{self, COUNTRIES};
+use swiftcloud_core::local_tracks::FileTags;
 use swiftcloud_core::profile_edit::{Field, Link, Profile};
 use swiftcloud_core::track_edit::{self, TrackForm};
 
 use super::*;
-use crate::services::edit::{self, Change, EditEvent, Failure, Picture, Saved, Shape};
+use crate::services::edit::{self, Change, Crop, EditEvent, Failure, Picture, Saved, Shape};
 use crate::{Edit, EditLink};
 
 pub(super) const PROFILE_SHEET: i32 = 7;
@@ -38,15 +39,21 @@ pub(super) struct Editing {
     track: TrackForm,
     artwork: Option<Picture>,
     file: Option<PathBuf>,
+    /// What the chosen file filled in, and whether its cover is the artwork: another file
+    /// replaces these, never what was typed.
+    auto: TrackForm,
+    auto_art: bool,
+    /// Being positioned.
+    cropping: Option<(Shape, Arc<image::RgbImage>)>,
     /// Being uploaded; set to stop it.
     upload: Option<Arc<AtomicBool>>,
     /// A save is under way: the form waits for its answer.
     saving: bool,
 }
 
-fn slint_image(p: &Picture) -> Image {
-    let (w, h) = p.pixels.dimensions();
-    Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(p.pixels.as_raw(), w, h))
+fn slint_image(p: &image::RgbImage) -> Image {
+    let (w, h) = p.dimensions();
+    Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(p.as_raw(), w, h))
 }
 
 /// The country typed: its code, "" for none, None when there is no such one.
@@ -116,6 +123,7 @@ impl Navigator {
             g.set_error(s(""));
             g.set_elsewhere(false);
             g.set_pending(false);
+            g.set_crop(0);
             g.set_dirty(false);
             g.set_can_save(false);
         });
@@ -411,6 +419,17 @@ impl Navigator {
                     self.sheet(0);
                 }
             }
+            "escape" if self.editing(|e| e.cropping.is_some()) => self.end_crop(),
+            "crop-cancel" => self.end_crop(),
+            "crop-done" => {
+                let mut crop = Crop::MIDDLE;
+                self.edit_ui(|g| crop = Crop { x: g.get_crop_x(), y: g.get_crop_y(), zoom: g.get_crop_zoom() });
+                let chosen = self.editing(|e| e.cropping.clone());
+                self.end_crop();
+                if let Some((shape, image)) = chosen {
+                    edit::crop_picture(shape, image, crop);
+                }
+            }
             "escape" => {
                 let mut dirty = false;
                 self.edit_ui(|g| dirty = g.get_dirty() && g.get_phase() == 0);
@@ -483,7 +502,7 @@ impl Navigator {
     fn edit_save(&self) {
         let (mut can, mut phase) = (false, 0);
         self.edit_ui(|g| (can, phase) = (g.get_can_save(), g.get_phase()));
-        if !can || phase != 0 {
+        if !can || phase != 0 || self.editing(|e| e.cropping.is_some()) {
             return;
         }
         let Some(services) = self.writes("save this") else { return };
@@ -570,6 +589,8 @@ impl Navigator {
             EditEvent::Profile(result) => self.profile_loaded(result),
             EditEvent::ProfileSaved(saved) => self.profile_saved(saved),
             EditEvent::Picture(shape, result) => self.picture_picked(shape, result),
+            EditEvent::Cropped(shape, result) => self.picture_cropped(shape, result),
+            EditEvent::Tags(path, found) => self.tags_read(&path, found.0, found.1),
             EditEvent::File(path) => self.file_picked(path),
             EditEvent::Track(id, result) => self.track_form_loaded(id, result),
             EditEvent::TrackSaved(id, result) => self.track_saved(id, result),
@@ -661,6 +682,9 @@ impl Navigator {
                 }
             }
             if let Some(p) = inner.remote.profiles.get_mut(&id) {
+                if saved.details {
+                    p.set_links(after.links.clone());
+                }
                 p.forget_load();
             }
             let e = &mut inner.edit;
@@ -715,7 +739,8 @@ impl Navigator {
         self.0.ui.upgrade().is_some_and(|ui| ui.global::<crate::Pages>().get_sheet() == n)
     }
 
-    fn picture_picked(&self, shape: Shape, result: Result<Box<Picture>, String>) {
+    /// The open form takes this picture now (it isn't gone, or being saved).
+    fn takes_picture(&self, shape: Shape) -> bool {
         let mut phase = 0;
         self.edit_ui(|g| phase = g.get_phase());
         let fits = self.editing(|e| {
@@ -724,15 +749,63 @@ impl Navigator {
                 (Form::Profile, Shape::Avatar | Shape::Banner) | (Form::Track(_) | Form::Upload, Shape::Artwork)
             )
         });
-        // Chosen too late: the form is gone or being saved.
-        if !fits || phase != 0 {
+        fits && phase == 0
+    }
+
+    /// A picture was chosen: it is positioned first.
+    fn picture_picked(&self, shape: Shape, result: Result<Box<image::RgbImage>, String>) {
+        if !self.takes_picture(shape) {
             return;
         }
-        let p = match result {
-            Ok(p) => *p,
+        let image = match result {
+            Ok(p) => Arc::new(*p),
             Err(text) => return self.failed(0, Failure { text, elsewhere: false }),
         };
-        let shown = slint_image(&p);
+        let (w, h) = shape.fit(image.dimensions());
+        let shown = slint_image(&image);
+        self.editing(|e| e.cropping = Some((shape, image)));
+        self.edit_ui(|g| {
+            g.set_crop_image(shown);
+            g.set_crop_w(w);
+            g.set_crop_h(h);
+            g.set_crop_zoom(1.0);
+            g.set_crop_x(0.5);
+            g.set_crop_y(0.5);
+            g.set_crop(match shape {
+                Shape::Avatar => 1,
+                Shape::Banner => 2,
+                Shape::Artwork => 3,
+            });
+        });
+    }
+
+    fn end_crop(&self) {
+        self.editing(|e| e.cropping = None);
+        self.edit_ui(|g| {
+            g.set_crop(0);
+            g.set_crop_image(Image::default());
+        });
+        // The positioning had the keyboard.
+        if let Some(ui) = self.0.ui.upgrade() {
+            ui.invoke_focus_shortcuts();
+        }
+    }
+
+    fn picture_cropped(&self, shape: Shape, result: Result<Box<Picture>, String>) {
+        if !self.takes_picture(shape) {
+            return;
+        }
+        match result {
+            Ok(p) => {
+                self.editing(|e| e.auto_art = false);
+                self.use_picture(shape, *p);
+            }
+            Err(text) => self.failed(0, Failure { text, elsewhere: false }),
+        }
+    }
+
+    fn use_picture(&self, shape: Shape, p: Picture) {
+        let shown = slint_image(&p.pixels);
         self.edit_ui(|g| match shape {
             Shape::Avatar => {
                 g.set_avatar(shown);
@@ -755,6 +828,36 @@ impl Navigator {
         self.edited();
     }
 
+    /// Whether a file dropped now would be uploaded: on the own profile, or on the open
+    /// upload form.
+    pub(super) fn takes_upload(&self) -> bool {
+        let Some(ui) = self.0.ui.upgrade() else { return false };
+        let g = ui.global::<crate::Pages>();
+        match g.get_sheet() {
+            TRACK_SHEET => {
+                ui.global::<Edit>().get_phase() == 0
+                    && self.editing(|e| matches!(e.form, Form::Upload) && e.cropping.is_none())
+            }
+            0 => {
+                let profile = matches!(g.get_kind(), PageKind::Profile | PageKind::User);
+                profile && g.get_hero().own && !g.get_show_now_playing()
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn drop_upload(&self, path: PathBuf) {
+        if self.uploading() {
+            return self.toast("A track is being uploaded: drop this one when it is done.");
+        }
+        if !self.sheet_open(TRACK_SHEET) {
+            self.upload();
+        }
+        if self.sheet_open(TRACK_SHEET) {
+            self.file_picked(path);
+        }
+    }
+
     fn file_picked(&self, path: PathBuf) {
         let mut phase = 0;
         self.edit_ui(|g| phase = g.get_phase());
@@ -769,11 +872,60 @@ impl Navigator {
         self.edit_ui(|g| {
             let file = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             g.set_file(s(format!("{file} · {}", megabytes(size))));
-            if g.get_title().trim().is_empty() {
-                g.set_title(s(name.chars().take(track_edit::TITLE_MAX).collect::<String>()));
+        });
+        let title = name.chars().take(track_edit::TITLE_MAX).collect::<String>();
+        self.editing(|e| e.file = Some(path.clone()));
+        self.autofill(TrackForm { title, ..Default::default() });
+        // The last file's cover isn't this one's.
+        if self.editing(|e| std::mem::take(&mut e.auto_art)) {
+            self.editing(|e| e.artwork = None);
+            self.edit_ui(|g| g.set_has_artwork(false));
+        }
+        self.edited();
+        edit::read_tags(path);
+    }
+
+    /// Fills the title, artist and genre a file gives, where nothing else was typed.
+    fn autofill(&self, new: TrackForm) {
+        let last = self.editing(|e| std::mem::replace(&mut e.auto, new.clone()));
+        self.edit_ui(|g| {
+            let free = |now: SharedString, last: &str| now.trim().is_empty() || now == last;
+            if free(g.get_title(), &last.title) {
+                g.set_title(s(new.title.clone()));
+            }
+            if free(g.get_artist(), &last.artist) {
+                g.set_artist(s(new.artist.clone()));
+            }
+            if free(g.get_genre(), &last.genre) {
+                g.set_genre(s(new.genre.clone()));
             }
         });
-        self.editing(|e| e.file = Some(path));
+    }
+
+    fn tags_read(&self, path: &std::path::Path, tags: FileTags, cover: Option<Picture>) {
+        let mut phase = 0;
+        self.edit_ui(|g| phase = g.get_phase());
+        if phase != 0 || !self.editing(|e| matches!(e.form, Form::Upload) && e.file.as_deref() == Some(path)) {
+            return;
+        }
+        let name = self.editing(|e| e.auto.title.clone());
+        // "Artist" is for somebody else's track.
+        let me = {
+            let st = self.0.state.borrow();
+            st.lib.account.as_ref().and_then(|a| a.user_id).and_then(|id| st.lib.user(id)).map(|u| u.username.clone())
+        };
+        let artist = tags.artist.filter(|a| Some(a.to_lowercase()) != me.as_ref().map(|m| m.to_lowercase()));
+        let title = tags.title.filter(|t| !t.trim().is_empty()).unwrap_or(name);
+        self.autofill(TrackForm {
+            title: title.chars().take(track_edit::TITLE_MAX).collect(),
+            artist: artist.unwrap_or_default(),
+            genre: tags.genre.unwrap_or_default(),
+            ..Default::default()
+        });
+        if let Some(p) = cover.filter(|_| self.editing(|e| e.artwork.is_none() && e.cropping.is_none())) {
+            self.editing(|e| e.auto_art = true);
+            self.use_picture(Shape::Artwork, p);
+        }
         self.edited();
     }
 

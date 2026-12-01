@@ -85,7 +85,11 @@ pub fn load(path: &Path) -> Result<RgbImage, String> {
     if size > MAX_FILE {
         return Err("the file is too big".into());
     }
-    let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
+    read(std::fs::read(path).map_err(|e| e.to_string())?)
+}
+
+/// The same from a file's bytes.
+pub fn read(bytes: Vec<u8>) -> Result<RgbImage, String> {
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
     if !matches!(reader.format(), Some(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP)) {
         return Err("it isn't a PNG, JPEG or WebP picture".into());

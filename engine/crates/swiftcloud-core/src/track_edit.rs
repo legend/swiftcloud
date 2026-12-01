@@ -140,10 +140,19 @@ fn permalink_of(url: &str) -> String {
     parts.next().unwrap_or("").to_string()
 }
 
+/// A sound file SoundCloud reads, by its name.
+pub fn is_audio(path: &Path) -> bool {
+    AUDIO.contains(&extension(path).as_str())
+}
+
+fn extension(path: &Path) -> String {
+    path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase()
+}
+
 /// A sound file that may be uploaded: what it is called without its ending.
 pub fn check_audio(path: &Path) -> Result<String> {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
-    if !AUDIO.contains(&ext.as_str()) {
+    let ext = extension(path);
+    if !is_audio(path) {
         return Err(Error::Message(format!("SoundCloud doesn't read this kind of file ({ext}).")));
     }
     let len = std::fs::metadata(path).map_err(|e| Error::Message(format!("The file can't be read: {e}.")))?.len();

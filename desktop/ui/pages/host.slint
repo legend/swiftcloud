@@ -1,5 +1,6 @@
 // The detail column for every page but Liked Tracks (that one stays in app.slint, where
 // its layout is tuned for parity with the SwiftUI captures).
+import { UText } from "../text.slint";
 import { Theme, Look } from "../look.slint";
 import { Pages, PageKind } from "data.slint";
 import { PlaylistsPage, FollowingPage, HistoryPage, DownloadsPage, LocalFilesPage, UnavailablePage } from "library.slint";
@@ -30,6 +31,17 @@ export component PageHost inherits Rectangle {
         border-radius: Theme.radius-l;
         border-width: 3px;
         border-color: Theme.accent;
+    }
+    if Pages.drop-upload && Pages.sheet == 0 : Rectangle {
+        x: Theme.space-l;
+        y: Theme.space-l;
+        width: parent.width - 2 * Theme.space-l;
+        height: parent.height - 2 * Theme.space-l - Look.bottom-clearance;
+        border-radius: Theme.radius-l;
+        border-width: 3px;
+        border-color: Theme.accent;
+        background: Theme.window-background.with-alpha(0.85);
+        UText { text: "Drop to upload"; style: Theme.sheet-title; horizontal-alignment: center; }
     }
     if Pages.kind == PageKind.equalizer : EqualizerPage { }
     if Pages.kind == PageKind.playlist : PlaylistPage { }

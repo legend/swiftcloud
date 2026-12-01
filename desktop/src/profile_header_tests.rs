@@ -92,6 +92,7 @@ fn profile_data(user: User) -> ServiceEvent {
             user,
             popular: Vec::new(),
             related: Vec::new(),
+            links: None,
             referenced: Referenced { users: vec![stub()], ..Default::default() },
         })),
     }
@@ -145,4 +146,54 @@ fn the_header_is_the_banner_one_before_the_profile_has_loaded_too() {
     let (ui, _nav, _state) = page(stub());
     assert_eq!(count(&ui, "BannerHeroHeader"), 1);
     assert_eq!(count(&ui, "HeroHeader"), 0);
+}
+
+#[test]
+fn a_profiles_links_show_and_only_open_what_is_safe() {
+    use slint::Model;
+    use swiftcloud_core::profile_edit::Link;
+    let (ui, nav, _state) = page(stub());
+    let link = |title: &str, url: &str| Link { title: title.into(), url: url.into(), network: String::new() };
+    let load = |links| {
+        nav.service_event(ServiceEvent::Profile {
+            id: ARTIST,
+            result: Ok(Box::new(ProfileData {
+                user: full(None),
+                popular: Vec::new(),
+                related: Vec::new(),
+                links,
+                referenced: Default::default(),
+            })),
+        });
+        settle();
+        let rows = ui.global::<crate::Pages>().get_links();
+        rows.iter()
+            .flat_map(|r| r.links.iter().collect::<Vec<_>>())
+            .map(|l| (l.title.to_string(), l.url.to_string()))
+            .collect::<Vec<_>>()
+    };
+    let all = vec![
+        link("Site", "https://example.com/a"),
+        link("", "https://www.example.org/x"),
+        link("Mail", "a@example.com"),
+        link("Bad", "javascript:alert(1)"),
+        link("File", "file:///etc/passwd"),
+        link("Fifth", "http://example.net"),
+        link("Sixth", "https://example.net/6"),
+    ];
+    let shown = load(Some(all));
+    let pair = |t: &str, u: &str| (t.to_string(), u.to_string());
+    assert_eq!(
+        shown,
+        [
+            pair("Site", "https://example.com/a"),
+            pair("example.org", "https://www.example.org/x"),
+            pair("Mail", "mailto:a@example.com"),
+            pair("Fifth", "http://example.net"),
+            pair("Sixth", "https://example.net/6"),
+        ]
+    );
+    assert_eq!(count(&ui, "LinkPill"), 5);
+    assert_eq!(load(None).len(), 5, "unread links keep the last ones");
+    assert!(load(Some(Vec::new())).is_empty());
 }

@@ -5,11 +5,12 @@ use std::rc::Rc;
 
 use i_slint_backend_testing::ElementHandle;
 use slint::{ComponentHandle, Model, ModelRc, SharedString};
+use swiftcloud_core::local_tracks::FileTags;
 use swiftcloud_core::profile_edit::{Link, Profile};
 
 use crate::model::{Account, Library, Track, User};
 use crate::pages::Navigator;
-use crate::services::edit::{EditEvent, Failure, Saved};
+use crate::services::edit::{EditEvent, Failure, Saved, Shape};
 use crate::services::ServiceEvent;
 use crate::{AppWindow, Edit, Pages, State};
 
@@ -353,4 +354,110 @@ fn only_own_tracks_can_be_edited_and_deleted() {
     assert_eq!((pages.get_sheet(), g.get_error().as_str()), (8, "No."));
     post(&nav, EditEvent::TrackSaved(1, Ok(())));
     assert_eq!(pages.get_sheet(), 0);
+}
+
+fn picked(nav: &Navigator, shape: Shape, w: u32, h: u32) {
+    post(nav, EditEvent::Picture(shape, Ok(Box::new(image::RgbImage::new(w, h)))));
+}
+
+#[test]
+fn a_picture_is_positioned_before_it_is_used() {
+    let (ui, nav, _state) = window();
+    nav.open_launch("edit-profile");
+    settle();
+    let (g, pages) = (ui.global::<Edit>(), ui.global::<Pages>());
+    picked(&nav, Shape::Avatar, 800, 400);
+    assert_eq!((g.get_crop(), g.get_crop_w(), g.get_crop_h()), (1, 0.5, 1.0));
+    assert!(!g.get_dirty(), "not chosen yet");
+
+    // Dragged to the right, the picture's left shows, and never past its edge.
+    let el = ElementHandle::find_by_accessible_label(&ui, "Picture position").next().unwrap();
+    let (at, size) = (el.absolute_position(), el.size());
+    let at = slint::LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    let button = slint::platform::PointerEventButton::Left;
+    use slint::platform::WindowEvent as E;
+    let w = ui.window();
+    w.dispatch_event(E::PointerMoved { position: at });
+    w.dispatch_event(E::PointerPressed { position: at, button });
+    let to = |dx: f32| E::PointerMoved { position: slint::LogicalPosition::new(at.x + dx, at.y) };
+    w.dispatch_event(to(size.width / 5.0));
+    assert!((g.get_crop_x() - 0.4).abs() < 0.01, "{}", g.get_crop_x());
+    w.dispatch_event(to(size.width * 3.0));
+    w.dispatch_event(E::PointerReleased { position: at, button });
+    assert_eq!(g.get_crop_x(), 0.25);
+    w.dispatch_event(E::PointerMoved { position: at });
+    w.dispatch_event(E::PointerScrolled { position: at, delta_x: 0.0, delta_y: 60.0 });
+    assert!(g.get_crop_zoom() > 1.1);
+
+    // Keys typed now don't reach the fields behind.
+    let name = g.get_username();
+    w.dispatch_event(E::KeyPressed { text: "x".into() });
+    w.dispatch_event(E::KeyReleased { text: "x".into() });
+    assert_eq!(g.get_username(), name);
+    escape(&ui);
+    assert_eq!((g.get_crop(), pages.get_sheet()), (0, 7), "Escape goes back to the form");
+    assert!(!g.get_dirty());
+
+    picked(&nav, Shape::Banner, 100, 100);
+    assert_eq!(g.get_crop(), 2);
+    let p = crate::services::edit::Picture { jpeg: vec![1], pixels: image::RgbImage::new(4, 4) };
+    press(&ui, "Back");
+    post(&nav, EditEvent::Cropped(Shape::Banner, Ok(Box::new(p))));
+    assert!(g.get_has_banner() && g.get_dirty() && g.get_can_save());
+}
+
+#[test]
+fn a_song_dropped_on_the_own_profile_is_uploaded_with_its_tags() {
+    use crate::dropfiles::Drop;
+    let (ui, nav, _state) = window();
+    let (g, pages) = (ui.global::<Edit>(), ui.global::<Pages>());
+    let dir = std::env::temp_dir().join(format!("swiftcloud-drop-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (one, two) = (dir.join("one.wav"), dir.join("two.mp3"));
+    std::fs::write(&one, "RIFF").unwrap();
+    std::fs::write(&two, "x").unwrap();
+    let drag = |files: &[&std::path::PathBuf]| {
+        files.iter().for_each(|f| nav.file_drop(Drop::Hover(f.to_path_buf())));
+        let offered = pages.get_drop_upload();
+        files.iter().for_each(|f| nav.file_drop(Drop::Dropped(f.to_path_buf())));
+        settle();
+        offered
+    };
+    assert!(!drag(&[&one]), "nothing on Liked Tracks");
+    nav.open_launch(&format!("user:{ME}"));
+    settle();
+    assert!(!drag(&[&one, &two]), "one at a time");
+    assert_eq!(pages.get_sheet(), 0);
+    nav.file_drop(Drop::Hover(one.clone()));
+    assert!(pages.get_drop_upload());
+    nav.file_drop(Drop::Cancel);
+    assert!(!pages.get_drop_upload());
+    assert!(drag(&[&one]));
+    assert_eq!((pages.get_sheet(), g.get_title().as_str()), (8, "one"));
+    assert!(g.get_private() && g.get_phase() == 0, "nothing is sent by dropping");
+
+    let tags = |title: &str, artist: &str, genre: &str| {
+        let cover = crate::services::edit::Picture { jpeg: vec![1], pixels: image::RgbImage::new(4, 4) };
+        let t = FileTags {
+            title: Some(title.into()),
+            artist: Some(artist.into()),
+            genre: Some(genre.into()),
+            picture: None,
+        };
+        Box::new((t, Some(cover)))
+    };
+    post(&nav, EditEvent::Tags(two.clone(), tags("Not this", "x", "y")));
+    assert_eq!(g.get_title(), "one", "another file's");
+    post(&nav, EditEvent::Tags(one.clone(), tags("Song", "ME", "House")));
+    assert_eq!((g.get_title().as_str(), g.get_artist().as_str(), g.get_genre().as_str()), ("Song", "", "House"));
+    assert!(g.get_has_artwork());
+
+    // Another file replaces what the first one filled in, not what was typed.
+    g.set_genre("Mine".into());
+    g.invoke_edited();
+    assert!(drag(&[&two]));
+    assert_eq!((g.get_title().as_str(), g.get_genre().as_str(), g.get_has_artwork()), ("two", "Mine", false));
+    post(&nav, EditEvent::Tags(two.clone(), tags("Other", "Band", "House")));
+    assert_eq!((g.get_title().as_str(), g.get_artist().as_str(), g.get_genre().as_str()), ("Other", "Band", "Mine"));
+    let _ = std::fs::remove_dir_all(dir);
 }

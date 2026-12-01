@@ -375,6 +375,12 @@ impl Catalog {
         Ok(self.track_page(&format!("users/{id}/toptracks"), &[("limit", "10")], None)?.items)
     }
 
+    /// The links a user shows on their profile.
+    pub fn user_links(&self, id: i64) -> Result<Vec<crate::profile_edit::Link>> {
+        let j = self.client.get(&format!("users/{}/web-profiles", crate::dto::urn::user(id)), &[])?;
+        crate::profile_edit::links_from(&j).ok_or_else(|| Error::Decoding("web profiles".into()))
+    }
+
     /// Profile Playlists / Albums tab. Long playlists' `(k of n - UBC)` parts stay
     /// hidden; opening the main merges them.
     pub fn user_playlists(&self, id: i64, albums: bool, next: Option<&str>) -> Result<Page<Playlist>> {

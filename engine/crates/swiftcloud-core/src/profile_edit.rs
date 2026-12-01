@@ -49,6 +49,14 @@ pub struct Link {
     pub network: String,
 }
 
+/// The links of a profile, anybody's (`/users/ID/web-profiles`).
+pub fn links_from(j: &Value) -> Option<Vec<Link>> {
+    let text = |l: &Value, k: &str| l[k].as_str().unwrap_or("").to_string();
+    let link =
+        |l: &Value| Some(Link { url: l["url"].as_str()?.into(), title: text(l, "title"), network: text(l, "network") });
+    j.as_array().map(|a| a.iter().filter_map(link).collect())
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field {
     Username,
@@ -395,20 +403,7 @@ impl ProfileEditor {
         let me = self.client.get("me", &[])?;
         let id = crate::api::int_coerced(&me["id"]).ok_or_else(|| Error::Decoding("me".into()))?;
         let links = self.client.get(&format!("users/{}/web-profiles", urn::user(id)), &[])?;
-        let links = links
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|l| {
-                        Some(Link {
-                            url: l["url"].as_str()?.into(),
-                            title: l["title"].as_str().unwrap_or("").into(),
-                            network: l["network"].as_str().unwrap_or("").into(),
-                        })
-                    })
-                    .collect()
-            })
-            .ok_or_else(|| Error::Decoding("web profiles".into()))?;
+        let links = links_from(&links).ok_or_else(|| Error::Decoding("web profiles".into()))?;
         Profile::from_json(&me, links).ok_or_else(|| Error::Decoding("me".into()))
     }
 

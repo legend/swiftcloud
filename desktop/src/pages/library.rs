@@ -17,6 +17,9 @@ pub(super) struct Flags {
     pub(super) checking: bool,
     pub(super) removing: bool,
     pub(super) drop_hover: bool,
+    /// The files being dragged that aren't dropped yet, and whether they were several.
+    pub(super) dragged: usize,
+    pub(super) several: bool,
     /// When the playlist-drop check last ran for the page being opened.
     pub(super) drops_checked: Option<std::time::Instant>,
 }
@@ -53,7 +56,7 @@ impl Navigator {
     /// A folder (or a file) hovers over the window or is dropped on it. Only the Local
     /// Files page takes folders (`LocalFilesView.dropDestination`); a drop imports without
     /// a toast, as in the Mac app.
-    pub(super) fn file_drop(&self, event: Drop) {
+    pub(crate) fn file_drop(&self, event: Drop) {
         let Some(ui) = self.0.ui.upgrade() else { return };
         let g = ui.global::<crate::Pages>();
         let on_page = g.get_kind() == PageKind::LocalFiles;
@@ -62,12 +65,38 @@ impl Navigator {
                 if on_page && path.is_dir() {
                     self.set_drop_hover(&g, true);
                 }
+                let song = swiftcloud_core::track_edit::is_audio(&path);
+                let mut inner = self.0.inner.borrow_mut();
+                inner.flags.dragged += 1;
+                // One at a time: several say nothing but that.
+                let one = song && inner.flags.dragged == 1;
+                drop(inner);
+                g.set_drop_upload(one && self.takes_upload());
             }
-            Drop::Cancel => self.set_drop_hover(&g, false),
+            Drop::Cancel => {
+                self.0.inner.borrow_mut().flags.dragged = 0;
+                g.set_drop_upload(false);
+                self.set_drop_hover(&g, false);
+            }
             Drop::Dropped(path) => {
                 self.set_drop_hover(&g, false);
+                g.set_drop_upload(false);
+                let (several, first) = {
+                    let flags = &mut self.0.inner.borrow_mut().flags;
+                    let several = flags.several || flags.dragged > 1;
+                    flags.dragged = flags.dragged.saturating_sub(1);
+                    let first = several && !flags.several;
+                    flags.several = several && flags.dragged > 0;
+                    (several, first)
+                };
                 if on_page && path.is_dir() {
                     self.import_folders(vec![path]);
+                } else if self.takes_upload() {
+                    if !several {
+                        self.drop_upload(path);
+                    } else if first {
+                        self.toast("Drop one track at a time.");
+                    }
                 }
             }
         }
