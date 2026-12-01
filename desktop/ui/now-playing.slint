@@ -9,7 +9,7 @@ import { Theme, Look } from "look.slint";
 import { UText } from "text.slint";
 import { Icon } from "icon.slint";
 import { Artwork, VerifiedBadge } from "track-row.slint";
-import { NowPlaying, Waveform, VolumeSlider } from "player-bar.slint";
+import { SoundChip, NowPlaying, Waveform, VolumeSlider } from "player-bar.slint";
 import { WaveComment } from "wave-hover.slint";
 import { QueuePanel } from "overlays.slint";
 import { ContextMenu } from "context-menu.slint";
@@ -86,6 +86,7 @@ export component NowPlayingView inherits Rectangle {
     /// The position (0…1) and the time played, apart from `now` (app.slint's now-progress).
     in property <float> progress;
     in property <string> elapsed;
+    in property <string> sound;
     in property <int> waveform-generation;
     /// The track's timed comments, as avatars on the waveform.
     in property <[WaveComment]> comments;
@@ -366,6 +367,16 @@ export component NowPlayingView inherits Rectangle {
                         style: Theme.player-time;
                         color: #ffffff8c;
                         horizontal-alignment: right;
+                    }
+                    if root.sound != "" : SoundChip {
+                        x: (parent.width - self.width) / 2;
+                        y: 84px + 4px;
+                        ink: #ffffff;
+                        text: root.sound;
+                        clicked => {
+                            Pages.show-now-playing = false;
+                            Pages.open("equalizer");
+                        }
                     }
                 }
             }

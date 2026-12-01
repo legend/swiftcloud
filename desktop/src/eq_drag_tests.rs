@@ -570,6 +570,8 @@ fn tuning_speed_and_crossfade_are_set_on_the_page_and_reset() {
     g.invoke_sound_act("pitch".into());
     let s = g.get_sound();
     assert_eq!((s.hz.as_str(), s.cents.as_str()), ("432 Hz", "32 cents lower"));
+    // The player says why songs sound like this.
+    assert!(ElementHandle::find_by_accessible_label(&r.ui, "432 Hz · 1.25×").next().is_some());
     assert_eq!((s.speed.as_str(), s.crossfade.as_str(), g.get_sound_keep_pitch()), ("1.25×", "6 s", false));
     for bad in ["hz:x", "speed:", "nonsense"] {
         g.invoke_sound_act(bad.into());
@@ -577,6 +579,7 @@ fn tuning_speed_and_crossfade_are_set_on_the_page_and_reset() {
     assert_eq!(g.get_sound().hz, "432 Hz");
     press("Reset");
     assert!(!g.get_sound().changed && g.get_sound_keep_pitch());
+    assert_eq!(ElementHandle::find_by_element_type_name(&r.ui, "SoundChip").count(), 0);
 }
 
 #[test]

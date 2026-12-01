@@ -69,6 +69,14 @@ impl Sound {
         Some(Sound { tuning: Tuning { speed, a, keep_pitch: keep != 0.0 }.clamped(), crossfade: fade })
     }
 
+    /// What makes songs sound other than they are, for the player; empty when nothing does.
+    pub fn short(self) -> String {
+        let (t, as_is) = (self.tuning, Tuning::default());
+        let hz = (t.a != as_is.a).then(|| format!("{} Hz", t.a));
+        let speed = (t.speed != as_is.speed).then(|| format!("{}×", t.speed));
+        hz.into_iter().chain(speed).collect::<Vec<_>>().join(" · ")
+    }
+
     pub fn view(self) -> SoundView {
         let t = self.tuning;
         let cents = 1200.0 * (t.a / CONCERT_A).log2();
@@ -87,6 +95,7 @@ impl Sound {
                 c => format!("{c} s"),
             }),
             crossfade01: (self.crossfade / CROSSFADE_MAX) as f32,
+            short: s(self.short()),
             changed: self != Sound::default(),
         }
     }
@@ -172,6 +181,10 @@ mod tests {
         assert_eq!((wild.tuning.speed, wild.tuning.a, wild.crossfade), (1.0, 466.0, 0.0));
         let v = Sound { tuning: Tuning { a: 432.0, ..Default::default() }, crossfade: 0.0 }.view();
         assert_eq!((v.hz.as_str(), v.cents.as_str(), v.crossfade.as_str()), ("432 Hz", "32 cents lower", "Off"));
+        assert_eq!(v.short, "432 Hz");
+        let both = Sound { tuning: Tuning { a: 432.0, speed: 0.8, keep_pitch: true }, crossfade: 5.0 };
+        assert_eq!(both.short(), "432 Hz · 0.8×");
+        assert_eq!(Sound { tuning: Tuning::default(), crossfade: 5.0 }.short(), "", "a crossfade is heard as one");
         assert!(v.changed && !Sound::default().view().changed);
     }
 }
