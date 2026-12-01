@@ -10,6 +10,7 @@
 mod build;
 mod detail;
 mod dialogs;
+mod edit;
 pub mod eq;
 mod feed;
 mod library;
@@ -101,6 +102,7 @@ pub(crate) struct Inner {
     services: Option<Arc<Services>>,
     /// The playlist dialog open on sheets 4-6.
     dialog: Option<dialogs::Dialog>,
+    edit: edit::Editing,
     /// What the entries of the open context menu do (None: a separator).
     context: Vec<Option<menus::Act>>,
     /// The track ids of the Up Next rows (a queue row's menu is built from them).
@@ -401,6 +403,7 @@ impl Navigator {
                 scroll_at_landed: None,
                 services: None,
                 dialog: None,
+                edit: edit::Editing::default(),
                 context: Vec::new(),
                 queue_next: Vec::new(),
                 fetches: HashMap::new(),
@@ -520,6 +523,7 @@ impl Navigator {
             // main.rs swaps the library (then library_changed) and keeps the likes sync's status.
             ServiceEvent::Library(_) | ServiceEvent::LikesSync(_) | ServiceEvent::LikesReset => {}
             // Toast: a failure; Notice: a done action.
+            ServiceEvent::Edit(e) => self.edit_event(*e),
             ServiceEvent::Toast(text) => self.toast_error(&text),
             ServiceEvent::Notice(text) => self.toast(&text),
             e @ (ServiceEvent::Importing(_)
@@ -814,6 +818,11 @@ impl Navigator {
         on!(on_eq_preamp, |nav, v| nav.eq(|e| e.set_preamp01(f64::from(v))));
         on!(on_queue_jump, |nav, pos| nav.act(|t| t.jump(pos as usize)));
         on!(on_download, |nav, row, what| nav.download(row as usize, &what));
+        self.bind_edit(&ui);
+        g.on_own_entries({
+            let nav = self.clone();
+            move |list, i| nav.own_entries(&list, i)
+        });
         on!(on_sheet_action, |nav, what| nav.sheet_action(&what));
         on!(on_confirm_answered, |nav, yes| nav.confirm_answered(yes));
         on!(on_dialog_submit, |nav, text, private| nav.dialog_submit(&text, private));
@@ -849,6 +858,21 @@ impl Navigator {
             "about" => return self.open_settings_tab(3),
             "appearance" => return self.open_settings_tab(4),
             // Liked Tracks' other view (captures).
+            // The edit sheets (captures).
+            "edit-profile" => {
+                self.open("profile");
+                return self.edit_profile();
+            }
+            "upload" => {
+                self.open("profile");
+                return self.upload();
+            }
+            edit if edit.starts_with("edit-track:") => {
+                if let Ok(id) = edit["edit-track:".len()..].parse() {
+                    self.edit_track(id);
+                }
+                return;
+            }
             "badges" => {
                 if let Some(ui) = self.0.ui.upgrade() {
                     ui.set_likes_view(1);
@@ -1805,6 +1829,8 @@ impl Navigator {
                     self.like_comment(id);
                 }
             }
+            "edit-profile" => self.edit_profile(),
+            "upload" => self.upload(),
             "follow" => {
                 if let Some(id) = self.current_user() {
                     self.follow_user(id);

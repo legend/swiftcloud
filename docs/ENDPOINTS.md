@@ -81,6 +81,21 @@ Do NOT guess endpoints or shapes — use this document. Raw registry: `recon/bun
 - `GET /tracks/<id>/comments?threaded=0&limit=`, `POST /tracks/<id>/comments {body,timestamp}`.
 - `GET /visuals?urn=<soundcloud:tracks:ID>` — hero visuals (optional).
 
+### Editing the profile and tracks (from the site's own bundles and the official OpenAPI, 2026-11)
+
+Reads are verified live; the writes are tested against a mock only.
+
+- api-v2, session Bearer: `GET /me`; `PUT /me` (unwrapped JSON, exactly `username, permalink,
+  first_name, last_name, city, country_code, description`); `PUT /me/profile/avatar`
+  `{"image_data": base64}` and `DELETE`; `GET`/`POST /users/soundcloud:users:ID/web-profiles`
+  (the POST takes the whole array of `{url, title, network}`). Header image:
+  `GET /presign/visuals?contentType=image/jpeg` → `{url, fields}`, a multipart POST there (no
+  login), then `POST /visuals {"image_url": url + key}`; `DELETE /visuals`.
+- Official API, connection token: `POST /tracks` (multipart `track[title]`,
+  `track[asset_data]`…), `PUT /tracks/URN` (JSON `{"track": {…}}`, or multipart for
+  `track[artwork_data]`), `DELETE /tracks/URN`.
+- A bot-protection answer is shown with a button to soundcloud.com; it is never retried.
+
 ### GraphQL (`POST https://graph.soundcloud.com/graphql`, header `Apollographql-Client-Name: v2`, session as Bearer) — verified 2026-11
 - **Comment likes** — read: `userInteractions(parentUrn: <track urn>, interactionTypeUrn: "sc:interactiontype:reaction", targetUrns: [<comment urns>]) { interactionCounts { count interactionTypeValueUrn } targetUrn userInteraction }`.
   Write: `upsertInteraction(input: {parentUrn, interactionTypeUrn, interactionTypeValueUrn: "sc:interactiontypevalue:like", targetUrn})` / `removeInteraction(input: …)`.

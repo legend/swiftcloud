@@ -226,3 +226,18 @@ fn every_country_has_a_code_and_a_name() {
     }
     assert_eq!(crate::countries::name_of("CH"), Some("Switzerland"));
 }
+
+#[test]
+fn what_was_already_so_keeps_nothing_from_being_saved() {
+    let old = Profile {
+        username: "x".repeat(60),
+        permalink: "me".into(),
+        links: vec![Link { url: "ftp://odd".into(), ..Default::default() }],
+        ..Default::default()
+    };
+    let new = Profile { city: "Lyon".into(), ..old.clone() };
+    assert!(!new.problems().is_empty());
+    assert!(new.new_problems(&old).is_empty());
+    let new = Profile { permalink: "mo".into(), ..old.clone() };
+    assert_eq!(new.new_problems(&old).len(), 1);
+}

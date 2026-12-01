@@ -31,6 +31,9 @@ pub enum TrackAction {
     /// Download, or Remove Download for a downloaded track.
     Download,
     RemoveFromPlaylist,
+    /// An own track: its edit sheet, and deleting it from SoundCloud.
+    Edit,
+    Delete,
     /// A local file: reveal it in the file manager.
     ShowInFolder,
 }
@@ -58,6 +61,8 @@ pub struct TrackMenu {
     pub downloads: bool,
     /// The own playlist the list is: adds "Remove from “…”".
     pub remove_from: Option<String>,
+    /// The signed-in account's track: adds Edit Track… and Delete Track….
+    pub own: bool,
 }
 
 impl TrackMenu {
@@ -100,6 +105,9 @@ impl TrackMenu {
         if let Some(playlist) = &self.remove_from {
             v.push(sep());
             v.push(item(format!("Remove from “{playlist}”"), RemoveFromPlaylist));
+        }
+        if self.own {
+            v.extend([sep(), item("Edit Track…", Edit), item("Delete Track…", Delete)]);
         }
         v
     }
@@ -178,7 +186,7 @@ pub enum Act {
 impl Act {
     /// Shown red in the menu.
     fn destructive(&self) -> bool {
-        matches!(self, Act::PlaylistDelete(_) | Act::Preset(PresetAct::Delete, _))
+        matches!(self, Act::PlaylistDelete(_) | Act::Preset(PresetAct::Delete, _) | Act::Track(TrackAction::Delete, _))
     }
 }
 
@@ -351,7 +359,15 @@ impl Navigator {
             downloaded: t.downloaded,
             downloads,
             remove_from,
+            own: self.own_track(t),
         }
+    }
+
+    /// TrackMenuPopup's whole list for a row with an own track; empty for other rows.
+    pub(super) fn own_entries(&self, list: &str, i: i32) -> ModelRc<SharedString> {
+        let t = usize::try_from(i).ok().and_then(|i| self.menu_track(list, i)).filter(|t| self.own_track(t));
+        let entries = t.map(|t| self.track_menu_for(list, &t).entries(true)).unwrap_or_default();
+        ModelRc::new(VecModel::from(entries.into_iter().map(|(label, _)| s(label)).collect::<Vec<_>>()))
     }
 
     /// A track of the page's lists, or of Liked Tracks ("likes").
@@ -400,6 +416,8 @@ impl Navigator {
                 None => self.toast_error("Sign in to download."),
             },
             TrackAction::RemoveFromPlaylist => self.remove_from_playlist(t.id),
+            TrackAction::Edit => self.edit_track(t.id),
+            TrackAction::Delete => self.delete_track_dialog(t.id),
             TrackAction::ShowInFolder => self.show_local_file(&t),
         }
     }
@@ -737,6 +755,7 @@ mod tests {
             remove_from: Some("P".into()),
             ..Default::default()
         };
+        assert!(popup.contains("Pages.own-entries(root.list, root.index)"));
         for label in ["Like", "Repost", "Remove Repost", "Download"] {
             assert!(popup.contains(&format!("\"{label}\"")), "{label}");
         }

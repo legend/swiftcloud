@@ -80,7 +80,7 @@ pub fn is_name(name: &str) -> bool {
 }
 
 /// Reads a PNG, JPEG or WebP, upright (EXIF), without alpha, at most `MAX_SIDE` long.
-fn load(path: &Path) -> Result<RgbImage, String> {
+pub fn load(path: &Path) -> Result<RgbImage, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > MAX_FILE {
         return Err("the file is too big".into());
