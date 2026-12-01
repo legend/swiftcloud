@@ -26,6 +26,11 @@ pub(super) enum Dialog {
         id: i64,
         title: String,
     },
+    /// An own track, from SoundCloud.
+    DeleteTrack {
+        id: i64,
+        title: String,
+    },
     /// Settings > Downloads folder > Change… on a machine without a folder chooser: the
     /// path is typed. `root` is the current folder.
     Folder {
@@ -114,6 +119,7 @@ impl Navigator {
             Dialog::New { .. } => ("", "Create", "Playlist title", true, false),
             Dialog::Rename { title, .. } => (title.as_str(), "Rename", "Title", false, false),
             Dialog::Delete { .. } => ("", "Delete Playlist", "", false, true),
+            Dialog::DeleteTrack { .. } => ("", "Delete Track", "", false, true),
             Dialog::Folder { root } => (root.as_str(), "Move Downloads Here", "/path/to/folder", false, false),
             Dialog::MusicFolder => ("", "Add Folder", "/path/to/music", false, false),
             Dialog::SavePreset => ("", "Save", "Name", false, false),
@@ -150,7 +156,7 @@ impl Navigator {
                 | Dialog::SavePreset
                 | Dialog::RenamePreset { .. },
             ) => 4,
-            Some(Dialog::Delete { .. }) => 5,
+            Some(Dialog::Delete { .. } | Dialog::DeleteTrack { .. }) => 5,
             _ => 6,
         });
     }
@@ -323,7 +329,8 @@ impl Navigator {
     /// Create / Rename / Delete pressed (or Return in the field).
     pub fn dialog_submit(&self, text: &str, private: bool) {
         let title = text.trim();
-        let confirming = matches!(self.0.inner.borrow().dialog, Some(Dialog::Delete { .. }));
+        let confirming =
+            matches!(self.0.inner.borrow().dialog, Some(Dialog::Delete { .. } | Dialog::DeleteTrack { .. }));
         // Swift disables Create / ignores an empty title; the sheet stays open.
         if title.is_empty() && !confirming {
             return;
@@ -344,6 +351,11 @@ impl Navigator {
                 self.show();
             }
             Dialog::MusicFolder => self.music_folder_typed(title),
+            Dialog::DeleteTrack { id, title } => {
+                if let Some(services) = self.writes("delete tracks") {
+                    services.delete_track(id, title);
+                }
+            }
             other => self.playlist_dialog_submit(other, title, private),
         }
     }
@@ -362,6 +374,7 @@ impl Navigator {
             }
             Dialog::Delete { id, title } => services.delete_playlist(id, title),
             Dialog::Pick { .. }
+            | Dialog::DeleteTrack { .. }
             | Dialog::Folder { .. }
             | Dialog::MusicFolder
             | Dialog::SavePreset

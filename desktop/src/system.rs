@@ -9,6 +9,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
+use swiftcloud_core::track_edit::AUDIO;
+
 /// What the folder chooser answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Picked {
@@ -93,6 +95,14 @@ pub fn pick_picture(prompt: &str, start: &Path) -> Picked {
     choose(picture_choosers(prompt, start))
 }
 
+/// Ask for a sound file, like `pick_picture`.
+pub fn pick_audio(prompt: &str, start: &Path) -> Picked {
+    if let Some(cmd) = std::env::var("SWIFTCLOUD_PICK_AUDIO").ok().filter(|c| !c.is_empty()) {
+        return parse_picked(Command::new(cmd).stdin(Stdio::null()).stderr(Stdio::null()).output());
+    }
+    choose(audio_choosers(prompt, start))
+}
+
 fn choose(choosers: Vec<Command>) -> Picked {
     for mut command in choosers {
         let answer = command.stdin(Stdio::null()).stderr(Stdio::null()).output();
@@ -122,11 +132,22 @@ fn platform_choosers(prompt: &str, start: &Path) -> Vec<Command> {
 
 #[cfg(target_os = "macos")]
 fn picture_choosers(prompt: &str, start: &Path) -> Vec<Command> {
+    file_choosers(prompt, start, &["public.png", "public.jpeg", "org.webmproject.webp"])
+}
+
+/// Extensions: the systems disagree on the types' names.
+#[cfg(target_os = "macos")]
+fn audio_choosers(prompt: &str, start: &Path) -> Vec<Command> {
+    file_choosers(prompt, start, &AUDIO)
+}
+
+#[cfg(target_os = "macos")]
+fn file_choosers(prompt: &str, start: &Path, types: &[&str]) -> Vec<Command> {
     let esc = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
     let script = format!(
-        "POSIX path of (choose file with prompt \"{}\" of type {{\"public.png\", \"public.jpeg\", \
-         \"org.webmproject.webp\"}} default location POSIX file \"{}\")",
+        "POSIX path of (choose file with prompt \"{}\" of type {{\"{}\"}} default location POSIX file \"{}\")",
         esc(prompt),
+        types.join("\", \""),
         esc(&start.display().to_string())
     );
     let mut c = Command::new("osascript");
@@ -136,15 +157,26 @@ fn picture_choosers(prompt: &str, start: &Path) -> Vec<Command> {
 
 #[cfg(windows)]
 fn picture_choosers(prompt: &str, start: &Path) -> Vec<Command> {
+    file_choosers(prompt, start, "Pictures", &["png", "jpg", "jpeg", "webp"])
+}
+
+#[cfg(windows)]
+fn audio_choosers(prompt: &str, start: &Path) -> Vec<Command> {
+    file_choosers(prompt, start, "Audio", &AUDIO)
+}
+
+#[cfg(windows)]
+fn file_choosers(prompt: &str, start: &Path, name: &str, types: &[&str]) -> Vec<Command> {
     use std::os::windows::process::CommandExt as _;
     let esc = |s: &str| s.replace('\'', "''");
     // The answer is written as UTF-8: a path in the console's code page would lose letters.
     let script = format!(
         "[Console]::OutputEncoding = [Text.Encoding]::UTF8; \
          Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; \
-         $d.Title = '{}'; $d.Filter = 'Pictures|*.png;*.jpg;*.jpeg;*.webp'; $d.InitialDirectory = '{}'; \
+         $d.Title = '{}'; $d.Filter = '{name}|{}'; $d.InitialDirectory = '{}'; \
          if ($d.ShowDialog() -eq 'OK') {{ $d.FileName }} else {{ exit 1 }}",
         esc(prompt),
+        types.iter().map(|t| format!("*.{t}")).collect::<Vec<_>>().join(";"),
         esc(&start.display().to_string())
     );
     let mut c = Command::new("powershell");
@@ -156,12 +188,24 @@ fn picture_choosers(prompt: &str, start: &Path) -> Vec<Command> {
 
 #[cfg(not(any(target_os = "macos", windows)))]
 fn picture_choosers(prompt: &str, start: &Path) -> Vec<Command> {
+    file_choosers(prompt, start, "Pictures", &["png", "jpg", "jpeg", "webp"], "image/png image/jpeg image/webp")
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn audio_choosers(prompt: &str, start: &Path) -> Vec<Command> {
+    let types = AUDIO.map(|t| format!("*.{t}")).join(" ");
+    file_choosers(prompt, start, "Audio", &AUDIO, &format!("Audio ({types})"))
+}
+
+#[cfg(not(any(target_os = "macos", windows)))]
+fn file_choosers(prompt: &str, start: &Path, name: &str, types: &[&str], kde: &str) -> Vec<Command> {
     let dir = format!("{}/", start.display().to_string().trim_end_matches('/'));
     let mut zenity = Command::new("zenity");
     zenity.args(["--file-selection", "--title", prompt, "--filename", &dir]);
-    zenity.arg("--file-filter=Pictures | *.png *.PNG *.jpg *.JPG *.jpeg *.JPEG *.webp *.WEBP");
+    let globs: Vec<String> = types.iter().map(|t| format!("*.{t} *.{}", t.to_uppercase())).collect();
+    zenity.arg(format!("--file-filter={name} | {}", globs.join(" ")));
     let mut kdialog = Command::new("kdialog");
-    kdialog.args(["--getopenfilename", &dir, "image/png image/jpeg image/webp", "--title", prompt]);
+    kdialog.args(["--getopenfilename", &dir, kde, "--title", prompt]);
     vec![zenity, kdialog]
 }
 

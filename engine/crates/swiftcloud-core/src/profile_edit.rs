@@ -131,6 +131,24 @@ impl Profile {
 }
 
 /// The site's rules for a profile URL, in its order and words.
+impl Profile {
+    /// What is wrong with what was changed since `before`: an old address or link that
+    /// today's rules wouldn't take doesn't keep the rest from being saved.
+    pub fn new_problems(&self, before: &Profile) -> Vec<(Field, String)> {
+        let mut v = self.problems();
+        v.retain(|(field, _)| match field {
+            Field::Username => self.username != before.username,
+            Field::Permalink => self.permalink != before.permalink,
+            Field::FirstName => self.first_name != before.first_name,
+            Field::LastName => self.last_name != before.last_name,
+            Field::City => self.city != before.city,
+            Field::Country => self.country_code != before.country_code,
+            Field::Link(i) => !before.links.contains(&self.links[*i]),
+        });
+        v
+    }
+}
+
 pub fn permalink_problem(p: &str) -> Option<&'static str> {
     let edge = |c: Option<char>| matches!(c, Some('_' | '-'));
     if p.is_empty() {
@@ -398,7 +416,7 @@ impl ProfileEditor {
     /// their own, first, as on the site.
     pub fn save(&self, before: &Profile, after: &Profile) -> Result<()> {
         self.signed_in()?;
-        if let Some((_, why)) = after.problems().into_iter().next() {
+        if let Some((_, why)) = after.new_problems(before).into_iter().next() {
             return Err(Error::Message(why));
         }
         if after.permalink.trim() != before.permalink && !self.permalink_free(after.permalink.trim())? {

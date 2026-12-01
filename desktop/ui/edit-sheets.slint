@@ -1,0 +1,471 @@
+// Edit Profile, Upload and Edit Track: what soundcloud.com's own edit forms offer. Rust
+// (src/pages/edit.rs) fills `Edit`, checks what is typed and does the saving.
+import { Theme, Look } from "look.slint";
+import { UText } from "text.slint";
+import { Icon } from "icon.slint";
+import { GlassButton } from "glass.slint";
+import { Artwork } from "track-row.slint";
+import { Switch, LinkButton, Spinner, ProgressBar } from "widgets.slint";
+import { Sheet } from "overlays.slint";
+
+export struct EditLink {
+    title: string,
+    url: string,
+    problem: string,
+}
+
+export global Edit {
+    /// 0 the form, 1 loading, 2 it couldn't be loaded, 3 saving (or uploading).
+    in property <int> phase;
+    /// Why the last thing didn't work; under the form.
+    in property <string> error;
+    /// The error is one soundcloud.com itself can get past: offer its page.
+    in property <bool> elsewhere;
+    /// Something was changed: only Cancel throws it away.
+    in property <bool> dirty;
+    in property <bool> can-save;
+
+    // Profile
+    in-out property <string> username;
+    in-out property <string> permalink;
+    in-out property <string> first-name;
+    in-out property <string> last-name;
+    in-out property <string> city;
+    in-out property <string> country;
+    in-out property <string> bio;
+    in property <[string]> country-matches;
+    in property <[EditLink]> links;
+    in property <string> username-problem;
+    in property <string> permalink-problem;
+    in property <string> first-problem;
+    in property <string> last-problem;
+    in property <string> city-problem;
+    in property <string> country-problem;
+    /// The account is verified and the name is another one now.
+    in property <bool> verified-risk;
+    in property <image> avatar;
+    in property <bool> has-avatar;
+    in property <image> banner;
+    in property <bool> has-banner;
+
+    // Track
+    in property <bool> uploading;
+    in property <string> file;
+    in-out property <string> title;
+    in-out property <string> artist;
+    in-out property <string> genre;
+    in-out property <string> tags;
+    in-out property <string> description;
+    in-out property <string> link;
+    in-out property <bool> private;
+    in-out property <bool> downloads;
+    in-out property <bool> comments;
+    in property <string> track-problem;
+    in property <image> artwork;
+    in property <bool> has-artwork;
+    /// 0…1 of the file sent; the percent.
+    in property <float> progress;
+    in property <string> progress-text;
+
+    /// A field changed.
+    callback edited();
+    /// Link `i`'s title and address.
+    callback link-edited(int, string, string);
+    callback act(string);
+}
+
+component Field inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in property <string> problem;
+    in property <bool> autofocus;
+    in-out property <string> text;
+    callback typed();
+    spacing: 4px;
+    // Fields side by side share the row evenly, whatever is in them.
+    preferred-width: 100px;
+    min-width: 60px;
+    horizontal-stretch: 1;
+    if root.label != "" : UText {
+        text: root.label;
+        style: Theme.callout;
+        color: Theme.secondary;
+    }
+    Rectangle {
+        height: 26px;
+        border-radius: 5px;
+        background: Theme.text-background;
+        border-width: 1px;
+        border-color: root.problem != "" ? Theme.system-red : input.has-focus ? Look.system-accent : Theme.separator;
+        UText {
+            x: 8px;
+            width: parent.width - 16px;
+            visible: input.text == "";
+            text: root.placeholder;
+            style: Theme.body;
+            color: Theme.placeholder-text;
+        }
+        input := TextInput {
+            accessible-role: text-input;
+            accessible-label: root.label != "" ? root.label : root.placeholder;
+            selection-background-color: Look.system-highlight;
+            selection-foreground-color: self.color;
+            x: 8px;
+            width: parent.width - 16px;
+            text <=> root.text;
+            font-size: Theme.body.size;
+            color: Theme.label;
+            vertical-alignment: center;
+            single-line: true;
+            enabled: Edit.phase == 0;
+            edited => { root.typed(); Edit.edited(); }
+            init => { if root.autofocus { self.focus(); } }
+        }
+    }
+    if root.problem != "" : UText {
+        text: root.problem;
+        style: Theme.caption;
+        color: Theme.system-red;
+        wrap: word-wrap;
+    }
+}
+
+/// Several lines of text, scrolling inside the box.
+component TextArea inherits VerticalLayout {
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text;
+    spacing: 4px;
+    UText {
+        text: root.label;
+        style: Theme.callout;
+        color: Theme.secondary;
+    }
+    Rectangle {
+        height: 92px;
+        border-radius: 5px;
+        background: Theme.text-background;
+        border-width: 1px;
+        border-color: input.has-focus ? Look.system-accent : Theme.separator;
+        clip: true;
+        TouchArea { clicked => { input.focus(); } }
+        UText {
+            x: 8px;
+            y: 5px;
+            visible: input.text == "";
+            text: root.placeholder;
+            style: Theme.body;
+            color: Theme.placeholder-text;
+        }
+        view := Flickable {
+            x: 8px;
+            y: 5px;
+            width: parent.width - 16px;
+            height: parent.height - 10px;
+            mouse-drag-pan-enabled: false;
+            content-width: self.width;
+            content-height: max(self.height, input.preferred-height);
+            input := TextInput {
+                accessible-role: text-input;
+                accessible-label: root.label;
+                selection-background-color: Look.system-highlight;
+                selection-foreground-color: self.color;
+                width: view.width;
+                height: max(view.height, self.preferred-height);
+                text <=> root.text;
+                font-size: Theme.body.size;
+                color: Theme.label;
+                single-line: false;
+                wrap: word-wrap;
+                enabled: Edit.phase == 0;
+                edited => { Edit.edited(); }
+                // The line being typed stays in sight.
+                cursor-position-changed(p) => {
+                    if p.y + view.content-y < 0 {
+                        view.content-y = -p.y;
+                    } else if p.y + 18px + view.content-y > view.height {
+                        view.content-y = view.height - p.y - 18px;
+                    }
+                }
+            }
+        }
+    }
+}
+
+component SwitchRow inherits HorizontalLayout {
+    in property <string> label;
+    in-out property <bool> on;
+    height: 28px;
+    UText { text: root.label; style: Theme.body; vertical-alignment: center; }
+    Rectangle { horizontal-stretch: 1; }
+    VerticalLayout {
+        alignment: center;
+        Switch {
+            small: true;
+            tint: Look.system-accent;
+            on <=> root.on;
+            toggled => { Edit.edited(); }
+        }
+    }
+}
+
+/// What went wrong, and the page on soundcloud.com when it can do it instead.
+component Trouble inherits HorizontalLayout {
+    spacing: Theme.space-s;
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 1;
+        UText {
+            text: Edit.error;
+            style: Theme.callout;
+            color: Theme.system-red;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+    if Edit.elsewhere : VerticalLayout {
+        alignment: center;
+        GlassButton {
+            label: "Open SoundCloud";
+            clicked => { Edit.act("website"); }
+        }
+    }
+}
+
+component Waiting inherits Rectangle {
+    in property <string> text;
+    height: 180px;
+    if Edit.phase == 1 : HorizontalLayout {
+        alignment: center;
+        spacing: Theme.space-s;
+        VerticalLayout { alignment: center; Spinner { size: 16px; tint: Theme.secondary; } }
+        UText { text: root.text; style: Theme.body; color: Theme.secondary; }
+    }
+    if Edit.phase == 2 : VerticalLayout {
+        alignment: center;
+        spacing: Theme.space-m;
+        UText { text: Edit.error; style: Theme.body; wrap: word-wrap; horizontal-alignment: center; }
+        HorizontalLayout {
+            alignment: center;
+            spacing: Theme.space-s;
+            GlassButton { label: "Try Again"; clicked => { Edit.act("reload"); } }
+            if Edit.elsewhere : GlassButton { label: "Open SoundCloud"; clicked => { Edit.act("website"); } }
+        }
+    }
+}
+
+component Buttons inherits HorizontalLayout {
+    in property <string> ok: "Save";
+    spacing: Theme.space-s;
+    if Edit.phase == 3 : VerticalLayout { alignment: center; Spinner { size: 16px; tint: Theme.secondary; } }
+    if Edit.phase == 3 : UText { text: "Saving…"; style: Theme.callout; color: Theme.secondary; }
+    Rectangle { horizontal-stretch: 1; }
+    GlassButton {
+        label: "Cancel";
+        enabled: Edit.phase != 3;
+        clicked => { Edit.act("cancel"); }
+    }
+    GlassButton {
+        label: root.ok;
+        prominent: true;
+        tint: Look.system-accent;
+        enabled: Edit.phase == 0 && Edit.can-save;
+        clicked => { Edit.act("save"); }
+    }
+}
+
+export component EditProfileSheet inherits Sheet {
+    card-width: 560px;
+    scrolls: true;
+    UText { text: "Edit Profile"; style: Theme.sheet-title; }
+    if Edit.phase == 1 || Edit.phase == 2 : Waiting { text: "Loading your profile…"; }
+    if Edit.phase == 0 || Edit.phase == 3 : Rectangle {
+        height: 104px + 40px;
+        Rectangle {
+            y: 0;
+            height: 104px;
+            border-radius: Theme.radius-m;
+            clip: true;
+            background: Theme.dark ? @linear-gradient(135deg, #5b5b61 0%, #2b2b30 100%)
+                                   : @linear-gradient(135deg, #d6d6dc 0%, #aeaeb7 100%);
+            if Edit.has-banner : Image {
+                width: 100%;
+                height: 100%;
+                source: Edit.banner;
+                image-fit: cover;
+            }
+        }
+        // Opaque: the stand-in picture lets what is under it through.
+        Rectangle {
+            x: 16px;
+            y: 56px;
+            width: 80px;
+            height: 80px;
+            border-radius: 40px;
+            background: Theme.dark ? #2c3136 : #f5f5f5;
+        }
+        Artwork {
+            x: 16px;
+            y: 56px;
+            width: 80px;
+            height: 80px;
+            radius: 40px;
+            source: Edit.avatar;
+            has-source: Edit.has-avatar;
+            symbol: "person.fill";
+        }
+        HorizontalLayout {
+            x: 112px;
+            y: 112px;
+            width: parent.width - 112px;
+            height: 28px;
+            spacing: Theme.space-m;
+            LinkButton { text: "Change Picture…"; style: Theme.body; clicked => { Edit.act("avatar"); } }
+            if Edit.has-avatar : LinkButton { text: "Remove"; style: Theme.body; clicked => { Edit.act("avatar-remove"); } }
+            Rectangle { horizontal-stretch: 1; }
+            LinkButton { text: "Change Header…"; style: Theme.body; clicked => { Edit.act("banner"); } }
+            if Edit.has-banner : LinkButton { text: "Remove"; style: Theme.body; clicked => { Edit.act("banner-remove"); } }
+        }
+    }
+    if Edit.phase == 0 || Edit.phase == 3 : VerticalLayout {
+        spacing: Theme.space-m;
+        Field {
+            label: "Display name";
+            text <=> Edit.username;
+            problem: Edit.username-problem;
+        }
+        if Edit.verified-risk : UText {
+            text: "Your account is verified. Another display name can cost you the badge.";
+            style: Theme.callout;
+            color: Theme.system-orange;
+            wrap: word-wrap;
+        }
+        Field {
+            label: "Profile URL: soundcloud.com/";
+            text <=> Edit.permalink;
+            problem: Edit.permalink-problem;
+        }
+        HorizontalLayout {
+            spacing: Theme.space-m;
+            Field { label: "First name"; text <=> Edit.first-name; problem: Edit.first-problem; }
+            Field { label: "Last name"; text <=> Edit.last-name; problem: Edit.last-problem; }
+        }
+        HorizontalLayout {
+            spacing: Theme.space-m;
+            Field { label: "City"; text <=> Edit.city; problem: Edit.city-problem; }
+            Field { label: "Country"; placeholder: "Type to search"; text <=> Edit.country; problem: Edit.country-problem; }
+        }
+        if Edit.country-matches.length > 0 : HorizontalLayout {
+            alignment: end;
+            spacing: 6px;
+            for c[i] in Edit.country-matches : GlassButton {
+                regular: true;
+                label: c;
+                clicked => { Edit.act("country:" + c); }
+            }
+        }
+        TextArea { label: "Bio"; placeholder: "Tell the world about yourself"; text <=> Edit.bio; }
+        UText { text: "Your links"; style: Theme.callout; color: Theme.secondary; }
+        for l[i] in Edit.links : HorizontalLayout {
+            spacing: Theme.space-s;
+            address := Field {
+                placeholder: "Web or email address";
+                text: l.url;
+                problem: l.problem;
+                typed => { Edit.link-edited(i, name.text, self.text); }
+            }
+            name := Field {
+                placeholder: "Short title";
+                text: l.title;
+                typed => { Edit.link-edited(i, self.text, address.text); }
+            }
+            VerticalLayout {
+                alignment: start;
+                padding-top: 5px;
+                LinkButton { symbol: "xmark.circle.fill"; style: Theme.body; tint: Theme.secondary; tip: "Remove link"; clicked => { Edit.act("link-remove:" + i); } }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            LinkButton { symbol: "plus"; text: "Add Link"; style: Theme.body; clicked => { Edit.act("link-add"); } }
+        }
+    }
+    if Edit.error != "" && Edit.phase != 2 : Trouble { }
+    Buttons { }
+}
+
+export component EditTrackSheet inherits Sheet {
+    card-width: 560px;
+    scrolls: true;
+    UText { text: Edit.uploading ? "Upload Track" : "Edit Track"; style: Theme.sheet-title; }
+    if Edit.phase == 1 || Edit.phase == 2 : Waiting { text: "Loading the track…"; }
+    if Edit.uploading && Edit.phase == 0 : HorizontalLayout {
+        spacing: Theme.space-m;
+        VerticalLayout {
+            alignment: center;
+            GlassButton { icon: "plus"; label: Edit.file == "" ? "Choose File…" : "Change File…"; clicked => { Edit.act("file"); } }
+        }
+        UText {
+            horizontal-stretch: 1;
+            text: Edit.file == "" ? "WAV, FLAC, AIFF, MP3, AAC, OGG… up to 5 GB" : Edit.file;
+            style: Theme.body;
+            color: Edit.file == "" ? Theme.secondary : Theme.label;
+        }
+    }
+    if Edit.uploading && Edit.phase == 3 : VerticalLayout {
+        spacing: Theme.space-m;
+        padding-top: Theme.space-l;
+        padding-bottom: Theme.space-l;
+        UText { text: Edit.title; style: Theme.headline; }
+        ProgressBar { value: Edit.progress; tint: Theme.accent; }
+        UText { text: Edit.progress-text; style: Theme.callout; color: Theme.secondary; }
+    }
+    if Edit.phase == 0 || (Edit.phase == 3 && !Edit.uploading) : HorizontalLayout {
+        spacing: Theme.space-l;
+        VerticalLayout {
+            spacing: Theme.space-s;
+            alignment: start;
+            Artwork {
+                width: 124px;
+                height: 124px;
+                radius: 8px;
+                source: Edit.artwork;
+                has-source: Edit.has-artwork;
+                symbol: "music.note";
+            }
+            HorizontalLayout {
+                alignment: center;
+                LinkButton { text: "Change Artwork…"; style: Theme.body; clicked => { Edit.act("artwork"); } }
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.space-m;
+            horizontal-stretch: 1;
+            Field { label: "Title"; text <=> Edit.title; problem: Edit.track-problem; }
+            Field { label: "Artist"; placeholder: "Who it is by, if not you"; text <=> Edit.artist; }
+            HorizontalLayout {
+                spacing: Theme.space-m;
+                Field { label: "Genre"; text <=> Edit.genre; }
+                Field { label: "Tags"; placeholder: "Commas between them"; text <=> Edit.tags; }
+            }
+        }
+    }
+    if Edit.phase == 0 || (Edit.phase == 3 && !Edit.uploading) : VerticalLayout {
+        spacing: Theme.space-m;
+        TextArea { label: "Description"; text <=> Edit.description; }
+        Field { label: "Track link"; placeholder: "Made from the title"; text <=> Edit.link; }
+        VerticalLayout {
+            SwitchRow { label: "Private"; on <=> Edit.private; }
+            SwitchRow { label: "Allow downloads"; on <=> Edit.downloads; }
+            SwitchRow { label: "Allow comments"; on <=> Edit.comments; }
+        }
+    }
+    if Edit.error != "" && Edit.phase != 2 : Trouble { }
+    if !(Edit.uploading && Edit.phase == 3) : Buttons { ok: Edit.uploading ? "Upload" : "Save"; }
+    if Edit.uploading && Edit.phase == 3 : HorizontalLayout {
+        spacing: Theme.space-s;
+        Rectangle { horizontal-stretch: 1; }
+        GlassButton { label: "Cancel Upload"; clicked => { Edit.act("stop"); } }
+        GlassButton { label: "Hide"; prominent: true; tint: Look.system-accent; clicked => { Edit.act("hide"); } }
+    }
+}

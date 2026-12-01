@@ -25,6 +25,8 @@
 //! is then pinned (no scrape of soundcloud.com), so the whole network path runs
 //! against the local mock.
 
+pub mod edit;
+
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -56,6 +58,8 @@ use crate::model::{self, LibrarySource};
 
 /// What the workers tell the window.
 pub enum ServiceEvent {
+    /// The edit sheets' (pages/edit.rs).
+    Edit(Box<edit::EditEvent>),
     /// The library after a sync, read back from the database.
     Library(Box<model::Library>),
     Search {

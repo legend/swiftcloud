@@ -277,7 +277,12 @@ impl TrackEditor {
         progress: &mut Progress,
     ) -> Result<Value> {
         let url = format!("{}{path}", self.official.api_base());
+        let account = self.official.connected_account();
         for attempt in 0..2 {
+            // Another account was switched to meanwhile: nothing of this goes there.
+            if self.official.connected_account() != account {
+                return Err(Error::OfficialNotConnected);
+            }
             let access = self.official.access_token(attempt > 0)?;
             let auth = format!("OAuth {access}");
             match self.uploader.send(method, &url, &[("Authorization", &auth)], parts(), progress) {

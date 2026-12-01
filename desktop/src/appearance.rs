@@ -12,7 +12,7 @@
 //! Screenshot and parity runs are handed no settings at all, so nothing here shows in them.
 
 mod color;
-mod picture;
+pub mod picture;
 mod scene;
 
 use std::cell::{Cell, RefCell};

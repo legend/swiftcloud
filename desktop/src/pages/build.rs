@@ -806,7 +806,7 @@ fn search(inner: &mut Inner, st: &State, g: &crate::Pages) -> (PageKind, String)
 /// The banner at `url`, and once it has been drawn, always: the decoded-image memory evicts
 /// the oldest images while others land, and a banner that fell out of it would blink back
 /// to the gradient until it was decoded again.
-fn held_banner(inner: &mut Inner, url: &str) -> (Image, bool) {
+pub(super) fn held_banner(inner: &mut Inner, url: &str) -> (Image, bool) {
     let (image, ready) = crate::art::banner(url);
     if ready {
         inner.banner = Some((url.to_string(), image.clone()));

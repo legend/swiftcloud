@@ -492,6 +492,10 @@ impl Library {
         ids.iter().filter_map(|id| self.track(*id).cloned()).collect()
     }
 
+    pub fn user_mut(&mut self, id: i64) -> Option<&mut User> {
+        self.users.get_mut(*self.index.users.get(&id)?)
+    }
+
     pub fn user(&self, id: i64) -> Option<&User> {
         self.users.get(*self.index.users.get(&id)?)
     }

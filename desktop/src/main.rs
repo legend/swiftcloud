@@ -76,6 +76,8 @@ mod discord;
 #[cfg(target_os = "macos")]
 mod dockmenu;
 mod dropfiles;
+#[cfg(test)]
+mod edit_tests;
 mod engine;
 #[cfg(test)]
 mod eq_drag_tests;

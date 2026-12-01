@@ -40,6 +40,23 @@ pub(super) struct Profile {
     tabs: [Tab; TABS],
 }
 
+impl Profile {
+    pub(super) fn forget_load(&mut self) {
+        self.load.forget();
+    }
+
+    /// The Popular and Tracks lists are asked for again (what they show stays until then).
+    pub(super) fn forget_tracks(&mut self) {
+        self.load.forget();
+        self.tabs[0].paging.forget();
+    }
+
+    pub(super) fn drop_track(&mut self, id: i64) {
+        self.popular.retain(|t| *t != id);
+        self.tabs[0].ids.retain(|t| *t != id);
+    }
+}
+
 /// Followers or followings of a user.
 #[derive(Default)]
 pub(super) struct UserList {

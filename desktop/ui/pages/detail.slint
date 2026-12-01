@@ -572,6 +572,22 @@ component ProfileButtons inherits HorizontalLayout {
             clicked => { Pages.action("follow"); }
         }
     }
+    if Pages.hero.own : VerticalLayout {
+        alignment: center;
+        GlassButton {
+            icon: "pencil";
+            label: "Edit Profile";
+            clicked => { Pages.action("edit-profile"); }
+        }
+    }
+    if Pages.hero.own : VerticalLayout {
+        alignment: center;
+        GlassButton {
+            icon: "plus";
+            label: "Upload";
+            clicked => { Pages.action("upload"); }
+        }
+    }
     VerticalLayout {
         alignment: center;
         MoreMenu {

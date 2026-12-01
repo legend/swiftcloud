@@ -595,6 +595,8 @@ export global Pages {
     callback queue-jump(int);
     callback download(int, string);
     callback sheet-action(string);
+    /// A row's whole menu when its track is the account's own (Edit, Delete); empty otherwise.
+    pure callback own-entries(string, int) -> [string];
     /// Sheets 4 and 5: the text and the Private switch.
     callback dialog-submit(string, bool);
     /// Sheet 6: 0 is New Playlist…, then the choices.

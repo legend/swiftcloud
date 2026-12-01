@@ -147,8 +147,10 @@ export component TrackMenuPopup inherits PopupWindow {
     property <string> repost-entry: root.reposted ? "Remove Repost" : "Repost";
     property <string> download-entry: root.downloaded ? "Remove Download" : "Download";
     property <string> remove-entry: "Remove from “" + root.remove-from + "”";
+    property <[string]> own-entries: Pages.own-entries(root.list, root.index);
     MenuCard {
-        entries: root.local ? ["Play", "Play Next", "Add to Queue", "-", Pages.reveal-label]
+        destructive: root.own-entries.length - 1;
+        entries: root.own-entries.length > 0 ? root.own-entries : root.local ? ["Play", "Play Next", "Add to Queue", "-", Pages.reveal-label]
             : Pages.downloads-enabled
             ? (root.remove-from != ""
                 ? ["Play", "Play Next", "Add to Queue", "Start Station", "-", root.liked ? "Unlike" : "Like", root.repost-entry, "Add to Playlist…", "-", "Go to Track", "Go to Artist", "-", "Copy Link", "Open on SoundCloud", root.downloaded ? Pages.reveal-label : "", "-", root.download-entry, "-", root.remove-entry]
