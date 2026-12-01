@@ -377,6 +377,83 @@ export component EqualizerPage inherits PageScroll {
             }
         }
     }
+    // Not the equalizer's: these work with it off too.
+    Gutter {
+        list: false;
+        padding-top: Theme.space-m;
+        HorizontalLayout {
+            UText { text: "Playback"; style: Theme.headline; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            if Pages.sound.changed : GlassButton {
+                regular: true;
+                label: "Reset";
+                tooltip: "440 Hz, normal speed, no crossfade";
+                clicked => { Pages.sound-act("reset"); }
+            }
+        }
+    }
+    Gutter {
+        list: false;
+        VerticalLayout {
+            spacing: Theme.space-m;
+            Knob {
+                title: "Tuning";
+                value: Pages.sound.hz01;
+                text: Pages.sound.hz;
+                changed(v) => { Pages.sound-slid(0, v); }
+            }
+            HorizontalLayout {
+                padding-left: Theme.pages-eq-label-width + Theme.space-m;
+                spacing: Theme.space-s;
+                for hz in [432, 440, 442] : GlassButton {
+                    regular: true;
+                    label: hz + " Hz";
+                    accent-content: Pages.sound.hz == hz + " Hz";
+                    clicked => { Pages.sound-act("hz:" + hz); }
+                }
+                UText { text: Pages.sound.cents; style: Theme.callout; color: Theme.secondary; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+            }
+            Knob {
+                title: "Speed";
+                value: Pages.sound.speed01;
+                text: Pages.sound.speed;
+                changed(v) => { Pages.sound-slid(1, v); }
+            }
+            HorizontalLayout {
+                padding-left: Theme.pages-eq-label-width + Theme.space-m;
+                spacing: Theme.space-s;
+                for v in ["0.8", "1", "1.25", "1.5"] : GlassButton {
+                    regular: true;
+                    label: v + "×";
+                    accent-content: Pages.sound.speed == v + "×";
+                    clicked => { Pages.sound-act("speed:" + v); }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                UText { text: "Keep pitch"; style: Theme.callout; vertical-alignment: center; }
+                VerticalLayout {
+                    alignment: center;
+                    Switch {
+                        small: true;
+                        on <=> Pages.sound-keep-pitch;
+                        toggled => { Pages.sound-act("pitch"); }
+                    }
+                }
+            }
+            Knob {
+                title: "Crossfade";
+                value: Pages.sound.crossfade01;
+                text: Pages.sound.crossfade;
+                changed(v) => { Pages.sound-slid(2, v); }
+            }
+            UText {
+                text: "Tuning takes songs to be at 440 Hz and moves them to the pitch you choose. Crossfade overlaps a song with the one that follows it; skipping is still instant.";
+                style: Theme.caption;
+                color: Theme.secondary;
+                wrap: word-wrap;
+            }
+        }
+    }
     Gutter {
         list: false;
         UText {

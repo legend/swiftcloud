@@ -22,6 +22,7 @@ mod playlist_covers;
 mod search;
 mod selection;
 mod settings;
+pub(crate) mod sound;
 pub(crate) use settings::platform;
 mod social;
 mod waves;
@@ -85,6 +86,7 @@ pub(crate) struct Inner {
     downloads: Vec<model::DownloadStatus>,
     unavailable: Vec<model::Unavailable>,
     eq: eq::EqState,
+    sound: sound::Sound,
     /// The open confirmation dialog.
     confirm: Option<Confirm>,
     /// What the hero's play button reflects.
@@ -395,6 +397,7 @@ impl Navigator {
                 history: lib.history.clone(),
                 downloads: lib.downloads.active.clone(),
                 unavailable: lib.unavailable.clone(),
+                sound: Default::default(),
                 eq: eq::EqState::new(lib.eq_preset.as_deref(), lib.eq_enabled),
                 confirm: None,
                 banner: None,
@@ -440,9 +443,13 @@ impl Navigator {
         *self.0.show_bar_like.borrow_mut() = Some(Rc::new(show_bar_like));
         let eq = self.0.inner.borrow().eq.active();
         player.set_eq(eq);
-        if let Some(prefs) = self.0.inner.borrow().prefs.clone() {
+        let prefs = self.0.inner.borrow().prefs.clone();
+        if let Some(prefs) = prefs {
             player.set_autoplay(prefs.autoplay());
             player.set_skip_silence(prefs.skip_silence());
+            let sound = prefs.sound().and_then(|t| sound::Sound::from_text(&t)).unwrap_or_default();
+            self.0.inner.borrow_mut().sound = sound;
+            player.set_sound(sound);
         }
         *self.0.player.borrow_mut() = Some(player);
     }
@@ -829,6 +836,9 @@ impl Navigator {
         on!(on_dialog_pick, |nav, i| nav.dialog_pick(i as usize));
         on!(on_autoplay_toggled, |nav, on| nav.autoplay_toggled(on));
         on!(on_skip_silence_toggled, |nav, on| nav.skip_silence_toggled(on));
+        on!(on_sound_slid, |nav, what, v| nav.sound_slid(what, v));
+        on!(on_sound_act, |nav, what| nav.sound_act(&what));
+        self.show_sound();
         on!(ui on_toast_action, |nav| nav.toast_action());
         on!(ui on_sidebar_select, |nav, i| nav.sidebar(i as usize));
         on!(ui on_search, |nav, text| nav.search(&text));

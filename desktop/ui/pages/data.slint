@@ -236,6 +236,19 @@ export struct EqView {
     kinds: [Chip],
 }
 
+/// The Equalizer page's tuning, speed and crossfade (src/pages/sound.rs).
+export struct SoundView {
+    hz: string,
+    hz01: float,
+    cents: string,
+    speed: string,
+    speed01: float,
+    crossfade: string,
+    crossfade01: float,
+    /// Something isn't as it comes.
+    changed: bool,
+}
+
 export struct QueueRow {
     title: string,
     artist: string,
@@ -475,6 +488,11 @@ export global Pages {
     callback autoplay-toggled(bool);
     /// Skip the (often long) digital silence at the start of tracks: the switch in
     /// Settings > Playback. `skip-silence-toggled` saves and applies it.
+    in property <SoundView> sound;
+    in-out property <bool> sound-keep-pitch: true;
+    /// 0 tuning, 1 speed, 2 crossfade; where its slider is.
+    callback sound-slid(int, float);
+    callback sound-act(string);
     in-out property <bool> skip-silence: true;
     callback skip-silence-toggled(bool);
 

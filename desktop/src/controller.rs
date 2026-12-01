@@ -26,6 +26,7 @@ use swiftcloud_core::{Output, Player, PlayerEvent};
 
 use crate::media::{MediaCommand, MediaRepeat, MediaSession, MediaState, MediaStatus, MediaTrack};
 use crate::model;
+use crate::pages::sound::Sound;
 use crate::persist::Persist;
 use crate::playback::{Effect, Repeat, Status, Transport};
 use crate::AppWindow;
@@ -69,6 +70,8 @@ pub trait Backend {
     }
     /// Skip the leading silence of a newly loaded track.
     fn set_skip_silence(&mut self, on: bool);
+    /// Speed, tuning and crossfade. Nothing to do without audio.
+    fn set_sound(&mut self, _sound: Sound) {}
     /// Something the person must hear about (no device, no sound), once, as an error toast.
     fn take_notice(&mut self) -> Option<String> {
         None
@@ -140,6 +143,11 @@ impl Backend for EngineBackend {
 
     fn set_eq(&mut self, preset: Option<EqPreset>) {
         self.player.set_eq(preset);
+    }
+
+    fn set_sound(&mut self, sound: Sound) {
+        self.player.set_tuning(sound.tuning);
+        self.player.set_crossfade(sound.crossfade);
     }
 
     fn set_skip_silence(&mut self, on: bool) {
@@ -366,6 +374,8 @@ pub trait View {
 pub struct Inner {
     pub transport: Transport,
     backend: Box<dyn Backend>,
+    /// What the system's players count on with.
+    speed: f64,
     view: Box<dyn View>,
     ui: slint::Weak<AppWindow>,
     timer: slint::Timer,
@@ -433,6 +443,7 @@ impl Controller {
         let c = Controller(Rc::new(RefCell::new(Inner {
             transport,
             backend,
+            speed: 1.0,
             view,
             ui: ui.as_weak(),
             timer: slint::Timer::default(),
@@ -534,6 +545,15 @@ impl Controller {
     /// The equalizer for the backend (the page's preset, None when off).
     pub fn set_eq(&self, preset: Option<EqPreset>) {
         self.0.borrow_mut().backend.set_eq(preset);
+    }
+
+    /// The Equalizer page's tuning, speed and crossfade.
+    pub fn set_sound(&self, sound: Sound) {
+        let inner = &mut *self.0.borrow_mut();
+        // The system's players count from here on at the new speed.
+        inner.media_seeked |= inner.speed != sound.tuning.speed;
+        inner.speed = sound.tuning.speed;
+        inner.backend.set_sound(sound);
     }
 
     /// Skip the leading silence of newly loaded tracks (Settings > Playback).
@@ -765,6 +785,7 @@ impl Controller {
                     Repeat::All => MediaRepeat::All,
                 },
                 audible: inner.backend.audible(),
+                speed: if inner.backend.audible() { inner.speed } else { 1.0 },
             };
             media.publish(&state, std::mem::take(&mut inner.media_seeked));
         }
