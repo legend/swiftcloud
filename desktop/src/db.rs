@@ -347,6 +347,7 @@ fn read(store: &CacheStore, base: PathBuf) -> swiftcloud_core::cache::CacheResul
                 playlist_title,
                 reason: u.reason.as_str().to_string(),
                 first_seen: swift::iso8601(u.first_seen)[..10].to_string(),
+                restored_at: u.restored_at.map(|at| swift::iso8601(at)[..10].to_string()),
                 downloaded: ready_set.contains(&u.track_id),
             }
         })
@@ -439,7 +440,7 @@ fn read(store: &CacheStore, base: PathBuf) -> swiftcloud_core::cache::CacheResul
         .collect();
     lib.likes_total = cache.likes_total()?;
     lib.likes_synced = likes_synced;
-    lib.unavailable_count = unavailable.len();
+    lib.unavailable_count = unavailable.iter().filter(|u| u.restored_at.is_none()).count();
     lib.downloads_active = offline.iter().filter(|r| r.state.is_unfinished()).count();
     lib.playlists = own.iter().map(|p| playlist(&mut art, p)).collect();
     lib.liked_playlists = liked_sets.iter().map(|p| playlist(&mut art, p)).collect();
@@ -447,6 +448,7 @@ fn read(store: &CacheStore, base: PathBuf) -> swiftcloud_core::cache::CacheResul
     lib.catalog = catalog;
     lib.users = users;
     lib.history = history;
+    lib.local_rows = crate::local_rows::load(store);
     lib.unavailable = unavailable;
     lib.downloads = model::Downloads { total_bytes, ready, active };
     lib.local_files = model::LocalFiles { folders: store.local_folders()?, tracks: local_tracks };

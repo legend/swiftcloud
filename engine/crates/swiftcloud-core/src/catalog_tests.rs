@@ -26,6 +26,7 @@ pub(crate) fn fixture(connected: bool) -> Fixture {
     let client = Arc::new(
         ApiClient::new(Some("tok".into()))
             .with_base_url(s.base())
+            .with_web_base(s.base())
             .with_graphql_url(&s.url("graphql"))
             .with_client_id("cid")
             .with_retry_delay_scale(0.0),

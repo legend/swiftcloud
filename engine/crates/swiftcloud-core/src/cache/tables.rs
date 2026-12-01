@@ -93,6 +93,8 @@ pub struct UnavailableTrack {
     pub reason: UnavailableReason,
     /// When it was first noticed gone (Unix seconds; kept across re-checks).
     pub first_seen: i64,
+    /// When it was noticed back on SoundCloud.
+    pub restored_at: Option<i64>,
     /// Cached details from before it disappeared (None when never cached).
     pub track: Option<CachedTrack>,
 }
@@ -572,7 +574,8 @@ impl CacheStore {
                 "INSERT INTO unavailable_tracks (account_id, track_id, source, source_title, reason, first_seen, last_seen)
                 VALUES (?,?,?,?,?,?,?)
                 ON CONFLICT(account_id, track_id, source) DO UPDATE SET
-                    reason = excluded.reason, source_title = excluded.source_title, last_seen = excluded.last_seen",
+                    reason = excluded.reason, source_title = excluded.source_title,
+                    last_seen = excluded.last_seen, restored_at = NULL",
             )?;
             for id in ids {
                 stmt.execute(params![account, id, source, source_title, reason.as_str(), now, now])?;
@@ -581,24 +584,23 @@ impl CacheStore {
         })
     }
 
-    /// Forgets likes entries that are no longer unavailable (restored or unliked).
-    pub fn keep_unavailable_likes(&self, account: i64, only: &HashSet<i64>) -> CacheResult<()> {
-        let stale: Vec<i64> =
-            self.unavailable_ids(account, "likes", None)?.into_iter().filter(|id| !only.contains(id)).collect();
-        if stale.is_empty() {
-            return Ok(());
-        }
+    /// The tracks are back: their entries stay, with when that was noticed.
+    pub fn mark_restored(&self, account: i64, ids: &[i64], source: &str) -> CacheResult<()> {
+        let now = now_unix();
         self.transaction(|c| {
-            for id in &stale {
+            for id in ids {
                 c.execute(
-                    "DELETE FROM unavailable_tracks WHERE account_id = ? AND track_id = ? AND source = 'likes'",
-                    [account, *id],
+                    "UPDATE unavailable_tracks SET restored_at = ? \
+                     WHERE account_id = ? AND track_id = ? AND source = ? AND restored_at IS NULL",
+                    params![now, account, id, source],
                 )?;
             }
             Ok(())
         })
     }
 
+    /// The tracks that are gone now (a restored one isn't). `Removed` takes those SoundCloud
+    /// withholds too: neither can be listed or played.
     pub fn unavailable_ids(
         &self,
         account: i64,
@@ -606,15 +608,20 @@ impl CacheStore {
         reason: Option<UnavailableReason>,
     ) -> CacheResult<HashSet<i64>> {
         self.with_conn(|c| {
+            let has = super::schema::has_column(c, "unavailable_tracks", "restored_at")?;
+            let here = if has { "AND restored_at IS NULL" } else { "" };
             let ids = match reason {
                 None => ids_query(
                     c,
-                    "SELECT track_id FROM unavailable_tracks WHERE account_id = ? AND source = ?",
+                    &format!("SELECT track_id FROM unavailable_tracks WHERE account_id = ? AND source = ? {here}"),
                     params![account, source],
                 )?,
                 Some(r) => ids_query(
                     c,
-                    "SELECT track_id FROM unavailable_tracks WHERE account_id = ? AND source = ? AND reason = ?",
+                    &format!(
+                        "SELECT track_id FROM unavailable_tracks WHERE account_id = ?1 AND source = ?2 {here} \
+                         AND (reason = ?3 OR (?3 = 'removed' AND reason = 'withheld'))"
+                    ),
                     params![account, source, r.as_str()],
                 )?,
             };
@@ -670,6 +677,7 @@ impl CacheStore {
                     source,
                     reason: r.reason,
                     first_seen: r.first_seen,
+                    restored_at: r.restored_at,
                     track: cached.get(&r.track_id).cloned(),
                 }
             })
@@ -754,11 +762,14 @@ impl CacheStore {
     /// The rows exactly as stored.
     fn raw_unavailable_records(&self, account: i64) -> CacheResult<Vec<UnavailableRecord>> {
         self.with_conn(|c| {
-            let mut stmt = c.prepare(
-                "SELECT u.track_id, u.source, u.source_title, u.reason, u.first_seen, u.last_seen
+            // A library that is only read may be from before the column.
+            let has = super::schema::has_column(c, "unavailable_tracks", "restored_at")?;
+            let restored = if has { "u.restored_at" } else { "NULL" };
+            let mut stmt = c.prepare(&format!(
+                "SELECT u.track_id, u.source, u.source_title, u.reason, u.first_seen, u.last_seen, {restored}
                  FROM unavailable_tracks u LEFT JOIN like_index l ON l.track_id = u.track_id
                  WHERE u.account_id = ? ORDER BY u.first_seen DESC, COALESCE(l.position, 1e9), u.track_id",
-            )?;
+            ))?;
             let mut rows = stmt.query([account])?;
             let mut out = Vec::new();
             while let Some(r) = rows.next()? {
@@ -776,6 +787,7 @@ impl CacheStore {
                         .unwrap_or(UnavailableReason::Removed),
                     first_seen,
                     last_seen: int(col(r, 5)?).unwrap_or(first_seen),
+                    restored_at: int(col(r, 6)?),
                 });
             }
             Ok(out)

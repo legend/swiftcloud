@@ -295,7 +295,10 @@ fn populate(c: &Connection) {
 fn schema_is_swifts() {
     let s = Scratch::new("schema");
     let swift_path = s.0.join("swift.sqlite");
-    drop(swift_db(&swift_path, true));
+    // The one column of our own (the classic app names its columns, so it doesn't mind).
+    let swift = swift_db(&swift_path, true);
+    swift.execute_batch(super::schema::RESTORED_COLUMN).unwrap();
+    drop(swift);
     let rust_path = s.db();
     let store = CacheStore::open(&rust_path).unwrap();
     assert_eq!(master(&rust_path), master(&swift_path), "sqlite_master differs from a Swift-created file");
@@ -618,7 +621,7 @@ fn writes_rows_swift_can_decode() {
         .unwrap();
     assert_eq!((first, last, reason.as_str()), (100, 200, "blocked"));
     store.note_unavailable_at(ACCOUNT, &[2], "likes", None, UnavailableReason::Removed, 300).unwrap();
-    store.keep_unavailable_likes(ACCOUNT, &HashSet::from([2])).unwrap();
+    store.mark_restored(ACCOUNT, &[3], "likes").unwrap();
     assert_eq!(store.unavailable_ids(ACCOUNT, "likes", None).unwrap(), HashSet::from([2]));
 
     // Downloads lifecycle as OfflineManager writes it.

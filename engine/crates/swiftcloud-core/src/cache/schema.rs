@@ -47,6 +47,9 @@ pub const UNAVAILABLE_TABLES: [&str; 2] = [
 /// column; on newer ones this fails with "duplicate column" and is ignored).
 pub const OFFLINE_MESSAGE_COLUMN: &str = "ALTER TABLE offline_tracks ADD COLUMN message TEXT";
 
+/// When a track that was gone came back. Nothing is deleted for it: the row says both.
+pub const RESTORED_COLUMN: &str = "ALTER TABLE unavailable_tracks ADD COLUMN restored_at INTEGER";
+
 /// Every table and index, created if missing; then the `message` column.
 pub fn create(conn: &Connection) -> rusqlite::Result<()> {
     for sql in TABLES.iter().chain(UNAVAILABLE_TABLES.iter()) {
@@ -54,6 +57,9 @@ pub fn create(conn: &Connection) -> rusqlite::Result<()> {
     }
     if !has_column(conn, "offline_tracks", "message")? {
         conn.execute_batch(OFFLINE_MESSAGE_COLUMN)?;
+    }
+    if !has_column(conn, "unavailable_tracks", "restored_at")? {
+        conn.execute_batch(RESTORED_COLUMN)?;
     }
     Ok(())
 }

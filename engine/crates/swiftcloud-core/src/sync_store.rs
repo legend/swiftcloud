@@ -31,6 +31,9 @@ pub enum UnavailableReason {
     Removed,
     /// Still listed but `policy: BLOCK` (rights holder or region).
     Blocked,
+    /// A 404 too, but soundcloud.com's embed service still knows it: blocked, not deleted.
+    /// (The classic app reads it as removed.)
+    Withheld,
 }
 
 impl UnavailableReason {
@@ -38,6 +41,7 @@ impl UnavailableReason {
         match self {
             Self::Removed => "removed",
             Self::Blocked => "blocked",
+            Self::Withheld => "withheld",
         }
     }
 
@@ -46,6 +50,7 @@ impl UnavailableReason {
         match s {
             "removed" => Some(Self::Removed),
             "blocked" => Some(Self::Blocked),
+            "withheld" => Some(Self::Withheld),
             _ => None,
         }
     }
@@ -61,6 +66,8 @@ pub struct UnavailableRecord {
     /// When it was first noticed gone (kept across re-confirmations).
     pub first_seen: i64,
     pub last_seen: i64,
+    /// When it was noticed back on SoundCloud; gone again, it is none.
+    pub restored_at: Option<i64>,
 }
 
 /// An id that dropped out of a playlist's cached track list, waiting for a check.
@@ -128,8 +135,9 @@ pub trait SyncStore: Send + Sync {
         source_title: Option<&str>,
         reason: UnavailableReason,
     );
-    /// Forget `likes` entries not in `only` (restored or unliked).
-    fn keep_unavailable_likes(&self, account: i64, only: &HashSet<i64>);
+    /// The tracks are back: their entries stay, with when that was noticed.
+    fn mark_restored(&self, account: i64, ids: &[i64], source: &str);
+    /// Those gone now (not the restored). `Removed` takes the withheld ones too.
     fn unavailable_ids(&self, account: i64, source: &str, reason: Option<UnavailableReason>) -> HashSet<i64>;
     /// Newest first.
     fn unavailable(&self, account: i64) -> Vec<UnavailableRecord>;
@@ -317,19 +325,23 @@ impl SyncStore for MemoryStore {
                 reason,
                 first_seen: now,
                 last_seen: now,
+                restored_at: None,
             });
             e.reason = reason;
             e.source_title = source_title.map(str::to_string);
             e.last_seen = now;
+            e.restored_at = None;
         }
     }
 
-    fn keep_unavailable_likes(&self, account: i64, only: &HashSet<i64>) {
-        self.inner
-            .lock()
-            .unwrap()
-            .unavailable
-            .retain(|(a, id, source), _| *a != account || source != "likes" || only.contains(id));
+    fn mark_restored(&self, account: i64, ids: &[i64], source: &str) {
+        let now = now_secs();
+        let mut st = self.inner.lock().unwrap();
+        for &id in ids {
+            if let Some(r) = st.unavailable.get_mut(&(account, id, source.to_string())) {
+                r.restored_at.get_or_insert(now);
+            }
+        }
     }
 
     fn unavailable_ids(&self, account: i64, source: &str, reason: Option<UnavailableReason>) -> HashSet<i64> {
@@ -338,7 +350,11 @@ impl SyncStore for MemoryStore {
             .unwrap()
             .unavailable
             .iter()
-            .filter(|((a, _, s), r)| *a == account && s == source && reason.is_none_or(|x| x == r.reason))
+            .filter(|((a, _, s), r)| *a == account && s == source && r.restored_at.is_none())
+            .filter(|(_, r)| {
+                let withheld = r.reason == UnavailableReason::Withheld;
+                reason.is_none_or(|x| x == r.reason || (x == UnavailableReason::Removed && withheld))
+            })
             .map(|((_, id, _), _)| *id)
             .collect()
     }
@@ -406,8 +422,19 @@ mod tests {
         s.note_unavailable(1, &[5], "likes", None, UnavailableReason::Blocked);
         let r = s.unavailable(1).into_iter().find(|r| r.track_id == 5).unwrap();
         assert_eq!((r.first_seen, r.reason), (first, UnavailableReason::Blocked));
-        s.keep_unavailable_likes(1, &HashSet::from([5]));
+        // Back: nothing is forgotten, it only isn't gone.
+        s.mark_restored(1, &[6], "likes");
         assert_eq!(s.unavailable_ids(1, "likes", None), HashSet::from([5]));
+        let back = |s: &dyn SyncStore| s.unavailable(1).into_iter().find(|r| r.track_id == 6).unwrap();
+        let r = back(&*s);
+        assert!(r.restored_at.is_some() && r.first_seen == first);
+        s.mark_restored(1, &[6], "likes");
+        assert_eq!(back(&*s), r, "the first time it was noticed");
+        // Gone again.
+        s.note_unavailable(1, &[6], "likes", None, UnavailableReason::Withheld);
+        let r = back(&*s);
+        assert!(r.restored_at.is_none() && r.first_seen == first && r.reason == UnavailableReason::Withheld);
+        assert!(s.unavailable_ids(1, "likes", Some(UnavailableReason::Removed)).contains(&6));
     }
 
     mod on_cache {

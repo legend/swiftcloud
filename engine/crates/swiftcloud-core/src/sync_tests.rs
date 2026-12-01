@@ -90,19 +90,62 @@ fn first_load_runs_a_full_sync_and_records_removed_likes() {
     assert!(lib.last_synced_at().is_some() && lib.last_error().is_none());
 }
 
-/// A like list that can't carry taken-down tracks (the official api's) only ever adds
-/// records: a saved removed track that isn't in it is kept, not forgotten as unliked.
+/// A check never forgets a track: not one that was unliked elsewhere, not one a list can't
+/// carry. Only the person dismisses it.
 #[test]
-fn an_incomplete_like_list_never_forgets_a_removed_track() {
+fn a_check_never_forgets_a_removed_track() {
     let f = fixture(false);
     let (un, _lib) = likes(&f);
     f.store.note_unavailable(ME, &[2], "likes", None, UnavailableReason::Removed);
     let none = Availability { available: Vec::new(), missing: Vec::new() };
-    un.record_likes(&[1, 3], &none, false);
-    assert_eq!(un.entries().iter().map(|e| e.record.track_id).collect::<Vec<_>>(), [2], "kept");
-    // The api-v2 list does carry them: absent there, the track really was unliked.
-    un.record_likes(&[1, 3], &none, true);
-    assert!(un.entries().is_empty());
+    un.record_likes(&[1, 3], &none);
+    assert_eq!(un.entries().iter().map(|e| e.record.track_id).collect::<Vec<_>>(), [2]);
+    assert!(un.entries()[0].record.restored_at.is_none(), "nothing was said of it");
+}
+
+/// 404 is all the api says: the embed service tells what is withheld from what is gone, and
+/// its details are kept.
+#[test]
+fn the_embed_service_tells_withheld_from_gone() {
+    let f = fixture(false);
+    serve_like_ids(&f.s, vec![4, 3, 2, 1]);
+    serve_tracks(&f.s, [1]);
+    for id in [2, 3, 4] {
+        f.s.on("GET", &format!("tracks/{id}"), |_| Reply::status_json(404, json!({})));
+    }
+    f.s.on("GET", "oembed", |r| {
+        assert!(r.header("authorization").is_none(), "no login goes there");
+        match r.query.iter().find(|q| q.0 == "url").map(|q| q.1.as_str()).unwrap_or_default() {
+            u if u.ends_with("/2") => Reply::json(json!({"title": "Song by X by Band", "author_name": "Band",
+                "thumbnail_url": "https://i1.sndcdn.com/artworks-9-t500x500.jpg"})),
+            u if u.ends_with("/3") => Reply::status_json(404, json!({})),
+            _ => Reply::status_json(503, json!({})),
+        }
+    });
+    let (un, lib) = likes(&f);
+    lib.sync();
+    let reason = |id: i64| un.entries().iter().find(|e| e.record.track_id == id).map(|e| e.record.reason);
+    assert_eq!(reason(2), Some(UnavailableReason::Withheld));
+    assert_eq!(reason(3), Some(UnavailableReason::Removed));
+    assert_eq!(reason(4), Some(UnavailableReason::Removed), "no answer proves nothing");
+    let t = f.store.track(2).unwrap();
+    assert_eq!((t.track.title.as_str(), t.user.unwrap().username.as_str()), ("Song by X", "Band"));
+    assert_eq!(lib.tracks().len(), 1, "neither can be listed");
+    let asked = f.s.count("GET", "/oembed");
+    lib.sync();
+    assert_eq!(f.s.count("GET", "/oembed"), asked + 1, "only the one that didn't answer is asked again");
+}
+
+#[test]
+fn a_playlists_track_that_returns_is_marked() {
+    let f = fixture(false);
+    f.store.note_unavailable(ME, &[2, 3], "playlist:30", Some("Road"), UnavailableReason::Removed);
+    serve_tracks(&f.s, [2]);
+    f.s.on("GET", "tracks/3", |_| Reply::status_json(404, json!({})));
+    let un = UnavailableLibrary::new(f.catalog.clone(), fixed_account(Some(ME)));
+    un.check_playlist_drops().unwrap();
+    let back = |id: i64| un.entries().iter().find(|e| e.record.track_id == id).unwrap().record.restored_at.is_some();
+    assert!(back(2) && !back(3) && un.entries().len() == 2);
 }
 
 #[test]
@@ -118,10 +161,12 @@ fn first_seen_survives_later_syncs_and_restored_tracks_drop_out() {
     f.store.note_unavailable(ME, &[2], "likes", None, UnavailableReason::Removed);
     lib.sync();
     assert_eq!(un.entries()[0].record.first_seen, first);
-    // Restored on SoundCloud: the entry goes away and the track lists again.
+    // Back on SoundCloud: the track lists again, and the entry keeps both dates.
     serve_tracks(&f.s, [1, 2, 3]);
     lib.sync();
-    assert!(un.entries().is_empty());
+    let e = un.entries();
+    assert_eq!((e.len(), e[0].record.first_seen), (1, first));
+    assert!(e[0].record.restored_at.is_some());
     assert_eq!(lib.tracks().len(), 3);
 }
 

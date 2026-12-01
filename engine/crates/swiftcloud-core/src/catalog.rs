@@ -725,6 +725,27 @@ impl Catalog {
         Ok(Availability { available: found, missing })
     }
 
+    /// What soundcloud.com's embed service (public: no login goes with it) knows of tracks the
+    /// api doesn't serve.
+    pub fn embeds(&self, ids: &[i64]) -> Vec<(i64, Embed)> {
+        const IN_FLIGHT: usize = 3;
+        parallel(ids, IN_FLIGHT, |&id| Ok((id, self.embed(id)))).unwrap_or_default()
+    }
+
+    fn embed(&self, id: i64) -> Embed {
+        let url = format!("https://api.soundcloud.com/tracks/{id}");
+        let Some(site) = self.client.web_base() else { return Embed::Unknown };
+        let sent = self.client.agent().get(&format!("{site}oembed"));
+        match sent.query("format", "json").query("url", &url).call() {
+            Ok(r) => match crate::api::read_json(Ok(r)).ok().and_then(|j| embedded(id, &j)) {
+                Some(t) => Embed::There(Box::new(t)),
+                None => Embed::Unknown,
+            },
+            Err(ureq::Error::Status(404, _)) => Embed::Gone,
+            Err(_) => Embed::Unknown,
+        }
+    }
+
     // MARK: Paging helpers
 
     fn track_page(&self, path: &str, query: &[(&str, &str)], next: Option<&str>) -> Result<Page<TrackInfo>> {
@@ -745,6 +766,27 @@ impl Catalog {
     pub fn raw(&self, path: &str, query: &[(&str, &str)]) -> Result<Value> {
         self.client.get(path, query)
     }
+}
+
+/// The embed service's answer for a track.
+pub enum Embed {
+    /// It is still there, with what is known of it: the api withholds it.
+    There(Box<TrackInfo>),
+    Gone,
+    /// No answer, or none that says anything.
+    Unknown,
+}
+
+/// The track of an oEmbed answer ("Title by Artist").
+fn embedded(id: i64, j: &Value) -> Option<TrackInfo> {
+    let artist = j["author_name"].as_str().unwrap_or("").trim();
+    let full = j["title"].as_str()?.trim();
+    let title = full.strip_suffix(&format!(" by {artist}")).unwrap_or(full);
+    let cover = j["thumbnail_url"].as_str().filter(|u| u.contains("sndcdn.com") && !u.contains("placeholder"));
+    TrackInfo::from_json(&serde_json::json!({
+        "id": id, "title": title, "artwork_url": cover, "duration": 0, "policy": "BLOCK",
+        "permalink_url": null, "user": {"id": 0, "username": artist},
+    }))
 }
 
 /// Runs `f` over `items` on up to `workers` threads (Swift's task groups with a fixed

@@ -312,8 +312,8 @@ impl SyncStore for CacheStore {
         logged("note unavailable", CacheStore::note_unavailable(self, account, ids, source, source_title, reason));
     }
 
-    fn keep_unavailable_likes(&self, account: i64, only: &HashSet<i64>) {
-        logged("keep unavailable likes", CacheStore::keep_unavailable_likes(self, account, only));
+    fn mark_restored(&self, account: i64, ids: &[i64], source: &str) {
+        logged("mark restored", CacheStore::mark_restored(self, account, ids, source));
     }
 
     fn unavailable_ids(&self, account: i64, source: &str, reason: Option<UnavailableReason>) -> HashSet<i64> {

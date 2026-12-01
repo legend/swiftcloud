@@ -220,7 +220,7 @@ impl<'a> Library<'a> {
         Ok(LibraryCounts {
             likes: self.likes_total()?,
             likes_listed: self.liked_cached_tracks()?.len(),
-            unavailable: self.unavailable()?.len(),
+            unavailable: self.unavailable()?.iter().filter(|u| u.restored_at.is_none()).count(),
             own_playlists: own,
             liked_playlists: liked,
             downloads_ready: offline.iter().filter(|r| r.state == OfflineState::Ready).count(),
