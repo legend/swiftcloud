@@ -36,10 +36,13 @@ fn field(r: &Recorded, name: &str) -> Option<String> {
     Some(value[..value.find("\r\n--")?].to_string())
 }
 
+/// Quotes have to be escaped in the form; Windows has no files with them.
+const AUDIO_NAME: &str = if cfg!(windows) { "My Song.mp3" } else { "My \"Song\".mp3" };
+
 fn audio(tag: &str, bytes: &[u8]) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("swiftcloud-upload-{tag}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let p = dir.join("My \"Song\".mp3");
+    let p = dir.join(AUDIO_NAME);
     std::fs::write(&p, bytes).unwrap();
     p
 }
@@ -114,7 +117,10 @@ fn an_upload_streams_the_file_and_says_how_far() {
     assert_eq!(field(&w, "track[artwork_data]").as_deref(), Some("art"));
     assert!(!text(&w).contains("track[permalink]") && !text(&w).contains("track[artist]"), "empty ones aren't sent");
     assert!(w.body.windows(bytes.len()).any(|p| p == bytes), "the file, byte for byte");
-    assert!(text(&w).contains("filename=\"My 'Song'.mp3\""), "the name can't break out of its header");
+    assert!(
+        text(&w).contains(&format!("filename=\"{}\"", AUDIO_NAME.replace('"', "'"))),
+        "the name can't break out of its header"
+    );
     assert_eq!(w.header("content-length").unwrap().parse::<usize>().unwrap(), w.body.len());
     assert!(seen.windows(2).all(|p| p[0].0 <= p[1].0) && seen.last().unwrap().0 as usize == w.body.len());
 }
@@ -158,7 +164,7 @@ fn a_redirect_takes_neither_the_file_nor_the_login_along() {
 #[test]
 fn files_soundcloud_doesnt_take_are_refused_here() {
     let p = audio("ok", b"x");
-    assert_eq!(check_audio(&p).unwrap(), "My \"Song\"");
+    assert_eq!(check_audio(&p).unwrap(), AUDIO_NAME.trim_end_matches(".mp3"));
     assert!(check_audio(&p.with_extension("txt")).is_err());
     assert!(check_audio(&p.with_file_name("gone.mp3")).is_err());
     assert!(check_audio(&audio("empty", b"")).is_err());
