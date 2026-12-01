@@ -596,3 +596,36 @@ fn local_files_are_listed_after_a_playlists_own_tracks() {
     assert!(entries.contains(&"Add to Playlist…".to_string()), "{entries:?}");
     assert!(entries.iter().any(|e| e.starts_with("Remove from")), "{entries:?}");
 }
+
+#[test]
+fn unavailables_all_lists_everything_and_its_menus_are_the_rows_own() {
+    let (ui, nav, state) = window();
+    let pages = ui.global::<Pages>();
+    let gone = |id: i64, playlist: Option<i64>, updated| crate::model::Unavailable {
+        track_id: id,
+        playlist,
+        playlist_title: playlist.map(|p| format!("P{p}")),
+        first_seen: "2026-01-01".into(),
+        reason: "removed".into(),
+        updated,
+        ..Default::default()
+    };
+    // More than a thousand: the menus' numbers run on past a group's.
+    let many: Vec<_> = (0..1500).map(|i| gone(10_000 + i, (i % 2 == 1).then_some(5), i)).collect();
+    nav.set_unavailable(many);
+    let _ = state;
+    nav.open_launch("unavailable");
+    settle();
+    let title = |i: usize| pages.get_unavailable().row_data(i).unwrap();
+    assert!(title(0).header && title(0).title.starts_with("Liked Tracks"));
+    pages.invoke_chip(1);
+    settle();
+    assert_eq!((title(0).title.as_str(), pages.get_unavailable().row_count()), ("All · 1500", 1501));
+    assert!(title(1).subtitle.contains("P5") && title(1).subtitle.ends_with("id 11499"), "{}", title(1).subtitle);
+    assert!(title(2).subtitle.contains("Liked Tracks"));
+    let row = title(1401);
+    assert_eq!(nav.unavailable_at(row.group as usize, row.index as usize), Some(11_499 - 1400));
+    pages.invoke_chip(0);
+    settle();
+    assert!(title(0).title.starts_with("Liked Tracks"));
+}

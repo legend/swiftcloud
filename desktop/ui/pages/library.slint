@@ -492,6 +492,13 @@ export component UnavailablePage inherits PageScroll {
         LibHeader {
             title: Pages.title;
             subtitle: Pages.subtitle;
+            if Pages.unavailable.length > 0 : VerticalLayout {
+                alignment: center;
+                TabChips {
+                    chips: Pages.chips;
+                    picked(i) => { Pages.chip(i); }
+                }
+            }
             if Pages.unavailable-removable : GlassButton {
                 icon: "trash";
                 label: Pages.unavailable-removing ? "Removing…" : "Remove All…";

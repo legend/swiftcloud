@@ -85,6 +85,8 @@ pub(crate) struct Inner {
     history: Vec<i64>,
     downloads: Vec<model::DownloadStatus>,
     unavailable: Vec<model::Unavailable>,
+    /// Unavailable shows everything, newest change first (else by list).
+    unavailable_all: bool,
     eq: eq::EqState,
     sound: sound::Sound,
     /// It changed since it was last written.
@@ -403,6 +405,7 @@ impl Navigator {
                 history: lib.history.clone(),
                 downloads: lib.downloads.active.clone(),
                 unavailable: lib.unavailable.clone(),
+                unavailable_all: false,
                 sound: Default::default(),
                 sound_unsaved: false,
                 edit_sent: None,
@@ -1689,6 +1692,7 @@ impl Navigator {
             match kind {
                 Some(PageKind::Profile | PageKind::User) => inner.profile_tab = Some(i),
                 Some(PageKind::Playlists | PageKind::Albums) => inner.playlists_filter = i,
+                Some(PageKind::Unavailable) => inner.unavailable_all = i == 1,
                 Some(PageKind::Search) => inner.search_scope = i,
                 Some(PageKind::Charts) => {
                     let st = self.0.state.borrow();
@@ -1785,13 +1789,31 @@ impl Navigator {
         self.show();
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_unavailable(&self, entries: Vec<model::Unavailable>) {
+        self.0.inner.borrow_mut().unavailable = entries;
+    }
+
+    /// The track of a line's menu (its numbers as the page sends them).
+    #[cfg(test)]
+    pub(crate) fn unavailable_at(&self, group: usize, index: usize) -> Option<i64> {
+        let sent = group * 1000 + index;
+        let i = self.unavailable_index(sent / 1000, sent % 1000)?;
+        Some(self.0.inner.borrow().unavailable[i].track_id)
+    }
+
+    /// The entry of a line, by its group and place.
+    fn unavailable_index(&self, group: usize, row: usize) -> Option<usize> {
+        let inner = self.0.inner.borrow();
+        match inner.unavailable_all {
+            // One group, however long: the number is the place in it.
+            true => build::unavailable_newest(&inner.unavailable).get(group * 1000 + row).copied(),
+            false => build::unavailable_groups(&inner.unavailable).get(group).and_then(|g| g.get(row).copied()),
+        }
+    }
+
     fn unavailable_menu(&self, group: usize, row: usize, entry: i32) {
-        // Groups in UnavailablePage order: likes first, then playlists by title.
-        let target = {
-            let inner = self.0.inner.borrow();
-            build::unavailable_groups(&inner.unavailable).get(group).and_then(|g| g.get(row).copied())
-        };
-        let Some(index) = target else { return };
+        let Some(index) = self.unavailable_index(group, row) else { return };
         let (known, playlist, title) = {
             let inner = self.0.inner.borrow();
             let e = &inner.unavailable[index];
