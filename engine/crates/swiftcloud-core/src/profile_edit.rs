@@ -364,8 +364,8 @@ pub fn network_of(url: &str) -> &'static str {
     known.iter().find(|(_, d)| on(d)).map_or("personal", |(n, _)| *n)
 }
 
-/// SoundCloud said yes and did nothing: its own page may still do it.
-pub const DROPPED: &str = "SoundCloud accepted the changes but didn't apply them. Its website may.";
+/// SoundCloud said yes and shows nothing of it: it may be dropped, or appear much later.
+pub const NOT_SHOWN: &str = "SoundCloud accepted the changes but doesn't show them yet. They may still appear later.";
 
 /// How often a save is looked for before it counts as dropped.
 const CHECKS: usize = 6;
@@ -455,7 +455,7 @@ impl ProfileEditor {
                 return Ok(());
             }
         }
-        Err(Error::Message(DROPPED.into()))
+        Err(Error::Message(NOT_SHOWN.into()))
     }
 
     fn links_json(&self, before: &Profile, p: &Profile) -> Value {

@@ -146,7 +146,16 @@ fn a_profile_is_saved_whole_or_says_what_is_missing() {
     assert!(ElementHandle::find_by_accessible_label(&ui, "Open SoundCloud").next().is_some());
     assert_eq!(state.borrow().lib.user(ME).unwrap().username, "me");
 
-    post(&nav, EditEvent::ProfileSaved(Saved { details: true, avatar: true, banner: false, error: Some(failure) }));
+    post(
+        &nav,
+        EditEvent::ProfileSaved(Saved {
+            details: true,
+            avatar: true,
+            banner: false,
+            error: Some(failure.clone()),
+            ..Default::default()
+        }),
+    );
     assert!(g.get_error().starts_with("The header image wasn't saved"));
     let user = state.borrow().lib.user(ME).cloned().unwrap();
     assert_eq!((user.username.as_str(), user.location.as_deref()), ("renamed", Some("France")));
@@ -154,9 +163,96 @@ fn a_profile_is_saved_whole_or_says_what_is_missing() {
     g.set_city("Nice".into());
     g.invoke_edited();
     assert!(g.get_can_save());
-    post(&nav, EditEvent::ProfileSaved(Saved { details: true, avatar: true, banner: true, error: None }));
+    post(&nav, EditEvent::ProfileSaved(Saved { details: true, avatar: true, banner: true, ..Default::default() }));
     assert_eq!(pages.get_sheet(), 0);
     assert_eq!(state.borrow().lib.user(ME).unwrap().location.as_deref(), Some("Nice, France"));
+}
+
+#[test]
+fn a_save_that_does_not_show_yet_is_a_note_that_keeps_the_form() {
+    let (ui, nav, state) = window();
+    nav.open_launch("edit-profile");
+    settle();
+    let (g, pages) = (ui.global::<Edit>(), ui.global::<Pages>());
+    g.set_city("Nice".into());
+    g.invoke_edited();
+    let note = Failure { text: "Not yet.".into(), elsewhere: true };
+    let saved = Saved { pending: true, avatar: true, banner: true, error: Some(note), ..Default::default() };
+    post(&nav, EditEvent::ProfileSaved(saved));
+    assert!(g.get_pending() && g.get_elsewhere() && g.get_dirty());
+    assert_eq!((pages.get_sheet(), g.get_error().as_str(), g.get_city().as_str()), (7, "Not yet.", "Nice"));
+    assert_eq!(state.borrow().lib.user(ME).unwrap().location.as_deref(), Some("Lyon, France"));
+    g.invoke_edited();
+    assert!(!g.get_pending() && !g.get_elsewhere(), "typing on clears it");
+    post(
+        &nav,
+        EditEvent::ProfileSaved(Saved {
+            pending: true,
+            error: Some(Failure { text: "x".into(), elsewhere: true }),
+            ..Default::default()
+        }),
+    );
+    press(&ui, "Close");
+    assert_eq!(pages.get_sheet(), 0);
+}
+
+#[test]
+fn the_buttons_stay_in_a_short_window_and_the_pictures_are_buttons() {
+    let (ui, nav, _state) = window();
+    ui.window().set_size(slint::LogicalSize::new(900.0, 500.0));
+    nav.open_launch("edit-profile");
+    settle();
+    let save = ElementHandle::find_by_accessible_label(&ui, "Save").next().unwrap();
+    assert!(save.absolute_position().y + save.size().height < 500.0, "{:?}", save.absolute_position());
+    for what in ["Change header image", "Change profile picture"] {
+        assert!(ElementHandle::find_by_accessible_label(&ui, what).next().is_some());
+    }
+    // Nothing is taken out of a form that is being saved.
+    let g = ui.global::<Edit>();
+    let links = g.get_links().row_count();
+    g.set_phase(3);
+    g.invoke_act("link-remove:0".into());
+    assert_eq!(g.get_links().row_count(), links);
+}
+
+#[test]
+fn the_country_list_is_worked_by_keys() {
+    let (ui, nav, _state) = window();
+    nav.open_launch("edit-profile");
+    settle();
+    let g = ui.global::<Edit>();
+    let key = |k: SharedString| {
+        ui.window().dispatch_event(slint::platform::WindowEvent::KeyPressed { text: k.clone() });
+        ui.window().dispatch_event(slint::platform::WindowEvent::KeyReleased { text: k });
+        settle();
+    };
+    g.set_country("".into());
+    // The caption has the same label.
+    let field = ElementHandle::find_by_accessible_label(&ui, "Country")
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::TextInput))
+        .unwrap();
+    let at = field.absolute_position();
+    let at = slint::LogicalPosition::new(at.x + 10.0, at.y + 8.0);
+    let button = slint::platform::PointerEventButton::Left;
+    ui.window().dispatch_event(slint::platform::WindowEvent::PointerPressed { position: at, button });
+    ui.window().dispatch_event(slint::platform::WindowEvent::PointerReleased { position: at, button });
+    settle();
+    for c in ["i", "r"] {
+        key(c.into());
+    }
+    let second = g.get_country_matches().row_data(1).expect("several");
+    assert!(ElementHandle::find_by_accessible_label(&ui, &second).next().is_some(), "the list shows");
+    key(slint::platform::Key::DownArrow.into());
+    key(slint::platform::Key::Return.into());
+    assert_eq!(g.get_country(), second);
+    assert!(g.get_can_save() && g.get_country_matches().row_count() == 0);
+
+    g.set_country("germ".into());
+    g.invoke_edited();
+    settle();
+    key(slint::platform::Key::Escape.into());
+    assert_eq!(g.get_country_matches().row_count(), 0);
+    assert!(g.get_error().is_empty() && ui.global::<Pages>().get_sheet() == 7, "Escape only closed the list");
 }
 
 #[test]

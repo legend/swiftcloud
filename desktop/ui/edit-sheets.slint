@@ -6,7 +6,7 @@ import { Icon } from "icon.slint";
 import { GlassButton } from "glass.slint";
 import { Artwork } from "track-row.slint";
 import { Switch, LinkButton, Spinner, ProgressBar } from "widgets.slint";
-import { Sheet } from "overlays.slint";
+import { SheetMotion } from "overlays.slint";
 
 export struct EditLink {
     title: string,
@@ -21,6 +21,8 @@ export global Edit {
     in property <string> error;
     /// The error is one soundcloud.com itself can get past: offer its page.
     in property <bool> elsewhere;
+    /// The details were accepted but don't show yet: a note, not an error.
+    in property <bool> pending;
     /// Something was changed: only Cancel throws it away.
     in property <bool> dirty;
     in property <bool> can-save;
@@ -78,7 +80,11 @@ component Field inherits VerticalLayout {
     in property <string> label;
     in property <string> placeholder;
     in property <string> problem;
-    in property <bool> autofocus;
+    /// Fixed text in front of what is typed.
+    in property <string> prefix;
+    out property <bool> focused: input.has-focus;
+    /// A key before the input gets it; true: it was used.
+    callback key(string) -> bool;
     in-out property <string> text;
     callback typed();
     spacing: 4px;
@@ -97,9 +103,19 @@ component Field inherits VerticalLayout {
         background: Theme.text-background;
         border-width: 1px;
         border-color: root.problem != "" ? Theme.system-red : input.has-focus ? Look.system-accent : Theme.separator;
-        UText {
+        // Beside and above the input too.
+        TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+        lead := UText {
             x: 8px;
-            width: parent.width - 16px;
+            width: root.prefix != "" ? self.preferred-width : 0px;
+            visible: root.prefix != "";
+            text: root.prefix;
+            style: Theme.body;
+            color: Theme.secondary;
+        }
+        UText {
+            x: input.x;
+            width: input.width;
             visible: input.text == "";
             text: root.placeholder;
             style: Theme.body;
@@ -110,8 +126,8 @@ component Field inherits VerticalLayout {
             accessible-label: root.label != "" ? root.label : root.placeholder;
             selection-background-color: Look.system-highlight;
             selection-foreground-color: self.color;
-            x: 8px;
-            width: parent.width - 16px;
+            x: 8px + lead.width;
+            width: parent.width - 16px - lead.width;
             text <=> root.text;
             font-size: Theme.body.size;
             color: Theme.label;
@@ -119,7 +135,7 @@ component Field inherits VerticalLayout {
             single-line: true;
             enabled: Edit.phase == 0;
             edited => { root.typed(); Edit.edited(); }
-            init => { if root.autofocus { self.focus(); } }
+            key-pressed(e) => { root.key(e.text) ? accept : reject }
         }
     }
     if root.problem != "" : UText {
@@ -218,7 +234,7 @@ component Trouble inherits HorizontalLayout {
         UText {
             text: Edit.error;
             style: Theme.callout;
-            color: Theme.system-red;
+            color: Edit.pending ? Theme.system-orange : Theme.system-red;
             wrap: word-wrap;
             horizontal-stretch: 1;
         }
@@ -259,9 +275,10 @@ component Buttons inherits HorizontalLayout {
     spacing: Theme.space-s;
     if Edit.phase == 3 : VerticalLayout { alignment: center; Spinner { size: 16px; tint: Theme.secondary; } }
     if Edit.phase == 3 : UText { text: "Saving…"; style: Theme.callout; color: Theme.secondary; }
+    if Edit.phase == 0 && Edit.dirty && Edit.error == "" : UText { text: "Unsaved changes"; style: Theme.callout; color: Theme.secondary; vertical-alignment: center; }
     Rectangle { horizontal-stretch: 1; }
     GlassButton {
-        label: "Cancel";
+        label: Edit.pending ? "Close" : "Cancel";
         enabled: Edit.phase != 3;
         clicked => { Edit.act("cancel"); }
     }
@@ -274,10 +291,122 @@ component Buttons inherits HorizontalLayout {
     }
 }
 
-export component EditProfileSheet inherits Sheet {
-    card-width: 560px;
-    scrolls: true;
-    UText { text: "Edit Profile"; style: Theme.sheet-title; }
+/// A sheet whose title and buttons stay put while the form between them scrolls.
+component EditSheet inherits Rectangle {
+    in property <string> title;
+    in property <string> ok: "Save";
+    /// Other buttons than Cancel and Save: an upload's.
+    in property <bool> sending;
+    callback close();
+    property <length> head: 60px;
+    property <float> t: 0;
+    animate t { duration: SheetMotion.duration; easing: ease-out; }
+    init => { root.t = 1; }
+    background: Colors.black.with-alpha(0.25 * root.t);
+    TouchArea { clicked => { root.close(); } }
+    card := Rectangle {
+        width: min(560px, root.width - 40px);
+        height: min(root.head + body.preferred-height + foot.preferred-height, root.height - 40px);
+        x: (root.width - self.width) / 2;
+        y: max(20px, (root.height - self.height) / 2 - 30px);
+        opacity: root.t;
+        transform-scale: 0.96 + 0.04 * root.t;
+        border-radius: 16px;
+        background: Theme.dark ? #2c3136 : #f5f5f5;
+        border-width: 0.5px;
+        border-color: Look.glass-border;
+        drop-shadow-blur: 30px;
+        drop-shadow-offset-y: 10px;
+        drop-shadow-color: #00000059;
+        clip: true;
+        TouchArea { }
+        UText {
+            x: Theme.space-xl;
+            y: 20px;
+            text: root.title;
+            style: Theme.sheet-title;
+        }
+        // The wheel only: a drag is the controls'.
+        view := Flickable {
+            mouse-drag-pan-enabled: false;
+            y: root.head;
+            width: 100%;
+            height: parent.height - root.head - foot.height;
+            content-width: self.width;
+            content-height: max(self.height, body.preferred-height);
+            body := VerticalLayout {
+                padding-left: Theme.space-xl;
+                padding-right: Theme.space-xl;
+                padding-top: 4px;
+                padding-bottom: Theme.space-l;
+                spacing: Theme.space-l;
+                @children
+            }
+        }
+        // Where the form goes on under the title or the buttons.
+        Rectangle {
+            y: root.head;
+            height: 1px;
+            background: Theme.separator;
+            visible: view.content-y < -1px;
+        }
+        Rectangle {
+            y: view.y + view.height - 1px;
+            height: 1px;
+            background: Theme.separator;
+            visible: view.content-y > view.height - view.content-height + 1px;
+        }
+        foot := VerticalLayout {
+            y: parent.height - self.height;
+            width: 100%;
+            height: self.preferred-height;
+            padding-left: Theme.space-xl;
+            padding-right: Theme.space-xl;
+            padding-top: Theme.space-m;
+            padding-bottom: 20px;
+            spacing: Theme.space-m;
+            if Edit.error != "" && Edit.phase != 2 : Trouble { }
+            if !root.sending : Buttons { ok: root.ok; }
+            if root.sending : HorizontalLayout {
+                spacing: Theme.space-s;
+                Rectangle { horizontal-stretch: 1; }
+                GlassButton { label: "Cancel Upload"; clicked => { Edit.act("stop"); } }
+                GlassButton { label: "Hide"; prominent: true; tint: Look.system-accent; clicked => { Edit.act("hide"); } }
+            }
+        }
+        // A problem appearing or a row added keeps the end in view.
+        property <length> over: view.content-height - view.height;
+        changed over => { view.content-y = max(min(0px, view.content-y), min(0px, -self.over)); }
+    }
+}
+
+/// A picture that is changed by clicking it: the pencil shows under the pointer.
+component Changeable inherits Rectangle {
+    in property <string> label;
+    in property <string> what;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { Edit.act(root.what); }
+    Rectangle {
+        border-radius: root.border-radius;
+        background: ta.has-hover && Edit.phase == 0 ? #00000066 : transparent;
+        if ta.has-hover && Edit.phase == 0 : Icon {
+            width: 100%;
+            height: 100%;
+            name: "pencil";
+            size: 18;
+            color: white;
+        }
+    }
+    ta := TouchArea {
+        enabled: Edit.phase == 0;
+        mouse-cursor: pointer;
+        clicked => { Edit.act(root.what); }
+    }
+}
+
+export component EditProfileSheet inherits EditSheet {
+    title: "Edit Profile";
     if Edit.phase == 1 || Edit.phase == 2 : Waiting { text: "Loading your profile…"; }
     if Edit.phase == 0 || Edit.phase == 3 : Rectangle {
         height: 104px + 40px;
@@ -295,6 +424,7 @@ export component EditProfileSheet inherits Sheet {
                 image-fit: cover;
             }
         }
+        Changeable { y: 0; height: 104px; border-radius: Theme.radius-m; label: "Change header image"; what: "banner"; }
         // Opaque: the stand-in picture lets what is under it through.
         Rectangle {
             x: 16px;
@@ -314,90 +444,132 @@ export component EditProfileSheet inherits Sheet {
             has-source: Edit.has-avatar;
             symbol: "person.fill";
         }
+        Changeable { x: 16px; y: 56px; width: 80px; height: 80px; border-radius: 40px; label: "Change profile picture"; what: "avatar"; }
         HorizontalLayout {
             x: 112px;
             y: 112px;
             width: parent.width - 112px;
             height: 28px;
             spacing: Theme.space-m;
-            LinkButton { text: "Change Picture…"; style: Theme.body; clicked => { Edit.act("avatar"); } }
+            LinkButton { text: Edit.has-avatar ? "Change Picture…" : "Add Picture…"; style: Theme.body; clicked => { Edit.act("avatar"); } }
             if Edit.has-avatar : LinkButton { text: "Remove"; style: Theme.body; clicked => { Edit.act("avatar-remove"); } }
             Rectangle { horizontal-stretch: 1; }
-            LinkButton { text: "Change Header…"; style: Theme.body; clicked => { Edit.act("banner"); } }
+            LinkButton { text: Edit.has-banner ? "Change Header…" : "Add Header…"; style: Theme.body; clicked => { Edit.act("banner"); } }
             if Edit.has-banner : LinkButton { text: "Remove"; style: Theme.body; clicked => { Edit.act("banner-remove"); } }
         }
     }
-    if Edit.phase == 0 || Edit.phase == 3 : VerticalLayout {
-        spacing: Theme.space-m;
-        Field {
-            label: "Display name";
-            text <=> Edit.username;
-            problem: Edit.username-problem;
-        }
-        if Edit.verified-risk : UText {
-            text: "Your account is verified. Another display name can cost you the badge.";
-            style: Theme.callout;
-            color: Theme.system-orange;
-            wrap: word-wrap;
-        }
-        Field {
-            label: "Profile URL: soundcloud.com/";
-            text <=> Edit.permalink;
-            problem: Edit.permalink-problem;
-        }
-        HorizontalLayout {
+    if Edit.phase == 0 || Edit.phase == 3 : Rectangle {
+        preferred-height: fields.preferred-height;
+        height: fields.preferred-height;
+        fields := VerticalLayout {
             spacing: Theme.space-m;
-            Field { label: "First name"; text <=> Edit.first-name; problem: Edit.first-problem; }
-            Field { label: "Last name"; text <=> Edit.last-name; problem: Edit.last-problem; }
-        }
-        HorizontalLayout {
-            spacing: Theme.space-m;
-            Field { label: "City"; text <=> Edit.city; problem: Edit.city-problem; }
-            Field { label: "Country"; placeholder: "Type to search"; text <=> Edit.country; problem: Edit.country-problem; }
-        }
-        if Edit.country-matches.length > 0 : HorizontalLayout {
-            alignment: end;
-            spacing: 6px;
-            for c[i] in Edit.country-matches : GlassButton {
-                regular: true;
-                label: c;
-                clicked => { Edit.act("country:" + c); }
+            Field {
+                label: "Display name";
+                text <=> Edit.username;
+                problem: Edit.username-problem;
             }
-        }
-        TextArea { label: "Bio"; placeholder: "Tell the world about yourself"; text <=> Edit.bio; }
-        UText { text: "Your links"; style: Theme.callout; color: Theme.secondary; }
-        for l[i] in Edit.links : HorizontalLayout {
-            spacing: Theme.space-s;
-            address := Field {
-                placeholder: "Web or email address";
-                text: l.url;
-                problem: l.problem;
-                typed => { Edit.link-edited(i, name.text, self.text); }
+            if Edit.verified-risk : UText {
+                text: "Your account is verified. Another display name can cost you the badge.";
+                style: Theme.callout;
+                color: Theme.system-orange;
+                wrap: word-wrap;
             }
-            name := Field {
-                placeholder: "Short title";
-                text: l.title;
-                typed => { Edit.link-edited(i, self.text, address.text); }
+            Field {
+                label: "Profile URL";
+                prefix: "soundcloud.com/";
+                text <=> Edit.permalink;
+                problem: Edit.permalink-problem;
             }
-            VerticalLayout {
+            HorizontalLayout {
+                spacing: Theme.space-m;
+                Field { label: "First name"; text <=> Edit.first-name; problem: Edit.first-problem; }
+                Field { label: "Last name"; text <=> Edit.last-name; problem: Edit.last-problem; }
+            }
+            place := HorizontalLayout {
+                spacing: Theme.space-m;
+                Field { label: "City"; text <=> Edit.city; problem: Edit.city-problem; }
+                country := Field {
+                    label: "Country";
+                    placeholder: "Type to search";
+                    text <=> Edit.country;
+                    // Not while there is something to choose.
+                    problem: menu.visible ? "" : Edit.country-problem;
+                    typed => { menu.at = 0; }
+                    key(k) => {
+                        if !menu.visible { return false; }
+                        if k == Key.DownArrow { menu.at = min(menu.at + 1, Edit.country-matches.length - 1); return true; }
+                        if k == Key.UpArrow { menu.at = max(menu.at - 1, 0); return true; }
+                        if k == Key.Return || k == Key.Tab { Edit.act("country:" + Edit.country-matches[menu.at]); return k == Key.Return; }
+                        if k == Key.Escape { Edit.act("country-close"); return true; }
+                        return false;
+                    }
+                }
+            }
+            TextArea { label: "Bio"; placeholder: "Tell the world about yourself"; text <=> Edit.bio; }
+            UText { text: "Your links"; style: Theme.callout; color: Theme.secondary; }
+            for l[i] in Edit.links : HorizontalLayout {
+                spacing: Theme.space-s;
+                address := Field {
+                    placeholder: "Web or email address";
+                    text: l.url;
+                    problem: l.problem;
+                    typed => { Edit.link-edited(i, name.text, self.text); }
+                }
+                name := Field {
+                    placeholder: "Short title";
+                    text: l.title;
+                    typed => { Edit.link-edited(i, self.text, address.text); }
+                }
+                VerticalLayout {
+                    alignment: start;
+                    padding-top: 5px;
+                    LinkButton { symbol: "xmark.circle.fill"; style: Theme.body; tint: Theme.secondary; tip: "Remove link"; clicked => { Edit.act("link-remove:" + i); } }
+                }
+            }
+            HorizontalLayout {
                 alignment: start;
-                padding-top: 5px;
-                LinkButton { symbol: "xmark.circle.fill"; style: Theme.body; tint: Theme.secondary; tip: "Remove link"; clicked => { Edit.act("link-remove:" + i); } }
+                LinkButton { symbol: "plus"; text: "Add Link"; style: Theme.body; clicked => { Edit.act("link-add"); } }
             }
         }
-        HorizontalLayout {
-            alignment: start;
-            LinkButton { symbol: "plus"; text: "Add Link"; style: Theme.body; clicked => { Edit.act("link-add"); } }
+        // The countries a text could become, over what follows.
+        menu := Rectangle {
+            property <int> at: 0;
+            visible: country.focused && Edit.country-matches.length > 0;
+            x: country.x;
+            y: place.y + 50px;
+            width: country.width;
+            height: 8px + 24px * Edit.country-matches.length;
+            border-radius: 8px;
+            background: Theme.dark ? #3a4046 : #ffffff;
+            border-width: 0.5px;
+            border-color: Look.glass-border;
+            drop-shadow-blur: 12px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #00000040;
+            for c[i] in Edit.country-matches : Rectangle {
+                x: 4px;
+                y: 4px + 24px * i;
+                width: parent.width - 8px;
+                height: 24px;
+                border-radius: 5px;
+                background: i == menu.at ? Look.system-accent : transparent;
+                accessible-role: button;
+                accessible-label: c;
+                accessible-action-default => { Edit.act("country:" + c); }
+                UText { x: 8px; width: parent.width - 16px; text: c; style: Theme.body; color: i == menu.at ? Theme.on-accent : Theme.label; overflow: elide; }
+                TouchArea {
+                    changed has-hover => { if self.has-hover { menu.at = i; } }
+                    clicked => { Edit.act("country:" + c); }
+                }
+            }
         }
     }
-    if Edit.error != "" && Edit.phase != 2 : Trouble { }
-    Buttons { }
 }
 
-export component EditTrackSheet inherits Sheet {
-    card-width: 560px;
-    scrolls: true;
-    UText { text: Edit.uploading ? "Upload Track" : "Edit Track"; style: Theme.sheet-title; }
+export component EditTrackSheet inherits EditSheet {
+    title: Edit.uploading ? "Upload Track" : "Edit Track";
+    ok: Edit.uploading ? "Upload" : "Save";
+    sending: Edit.uploading && Edit.phase == 3;
     if Edit.phase == 1 || Edit.phase == 2 : Waiting { text: "Loading the track…"; }
     if Edit.uploading && Edit.phase == 0 : HorizontalLayout {
         spacing: Theme.space-m;
@@ -425,17 +597,22 @@ export component EditTrackSheet inherits Sheet {
         VerticalLayout {
             spacing: Theme.space-s;
             alignment: start;
-            Artwork {
+            Rectangle {
                 width: 124px;
                 height: 124px;
-                radius: 8px;
-                source: Edit.artwork;
-                has-source: Edit.has-artwork;
-                symbol: "music.note";
+                Artwork {
+                    width: 100%;
+                    height: 100%;
+                    radius: 8px;
+                    source: Edit.artwork;
+                    has-source: Edit.has-artwork;
+                    symbol: "music.note";
+                }
+                Changeable { border-radius: 8px; label: "Change artwork"; what: "artwork"; }
             }
             HorizontalLayout {
                 alignment: center;
-                LinkButton { text: "Change Artwork…"; style: Theme.body; clicked => { Edit.act("artwork"); } }
+                LinkButton { text: Edit.has-artwork ? "Change Artwork…" : "Choose Artwork…"; style: Theme.body; clicked => { Edit.act("artwork"); } }
             }
         }
         VerticalLayout {
@@ -459,13 +636,5 @@ export component EditTrackSheet inherits Sheet {
             SwitchRow { label: "Allow downloads"; on <=> Edit.downloads; }
             SwitchRow { label: "Allow comments"; on <=> Edit.comments; }
         }
-    }
-    if Edit.error != "" && Edit.phase != 2 : Trouble { }
-    if !(Edit.uploading && Edit.phase == 3) : Buttons { ok: Edit.uploading ? "Upload" : "Save"; }
-    if Edit.uploading && Edit.phase == 3 : HorizontalLayout {
-        spacing: Theme.space-s;
-        Rectangle { horizontal-stretch: 1; }
-        GlassButton { label: "Cancel Upload"; clicked => { Edit.act("stop"); } }
-        GlassButton { label: "Hide"; prominent: true; tint: Look.system-accent; clicked => { Edit.act("hide"); } }
     }
 }

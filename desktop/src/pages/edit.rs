@@ -70,7 +70,7 @@ pub(super) fn country_matches(text: &str) -> Vec<&'static str> {
         let n = n.to_lowercase();
         !n.starts_with(&t) && n.contains(&t)
     });
-    starts.chain(within).map(|(_, n)| *n).take(3).collect()
+    starts.chain(within).map(|(_, n)| *n).take(5).collect()
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -115,6 +115,7 @@ impl Navigator {
             g.set_uploading(false);
             g.set_error(s(""));
             g.set_elsewhere(false);
+            g.set_pending(false);
             g.set_dirty(false);
             g.set_can_save(false);
         });
@@ -297,7 +298,11 @@ impl Navigator {
     /// Something was typed, switched or chosen: what is wrong, and whether there is
     /// anything to save.
     pub(super) fn edited(&self) {
-        self.edit_ui(|g| g.set_error(s("")));
+        self.edit_ui(|g| {
+            g.set_error(s(""));
+            g.set_elsewhere(false);
+            g.set_pending(false);
+        });
         let profile = self.editing(|e| matches!(e.form, Form::Profile));
         if profile {
             self.profile_edited();
@@ -385,6 +390,17 @@ impl Navigator {
 
     fn edit_act(&self, what: &str) {
         let (what, arg) = what.split_once(':').unwrap_or((what, ""));
+        // What is being saved stays as it is.
+        let mut phase = 0;
+        self.edit_ui(|g| phase = g.get_phase());
+        let changes = matches!(what, "avatar" | "banner" | "artwork" | "file")
+            || what.starts_with("avatar-")
+            || what.starts_with("banner-")
+            || what.starts_with("country")
+            || what.starts_with("link-");
+        if changes && phase != 0 {
+            return;
+        }
         match what {
             // Cancel, or Escape: not while it is being saved.
             "cancel" => {
@@ -443,6 +459,7 @@ impl Navigator {
                 self.edit_ui(|g| g.set_country(s(arg)));
                 self.edited();
             }
+            "country-close" => self.edit_ui(|g| g.set_country_matches(ModelRc::default())),
             "link-add" => {
                 self.editing(|e| e.links.push(Link::default()));
                 self.show_links();
@@ -473,6 +490,7 @@ impl Navigator {
         self.edit_ui(|g| {
             g.set_error(s(""));
             g.set_elsewhere(false);
+            g.set_pending(false);
             g.set_phase(3);
         });
         let track = self.form_track();
@@ -675,16 +693,19 @@ impl Navigator {
                 self.toast("Profile saved");
             }
             Some(f) => {
-                let text = if saved.details && saved.avatar {
+                let text = if saved.pending {
+                    f.text
+                } else if saved.details && saved.avatar {
                     format!("The header image wasn't saved: {} Everything else was.", f.text)
                 } else if saved.details {
                     format!("Your details were saved, the pictures weren't: {}", f.text)
                 } else {
                     f.text
                 };
-                self.failed(0, Failure { text: text.clone(), elsewhere: f.elsewhere });
+                // `edited` clears them.
                 self.edited();
-                self.edit_ui(|g| g.set_error(s(text)));
+                self.failed(0, Failure { text, elsewhere: f.elsewhere });
+                self.edit_ui(|g| g.set_pending(saved.pending));
             }
         }
         self.show();
