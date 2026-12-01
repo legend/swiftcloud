@@ -77,7 +77,8 @@ mod tests {
         let path = to_file(&dir).unwrap();
         line("hello from this run");
         let now = std::fs::read_to_string(&path).unwrap();
-        assert!(now.ends_with("hello from this run\n"), "{now}");
+        // Other tests' lines may land here meanwhile.
+        assert!(now.lines().any(|l| l.ends_with(" hello from this run")), "{now}");
         assert_eq!(std::fs::read_to_string(dir.join(PREVIOUS)).unwrap(), "the run before\n");
         assert_eq!(super::path().as_deref(), Some(path.as_path()));
         // Stop writing there: other tests' diag! lines don't belong in it.
