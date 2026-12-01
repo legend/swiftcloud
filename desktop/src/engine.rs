@@ -8,6 +8,7 @@ use swiftcloud_core::eq::EqPreset;
 use swiftcloud_core::PlayerEvent;
 
 use crate::controller::Backend;
+use crate::pages::sound::Sound;
 use crate::playback::Effect;
 
 /// What the choice depends on (a struct so tests don't touch the process).
@@ -59,6 +60,7 @@ pub struct LazyEngine {
     volume: Option<f32>,
     eq: Option<EqPreset>,
     skip_silence: Option<bool>,
+    sound: Sound,
     next: Option<i64>,
     /// The track a failed open left waiting, and where it starts.
     waiting: Option<(i64, f64)>,
@@ -73,6 +75,7 @@ impl LazyEngine {
             volume: None,
             eq: None,
             skip_silence: None,
+            sound: Sound::default(),
             next: None,
             waiting: None,
             notice: None,
@@ -91,6 +94,7 @@ impl LazyEngine {
                     b.apply(&Effect::Volume(v), &mut Vec::new());
                 }
                 b.set_eq(self.eq.clone());
+                b.set_sound(self.sound);
                 if let Some(on) = self.skip_silence {
                     b.set_skip_silence(on);
                 }
@@ -175,6 +179,13 @@ impl Backend for LazyEngine {
         match &mut self.inner {
             Some(b) => b.set_eq(preset),
             None => self.eq = preset,
+        }
+    }
+
+    fn set_sound(&mut self, sound: Sound) {
+        self.sound = sound;
+        if let Some(b) = &mut self.inner {
+            b.set_sound(sound);
         }
     }
 

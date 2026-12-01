@@ -23,7 +23,7 @@ pub struct Info {
     pub album: Option<String>,
     pub duration: f64,
     pub elapsed: f64,
-    /// 1.0 while playing, else 0.0: the widget extrapolates the elapsed time from it.
+    /// The speed while playing, else 0.0: the widget extrapolates the elapsed time from it.
     pub rate: f64,
 }
 
@@ -40,7 +40,7 @@ pub fn info(state: &MediaState) -> Option<Info> {
         album: track.album.clone().filter(|a| !a.trim().is_empty()),
         duration: finite_or_zero(state.duration),
         elapsed: finite_or_zero(state.position),
-        rate: if state.status == MediaStatus::Playing { 1.0 } else { 0.0 },
+        rate: if state.status == MediaStatus::Playing { state.rate() } else { 0.0 },
     })
 }
 

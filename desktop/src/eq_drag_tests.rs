@@ -8,6 +8,7 @@
 //! Controls are found by their accessible labels (the sliders and the curve points have
 //! them), so the tests don't hard-code a layout.
 
+use i_slint_backend_testing::ElementHandle;
 use std::cell::RefCell;
 use std::ops::ControlFlow;
 use std::rc::Rc;
@@ -550,4 +551,48 @@ fn the_volume_slider_follows_the_pointer_and_the_player_after_a_drag() {
     now.volume = 0.8;
     ui.set_now(now);
     assert_eq!(value(ui), "80 %", "the parent's value reaches the slider after it has been dragged");
+}
+
+#[test]
+fn tuning_speed_and_crossfade_are_set_on_the_page_and_reset() {
+    let r = rig();
+    let g = r.ui.global::<crate::Pages>();
+    let press = |label: &str| {
+        let el = ElementHandle::find_by_accessible_label(&r.ui, label).next().unwrap_or_else(|| panic!("no {label}"));
+        el.invoke_accessible_default_action();
+        i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(200));
+    };
+    assert_eq!((g.get_sound().hz.as_str(), g.get_sound().changed), ("440 Hz", false));
+    assert!(ElementHandle::find_by_accessible_label(&r.ui, "Reset").next().is_none());
+    press("432 Hz");
+    press("1.25×");
+    g.invoke_sound_slid(2, 0.5);
+    g.invoke_sound_act("pitch".into());
+    let s = g.get_sound();
+    assert_eq!((s.hz.as_str(), s.cents.as_str()), ("432 Hz", "32 cents lower"));
+    assert_eq!((s.speed.as_str(), s.crossfade.as_str(), g.get_sound_keep_pitch()), ("1.25×", "6 s", false));
+    for bad in ["hz:x", "speed:", "nonsense"] {
+        g.invoke_sound_act(bad.into());
+    }
+    assert_eq!(g.get_sound().hz, "432 Hz");
+    press("Reset");
+    assert!(!g.get_sound().changed && g.get_sound_keep_pitch());
+}
+
+#[test]
+fn the_saved_sound_is_there_at_the_next_launch() {
+    let r = rig();
+    let store = std::sync::Arc::new(swiftcloud_core::cache::CacheStore::open_in_memory().unwrap());
+    let prefs = || crate::prefs::Prefs::new(Some(store.clone()), false);
+    // As the last run saved it; this one attaches its player only now.
+    prefs().set_sound("1 432 1 3");
+    let engine = Box::new(Engine(Heard::default()));
+    let controller = Controller::new(Transport::new(Vec::new(), None), engine, Box::new(NoView), &r.ui);
+    r._nav.attach_prefs(prefs());
+    r._nav.attach(controller, |_| {});
+    r._nav.install();
+    let g = r.ui.global::<crate::Pages>();
+    assert_eq!((g.get_sound().hz.as_str(), g.get_sound().crossfade.as_str()), ("432 Hz", "3 s"));
+    g.invoke_sound_act("speed:1.5".into());
+    assert_eq!(prefs().sound().as_deref(), Some("1.5 432 1 3"));
 }

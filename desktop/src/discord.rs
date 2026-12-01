@@ -174,8 +174,9 @@ fn activity(state: &MediaState, now: i64) -> Wanted {
         }),
     });
     if state.status == MediaStatus::Playing && state.duration > 0.0 {
-        let start = now - (state.position * 1000.0) as i64;
-        a["timestamps"] = json!({"start": start, "end": start + (state.duration * 1000.0) as i64});
+        let ms = |seconds: f64| (seconds / state.rate() * 1000.0) as i64;
+        let start = now - ms(state.position);
+        a["timestamps"] = json!({"start": start, "end": start + ms(state.duration)});
     }
     if let Some(art) = track.art_web.as_deref().filter(|u| u.starts_with("https://")) {
         a["assets"] = json!({"large_image": art, "large_text": field(&track.title)});

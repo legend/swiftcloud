@@ -62,7 +62,9 @@ impl Shared {
     fn position(&self) -> f64 {
         let s = &self.state;
         match s.status {
-            MediaStatus::Playing => (s.position + self.at.elapsed().as_secs_f64()).min(s.duration.max(s.position)),
+            MediaStatus::Playing => {
+                (s.position + self.at.elapsed().as_secs_f64() * s.rate()).min(s.duration.max(s.position))
+            }
             _ => s.position,
         }
     }
@@ -303,7 +305,7 @@ impl Player {
 
     #[zbus(property)]
     fn rate(&self) -> f64 {
-        1.0
+        self.state().state.rate()
     }
 
     #[zbus(property)]
@@ -346,12 +348,12 @@ impl Player {
 
     #[zbus(property)]
     fn minimum_rate(&self) -> f64 {
-        1.0
+        self.state().state.rate()
     }
 
     #[zbus(property)]
     fn maximum_rate(&self) -> f64 {
-        1.0
+        self.state().state.rate()
     }
 
     #[zbus(property)]

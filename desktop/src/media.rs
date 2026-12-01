@@ -52,6 +52,18 @@ pub struct MediaState {
     pub repeat: MediaRepeat,
     /// It really plays (the engine on an audio device, not the simulated transport).
     pub audible: bool,
+    /// Seconds of the track per second; 0 (nobody said) is 1.
+    pub speed: f64,
+}
+
+impl MediaState {
+    pub fn rate(&self) -> f64 {
+        if self.speed > 0.0 {
+            self.speed
+        } else {
+            1.0
+        }
+    }
 }
 
 /// What the system asks for (media keys, the desktop's player controls): sent by Linux's MPRIS

@@ -18,6 +18,8 @@ use std::sync::{Arc, Mutex};
 use swiftcloud_core::cache::CacheStore;
 
 const AUTOPLAY: &str = "player.autoplay";
+/// The Equalizer page's tuning, speed and crossfade (`pages::sound`).
+const SOUND: &str = "player.sound";
 const SKIP_SILENCE: &str = "player.skipSilence";
 const AUTO_UPDATES: &str = "updates.automatic";
 const DISCORD: &str = "discord.presence";
@@ -94,6 +96,14 @@ impl Prefs {
 
     pub fn set_autoplay(&self, on: bool) {
         self.set(AUTOPLAY, Some(if on { "1" } else { "0" }));
+    }
+
+    pub fn sound(&self) -> Option<String> {
+        self.get(SOUND)
+    }
+
+    pub fn set_sound(&self, text: &str) {
+        self.set(SOUND, Some(text));
     }
 
     /// `Player.skipSilence`: on unless switched off.
