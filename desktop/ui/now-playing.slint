@@ -351,6 +351,7 @@ export component NowPlayingView inherits Rectangle {
                         seek(f) => { root.seek(f); }
                     }
                     UText {
+                        x: 0;
                         y: 84px + 6px;
                         height: 14px;
                         width: 80px;
@@ -368,16 +369,6 @@ export component NowPlayingView inherits Rectangle {
                         color: #ffffff8c;
                         horizontal-alignment: right;
                     }
-                    if root.sound != "" : SoundChip {
-                        x: (parent.width - self.width) / 2;
-                        y: 84px + 4px;
-                        ink: #ffffff;
-                        text: root.sound;
-                        clicked => {
-                            Pages.show-now-playing = false;
-                            Pages.open("equalizer");
-                        }
-                    }
                 }
             }
             // Transport: shuffle · previous · play · next · repeat, volume at the right end.
@@ -386,6 +377,16 @@ export component NowPlayingView inherits Rectangle {
                 Rectangle {
                     x: (parent.width - root.row-w) / 2;
                     width: root.row-w;
+                    if root.sound != "" : SoundChip {
+                        x: 0;
+                        y: (parent.height - self.height) / 2;
+                        ink: #ffffff;
+                        text: root.sound;
+                        clicked => {
+                            Pages.show-now-playing = false;
+                            Pages.open("equalizer");
+                        }
+                    }
                     HorizontalLayout {
                         alignment: center;
                         spacing: 32px;

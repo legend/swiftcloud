@@ -92,7 +92,6 @@ fn profile_data(user: User) -> ServiceEvent {
             user,
             popular: Vec::new(),
             related: Vec::new(),
-            links: None,
             referenced: Referenced { users: vec![stub()], ..Default::default() },
         })),
     }
@@ -154,17 +153,9 @@ fn a_profiles_links_show_and_only_open_what_is_safe() {
     use swiftcloud_core::profile_edit::Link;
     let (ui, nav, _state) = page(stub());
     let link = |title: &str, url: &str| Link { title: title.into(), url: url.into(), network: String::new() };
-    let load = |links| {
-        nav.service_event(ServiceEvent::Profile {
-            id: ARTIST,
-            result: Ok(Box::new(ProfileData {
-                user: full(None),
-                popular: Vec::new(),
-                related: Vec::new(),
-                links,
-                referenced: Default::default(),
-            })),
-        });
+    nav.service_event(profile_data(full(None)));
+    let load = |links: Vec<Link>| {
+        nav.service_event(ServiceEvent::ProfileLinks(ARTIST, links));
         settle();
         let rows = ui.global::<crate::Pages>().get_links();
         rows.iter()
@@ -181,7 +172,7 @@ fn a_profiles_links_show_and_only_open_what_is_safe() {
         link("Fifth", "http://example.net"),
         link("Sixth", "https://example.net/6"),
     ];
-    let shown = load(Some(all));
+    let shown = load(all);
     let pair = |t: &str, u: &str| (t.to_string(), u.to_string());
     assert_eq!(
         shown,
@@ -194,6 +185,26 @@ fn a_profiles_links_show_and_only_open_what_is_safe() {
         ]
     );
     assert_eq!(count(&ui, "LinkPill"), 5);
-    assert_eq!(load(None).len(), 5, "unread links keep the last ones");
-    assert!(load(Some(Vec::new())).is_empty());
+    nav.service_event(profile_data(full(None)));
+    settle();
+    assert_eq!(count(&ui, "LinkPill"), 5, "the profile itself says nothing of them");
+    assert!(load(Vec::new()).is_empty());
+}
+
+/// Covers that land while the page "moved" (another page was scrolled before this one was
+/// opened) are shown a moment later: no other batch need come for it.
+#[test]
+fn covers_that_land_on_a_page_just_opened_are_shown() {
+    let (ui, nav, _state) = page(full(None));
+    let g = ui.global::<crate::Pages>();
+    nav.art_landed(true);
+    g.set_scroll_y(-900.0); // the page before was scrolled
+    g.set_title("stale".into());
+    let mark = || g.set_hero(crate::HeroData { title: "stale".into(), ..g.get_hero() });
+    mark();
+    nav.art_landed(true);
+    assert_eq!(g.get_hero().title, "stale", "a page that moves isn't built again");
+    i_slint_backend_testing::mock_elapsed_time(std::time::Duration::from_millis(250));
+    assert_ne!(g.get_hero().title, "stale", "at rest, it is");
+    let _ = nav;
 }

@@ -221,6 +221,8 @@ pub enum ServiceEvent {
         id: i64,
         result: Result<Box<TrackFetch>, String>,
     },
+    /// The links a profile shows.
+    ProfileLinks(i64, Vec<swiftcloud_core::profile_edit::Link>),
     /// A profile's user, popular tracks and "Fans Also Like" (ProfileView.load).
     Profile {
         id: i64,
@@ -311,8 +313,6 @@ pub struct ProfileData {
     pub user: model::User,
     pub popular: Vec<i64>,
     pub related: Vec<i64>,
-    /// None: they couldn't be read.
-    pub links: Option<Vec<swiftcloud_core::profile_edit::Link>>,
     pub referenced: Referenced,
 }
 
@@ -1207,17 +1207,17 @@ impl Services {
     /// ProfileView.load: the user (cached up to a minute), the popular tracks and the
     /// related artists, all at once.
     pub fn profile(self: &Arc<Self>, id: i64) {
+        // On their own: the page doesn't wait for them.
+        self.spawn("profile-links", move |s| {
+            if let Ok(links) = s.catalog.user_links(id) {
+                post(ServiceEvent::ProfileLinks(id, links));
+            }
+        });
         self.spawn("profile", move |s| {
-            let (user, top, related, links) = std::thread::scope(|sc| {
+            let (user, top, related) = std::thread::scope(|sc| {
                 let top = sc.spawn(|| s.catalog.user_top_tracks(id));
                 let related = sc.spawn(|| s.catalog.related_artists(id));
-                let links = sc.spawn(|| s.catalog.user_links(id));
-                (
-                    s.catalog.user(id, 60),
-                    top.join().ok().and_then(Result::ok),
-                    related.join().ok().and_then(Result::ok),
-                    links.join().ok().and_then(Result::ok),
-                )
+                (s.catalog.user(id, 60), top.join().ok().and_then(Result::ok), related.join().ok().and_then(Result::ok))
             });
             let result = user.map_err(|e| s.page_error(e)).map(|user| {
                 let ready = s.ready_ids();
@@ -1233,7 +1233,7 @@ impl Services {
                 let artists: Vec<_> = related.unwrap_or_default().into_iter().take(12).collect();
                 let related = artists.iter().map(|u| u.id).collect();
                 r.users.extend(artists.iter().map(|u| c.user(u)));
-                Box::new(ProfileData { user: c.user(&user), popular, related, links, referenced: r })
+                Box::new(ProfileData { user: c.user(&user), popular, related, referenced: r })
             });
             post(ServiceEvent::Profile { id, result });
         });

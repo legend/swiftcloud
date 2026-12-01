@@ -215,9 +215,6 @@ impl Navigator {
             if let Ok(data) = &result {
                 p.popular = data.popular.clone();
                 p.related = data.related.clone();
-                if let Some(links) = &data.links {
-                    p.links = links.clone();
-                }
             }
         }
         match result {
@@ -233,6 +230,11 @@ impl Navigator {
             }
             Err(e) => swiftcloud_core::diag!("[profile] {id}: {e}"),
         }
+        self.show_if_profile(id);
+    }
+
+    pub(super) fn profile_links_event(&self, id: i64, links: Vec<Link>) {
+        self.0.inner.borrow_mut().remote.profiles.entry(id).or_default().links = links;
         self.show_if_profile(id);
     }
 
