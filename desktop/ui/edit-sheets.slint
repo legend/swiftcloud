@@ -4,6 +4,7 @@ import { Theme, Look } from "look.slint";
 import { UText } from "text.slint";
 import { Icon } from "icon.slint";
 import { GlassButton } from "glass.slint";
+import { TipTouch } from "tooltip.slint";
 import { Artwork } from "track-row.slint";
 import { Switch, LinkButton, Spinner, ProgressBar } from "widgets.slint";
 import { SheetMotion } from "overlays.slint";
@@ -380,28 +381,51 @@ component EditSheet inherits Rectangle {
     }
 }
 
-/// A picture that is changed by clicking it: the pencil shows under the pointer.
-component Changeable inherits Rectangle {
+component PictureButton inherits Rectangle {
+    in property <string> symbol;
     in property <string> label;
-    in property <string> what;
+    callback clicked();
+    width: 28px;
+    height: 28px;
+    border-radius: 14px;
+    background: touch.pressed ? #ffffffcc : touch.has-hover ? #ffffff : #ffffffe6;
     accessible-role: button;
     accessible-label: root.label;
-    accessible-action-default => { Edit.act(root.what); }
-    Rectangle {
-        border-radius: root.border-radius;
-        background: ta.has-hover && Edit.phase == 0 ? #00000066 : transparent;
-        if ta.has-hover && Edit.phase == 0 : Icon {
-            width: 100%;
-            height: 100%;
-            name: "pencil";
-            size: 18;
-            color: white;
-        }
-    }
+    accessible-action-default => { root.clicked(); }
+    Icon { width: 100%; height: 100%; name: root.symbol; size: 13; color: #1d1d1f; }
+    touch := TipTouch { tip: root.label; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+/// A picture that can be edited: under the pointer it darkens and shows a pencil, and a bin
+/// when there is one to remove. A click beside the buttons is the pencil's.
+component Changeable inherits Rectangle {
+    in property <string> what;
+    in property <string> name;
+    in property <bool> has;
+    in property <bool> removable;
+    property <bool> shown: ta.has-hover && Edit.phase == 0;
     ta := TouchArea {
         enabled: Edit.phase == 0;
         mouse-cursor: pointer;
         clicked => { Edit.act(root.what); }
+        Rectangle {
+            border-radius: root.border-radius;
+            background: root.shown ? #00000073 : transparent;
+        }
+        HorizontalLayout {
+            // There for screen readers without the pointer; only drawn under it.
+            opacity: root.shown ? 1 : 0;
+            alignment: center;
+            spacing: 6px;
+            VerticalLayout {
+                alignment: center;
+                PictureButton { symbol: "pencil"; label: (root.has ? "Change " : "Add ") + root.name; clicked => { Edit.act(root.what); } }
+            }
+            if root.has && root.removable : VerticalLayout {
+                alignment: center;
+                PictureButton { symbol: "trash"; label: "Remove " + root.name; clicked => { Edit.act(root.what + "-remove"); } }
+            }
+        }
     }
 }
 
@@ -409,7 +433,7 @@ export component EditProfileSheet inherits EditSheet {
     title: "Edit Profile";
     if Edit.phase == 1 || Edit.phase == 2 : Waiting { text: "Loading your profile…"; }
     if Edit.phase == 0 || Edit.phase == 3 : Rectangle {
-        height: 104px + 40px;
+        height: 104px + 32px;
         Rectangle {
             y: 0;
             height: 104px;
@@ -424,7 +448,7 @@ export component EditProfileSheet inherits EditSheet {
                 image-fit: cover;
             }
         }
-        Changeable { y: 0; height: 104px; border-radius: Theme.radius-m; label: "Change header image"; what: "banner"; }
+        Changeable { y: 0; height: 104px; border-radius: Theme.radius-m; name: "header image"; what: "banner"; has: Edit.has-banner; removable: true; }
         // Opaque: the stand-in picture lets what is under it through.
         Rectangle {
             x: 16px;
@@ -444,19 +468,7 @@ export component EditProfileSheet inherits EditSheet {
             has-source: Edit.has-avatar;
             symbol: "person.fill";
         }
-        Changeable { x: 16px; y: 56px; width: 80px; height: 80px; border-radius: 40px; label: "Change profile picture"; what: "avatar"; }
-        HorizontalLayout {
-            x: 112px;
-            y: 112px;
-            width: parent.width - 112px;
-            height: 28px;
-            spacing: Theme.space-m;
-            LinkButton { text: Edit.has-avatar ? "Change Picture…" : "Add Picture…"; style: Theme.body; clicked => { Edit.act("avatar"); } }
-            if Edit.has-avatar : LinkButton { text: "Remove"; style: Theme.body; clicked => { Edit.act("avatar-remove"); } }
-            Rectangle { horizontal-stretch: 1; }
-            LinkButton { text: Edit.has-banner ? "Change Header…" : "Add Header…"; style: Theme.body; clicked => { Edit.act("banner"); } }
-            if Edit.has-banner : LinkButton { text: "Remove"; style: Theme.body; clicked => { Edit.act("banner-remove"); } }
-        }
+        Changeable { x: 16px; y: 56px; width: 80px; height: 80px; border-radius: 40px; name: "profile picture"; what: "avatar"; has: Edit.has-avatar; removable: true; }
     }
     if Edit.phase == 0 || Edit.phase == 3 : Rectangle {
         preferred-height: fields.preferred-height;
@@ -608,11 +620,7 @@ export component EditTrackSheet inherits EditSheet {
                     has-source: Edit.has-artwork;
                     symbol: "music.note";
                 }
-                Changeable { border-radius: 8px; label: "Change artwork"; what: "artwork"; }
-            }
-            HorizontalLayout {
-                alignment: center;
-                LinkButton { text: Edit.has-artwork ? "Change Artwork…" : "Choose Artwork…"; style: Theme.body; clicked => { Edit.act("artwork"); } }
+                Changeable { border-radius: 8px; name: "artwork"; what: "artwork"; has: Edit.has-artwork; }
             }
         }
         VerticalLayout {
