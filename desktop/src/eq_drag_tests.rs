@@ -566,7 +566,7 @@ fn tuning_speed_and_crossfade_are_set_on_the_page_and_reset() {
     assert!(ElementHandle::find_by_accessible_label(&r.ui, "Reset").next().is_none());
     press("432 Hz");
     press("1.25×");
-    g.invoke_sound_slid(2, 0.5);
+    g.invoke_sound_slid(2, 0.5, true);
     g.invoke_sound_act("pitch".into());
     let s = g.get_sound();
     assert_eq!((s.hz.as_str(), s.cents.as_str()), ("432 Hz", "32 cents lower"));
@@ -597,5 +597,53 @@ fn the_saved_sound_is_there_at_the_next_launch() {
     let g = r.ui.global::<crate::Pages>();
     assert_eq!((g.get_sound().hz.as_str(), g.get_sound().crossfade.as_str()), ("432 Hz", "3 s"));
     g.invoke_sound_act("speed:1.5".into());
+    wait(1000);
     assert_eq!(prefs().sound().as_deref(), Some("1.5 432 1 3"));
+}
+
+/// Drags slider `label` from its left end to its right in `n` small moves; what it was at each.
+fn slow_drag(r: &Rig, label: &str, n: usize, read: impl Fn() -> f32) -> Vec<f32> {
+    let el = ElementHandle::find_by_accessible_label(&r.ui, label)
+        .find(|e| e.accessible_role() == Some(i_slint_backend_testing::AccessibleRole::Slider))
+        .unwrap_or_else(|| panic!("no {label}"));
+    let (at, size) = (el.absolute_position(), el.size());
+    let y = at.y + size.height / 2.0;
+    let x = |i: usize| at.x + 9.0 + (size.width - 18.0) * i as f32 / n as f32;
+    let p = |x: f32| slint::LogicalPosition::new(x, y);
+    let button = slint::platform::PointerEventButton::Left;
+    use slint::platform::WindowEvent as E;
+    r.ui.window().dispatch_event(E::PointerMoved { position: p(x(0)) });
+    r.ui.window().dispatch_event(E::PointerPressed { position: p(x(0)), button });
+    let mut seen = vec![read()];
+    for i in 1..=n {
+        r.ui.window().dispatch_event(E::PointerMoved { position: p(x(i)) });
+        seen.push(read());
+    }
+    r.ui.window().dispatch_event(E::PointerReleased { position: p(x(n)), button });
+    seen
+}
+
+#[test]
+fn the_playback_sliders_follow_the_pointer() {
+    let r = rig();
+    let g = r.ui.global::<crate::Pages>();
+    type Read = fn(&crate::SoundView) -> f32;
+    let sliders: [(&str, Read, f32); 3] = [
+        ("Tuning", |s| s.hz01, 0.5 / 51.0),
+        ("Speed", |s| s.speed01, 0.045),
+        ("Crossfade", |s| s.crossfade01, 0.25 / 12.0),
+    ];
+    for (label, read, near) in sliders {
+        let n = 700;
+        let before = slider(&r.ui, label).y;
+        let seen = slow_drag(&r, label, n, || read(&g.get_sound()));
+        for (i, v) in seen.iter().enumerate() {
+            let pointer = i as f32 / n as f32;
+            assert!((v - pointer).abs() <= near + 0.003, "{label}: {v} with the pointer at {pointer}");
+        }
+        assert!(seen.windows(2).all(|w| w[1] >= w[0]), "{label} went back");
+        // Nothing moved under the pointer (Reset came), and it rests where it was let go.
+        assert_eq!(slider(&r.ui, label).y, before, "{label} moved");
+        assert!((read(&g.get_sound()) - 1.0).abs() < 0.001, "{label}");
+    }
 }

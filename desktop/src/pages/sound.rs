@@ -6,6 +6,8 @@ use swiftcloud_core::tempo::{Tuning, CONCERT_A, SPEED, TUNING};
 use super::*;
 use crate::SoundView;
 
+const SAVE_AFTER: std::time::Duration = std::time::Duration::from_millis(400);
+
 /// What the page sets.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Sound {
@@ -29,11 +31,12 @@ fn to_step(v: f64, step: f64) -> f64 {
     (n * step * 1e6).round() / 1e6
 }
 
-/// Where a slider's `v` (0…1) puts a value now at `now`: on a step, and always on the next
-/// one when the change is smaller than that (the arrow keys).
-fn stepped(now: f64, wanted: f64, step: f64, (low, high): (f64, f64)) -> f64 {
+/// Where a slider's `v` (0…1) puts a value now at `now`: on the nearest step. A key always
+/// moves one, also when its own step is smaller; under the pointer that would push the value
+/// back and forth.
+fn stepped(now: f64, wanted: f64, step: f64, (low, high): (f64, f64), dragged: bool) -> f64 {
     let to = to_step(wanted, step);
-    let to = match (to - now).abs() < step / 2.0 && (wanted - now).abs() > 1e-4 {
+    let to = match !dragged && (to - now).abs() < step / 2.0 && (wanted - now).abs() > 1e-4 {
         true if wanted > now => now + step,
         true => now - step,
         false => to,
@@ -43,15 +46,15 @@ fn stepped(now: f64, wanted: f64, step: f64, (low, high): (f64, f64)) -> f64 {
 
 impl Sound {
     /// `what`: 0 the tuning, 1 the speed, 2 the crossfade; `v` the slider's 0…1.
-    pub fn slide(self, what: i32, v: f64) -> Sound {
+    pub fn slide(self, what: i32, v: f64, dragged: bool) -> Sound {
         let mut s = self;
         match what {
-            0 => s.tuning.a = stepped(s.tuning.a, TUNING.0 + v * (TUNING.1 - TUNING.0), 1.0, TUNING),
+            0 => s.tuning.a = stepped(s.tuning.a, TUNING.0 + v * (TUNING.1 - TUNING.0), 1.0, TUNING, dragged),
             1 => {
-                let speed = stepped(s.tuning.speed, speed_at(v), 0.05, SPEED);
+                let speed = stepped(s.tuning.speed, speed_at(v), 0.05, SPEED, dragged);
                 s.tuning.speed = speed;
             }
-            _ => s.crossfade = stepped(s.crossfade, v * CROSSFADE_MAX, 0.5, (0.0, CROSSFADE_MAX)),
+            _ => s.crossfade = stepped(s.crossfade, v * CROSSFADE_MAX, 0.5, (0.0, CROSSFADE_MAX), dragged),
         }
         s
     }
@@ -115,18 +118,35 @@ impl Navigator {
         if std::mem::replace(&mut self.0.inner.borrow_mut().sound, sound) == sound {
             return self.show_sound();
         }
-        if let Some(p) = self.0.inner.borrow().prefs.clone() {
-            p.set_sound(&sound.to_text());
-        }
+        self.save_sound_soon();
         if let Some(player) = self.player() {
             player.set_sound(sound);
         }
         self.show_sound();
     }
 
-    pub(super) fn sound_slid(&self, what: i32, v: f32) {
+    /// Written once a drag rests: a write to the disk at every step would hold it up.
+    fn save_sound_soon(&self) {
+        if std::mem::replace(&mut self.0.inner.borrow_mut().sound_unsaved, true) {
+            return;
+        }
+        let nav = self.clone();
+        slint::Timer::single_shot(SAVE_AFTER, move || nav.save_sound());
+    }
+
+    pub(crate) fn save_sound(&self) {
+        let (due, text, prefs) = {
+            let inner = &mut *self.0.inner.borrow_mut();
+            (std::mem::take(&mut inner.sound_unsaved), inner.sound.to_text(), inner.prefs.clone())
+        };
+        if let (true, Some(p)) = (due, prefs) {
+            p.set_sound(&text);
+        }
+    }
+
+    pub(super) fn sound_slid(&self, what: i32, v: f32, dragged: bool) {
         let sound = self.0.inner.borrow().sound;
-        self.set_sound(sound.slide(what, f64::from(v)));
+        self.set_sound(sound.slide(what, f64::from(v), dragged));
     }
 
     /// A button: "hz:432", "speed:1.25", "pitch" (the switch), "reset".
@@ -152,15 +172,15 @@ mod tests {
     #[test]
     fn sliders_land_on_steps_and_every_key_moves_one() {
         let mut s = Sound::default();
-        assert_eq!(s.slide(0, 1.0).tuning.a, 466.0);
-        assert_eq!(s.slide(1, 0.5).tuning.speed, 1.0);
+        assert_eq!(s.slide(0, 1.0, true).tuning.a, 466.0);
+        assert_eq!(s.slide(1, 0.5, true).tuning.speed, 1.0);
         for what in 0..3 {
             for by in [0.02, -0.02] {
                 let at = |s: Sound| [s.view().hz01, s.view().speed01, s.view().crossfade01][what as usize];
                 for _ in 0..200 {
                     let before = at(s);
                     let v = f64::from(before) + by;
-                    s = s.slide(what, v.clamp(0.0, 1.0));
+                    s = s.slide(what, v.clamp(0.0, 1.0), false);
                     let end = if by > 0.0 { before > 0.999 } else { before < 0.001 };
                     assert!(end || (f64::from(at(s)) - f64::from(before)) * by > 0.0, "{what} stuck at {before}");
                 }

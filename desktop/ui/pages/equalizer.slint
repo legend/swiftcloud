@@ -17,6 +17,7 @@ component Knob inherits HorizontalLayout {
     in property <float> value;
     in property <string> text;
     callback changed(float);
+    out property <bool> dragging: slider.dragging;
     spacing: Theme.space-m;
     UText {
         width: Theme.pages-eq-label-width;
@@ -25,7 +26,7 @@ component Knob inherits HorizontalLayout {
     }
     VerticalLayout {
         alignment: center;
-        AccentSlider {
+        slider := AccentSlider {
             label: root.title;
             value: root.value;
             changed(v) => { root.changed(v); }
@@ -382,6 +383,8 @@ export component EqualizerPage inherits PageScroll {
         list: false;
         padding-top: Theme.space-m;
         HorizontalLayout {
+            // As tall as Reset, which comes and goes under a drag.
+            height: 24px;
             UText { text: "Playback"; style: Theme.headline; vertical-alignment: center; }
             Rectangle { horizontal-stretch: 1; }
             if Pages.sound.changed : GlassButton {
@@ -400,7 +403,7 @@ export component EqualizerPage inherits PageScroll {
                 title: "Tuning";
                 value: Pages.sound.hz01;
                 text: Pages.sound.hz;
-                changed(v) => { Pages.sound-slid(0, v); }
+                changed(v) => { Pages.sound-slid(0, v, self.dragging); }
             }
             HorizontalLayout {
                 padding-left: Theme.pages-eq-label-width + Theme.space-m;
@@ -418,7 +421,7 @@ export component EqualizerPage inherits PageScroll {
                 title: "Speed";
                 value: Pages.sound.speed01;
                 text: Pages.sound.speed;
-                changed(v) => { Pages.sound-slid(1, v); }
+                changed(v) => { Pages.sound-slid(1, v, self.dragging); }
             }
             HorizontalLayout {
                 padding-left: Theme.pages-eq-label-width + Theme.space-m;
@@ -444,7 +447,7 @@ export component EqualizerPage inherits PageScroll {
                 title: "Crossfade";
                 value: Pages.sound.crossfade01;
                 text: Pages.sound.crossfade;
-                changed(v) => { Pages.sound-slid(2, v); }
+                changed(v) => { Pages.sound-slid(2, v, self.dragging); }
             }
             UText {
                 text: "Tuning takes songs to be at 440 Hz and moves them to the pitch you choose. Crossfade overlaps a song with the one that follows it; skipping is still instant.";

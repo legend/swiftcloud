@@ -1912,6 +1912,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     drop(active_timer);
     scbot.quit();
+    pages.save_sound();
     capture::flush_now();
     appearance::finish();
     player.save_now();
