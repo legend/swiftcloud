@@ -103,6 +103,8 @@ pub(crate) struct Inner {
     /// brings are for rows that may already be off again. The next batch after the
     /// scroll settles rebuilds with everything.
     scroll_at_landed: Option<f64>,
+    /// Covers landed while the page moved: it is looked at again.
+    art_waits: bool,
     /// The engine (a database, signed in or not): Search, Charts and Downloads need a
     /// token (`services()`), the sign-in sheets and account writes only the engine.
     services: Option<Arc<Services>>,
@@ -410,6 +412,7 @@ impl Navigator {
                 hero_key: build::HeroKey::None,
                 last_page: None,
                 scroll_at_landed: None,
+                art_waits: false,
                 services: None,
                 dialog: None,
                 edit: edit::Editing::default(),
@@ -630,6 +633,7 @@ impl Navigator {
             ServiceEvent::Related { id, result } => self.related_event(id, result),
             ServiceEvent::Likers { track, users } => self.likers_event(track, users),
             ServiceEvent::Profile { id, result } => self.profile_event(id, result),
+            ServiceEvent::ProfileLinks(id, links) => self.profile_links_event(id, links),
             ServiceEvent::ProfileTab { id, tab, first, result } => self.profile_tab_event(id, tab, first, result),
             ServiceEvent::Users { id, followers, first, result } => self.users_event(id, followers, first, result),
             ServiceEvent::Waveform { id, samples } => self.waveform_event(id, samples),
@@ -1103,14 +1107,21 @@ impl Navigator {
             // moving (the cover requests newly visible rows made) waits for the scroll
             // to settle: rebuilding the model mid-scroll costs a frame, and the covers
             // it brings are for rows that may already be off again. The first batch
-            // that finds the page still rebuilds with everything (this one's included:
-            // `LANDED` keeps the keys until `refresh` takes them).
+            // that finds the page still rebuilds with everything. Looked at again in a
+            // moment: no other batch may come, and a page just opened has "moved" too.
             let moved = inner.scroll_at_landed != scroll;
             inner.scroll_at_landed = scroll;
             on_page && moved
         };
         if on_page && !defer {
             self.show();
+        }
+        if defer && !std::mem::replace(&mut self.0.inner.borrow_mut().art_waits, true) {
+            let nav = self.clone();
+            slint::Timer::single_shot(std::time::Duration::from_millis(200), move || {
+                nav.0.inner.borrow_mut().art_waits = false;
+                nav.art_landed(true);
+            });
         }
         // The avatars on Now Playing's waveform aren't part of a page build.
         self.refresh_now_comments(None);

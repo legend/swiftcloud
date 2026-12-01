@@ -34,6 +34,9 @@ const MEMORY_BYTES: usize = 32 * 1024 * 1024;
 const WORKERS: usize = 6;
 /// Landed images reach the window at most this often.
 const REFRESH_EVERY: Duration = Duration::from_millis(150);
+const RETRY_AFTER: Duration = Duration::from_secs(20);
+/// The key of a smaller copy shown until the image itself is here.
+const STAND_IN: char = '~';
 
 /// Where the Mac app keeps its image files (`~/Library/Caches/NativeCloud/artwork`; on
 /// Linux `$XDG_CACHE_HOME` or `~/.cache`, on Windows `%LOCALAPPDATA%`: `storage::caches_root`).
@@ -118,7 +121,8 @@ struct Queue {
     items: Vec<Request>,
     /// Keys queued or being worked on.
     pending: HashSet<String>,
-    failed: HashSet<String>,
+    /// When it failed: asked for again after `RETRY_AFTER` (the network was away).
+    failed: HashMap<String, std::time::Instant>,
     batch: u64,
     seq: u64,
 }
@@ -174,6 +178,22 @@ fn work(shared: &Shared) {
                 q = shared.wake.wait(q).unwrap();
             }
         };
+        // It has to be fetched, and a smaller copy is at hand: that one first.
+        if !req.card && shared.cache.cached_path(&req.url).is_none() {
+            let small = req.alts.iter().find_map(|alt| shared.cache.cached(alt));
+            if let Some(img) = small.and_then(|b| image::load_from_memory(&b).ok()) {
+                let (w, h) = (img.width().min(req.px), img.height().min(req.px));
+                let rgba = img.thumbnail(w, h).to_rgba8();
+                let pixels =
+                    SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height());
+                shared
+                    .done
+                    .lock()
+                    .unwrap()
+                    .push(Landed { key: format!("{STAND_IN}{}", req.key), pixels: Some(pixels) });
+                let _ = slint::invoke_from_event_loop(drain);
+            }
+        }
         let pixels = match req.card {
             true => source(&shared.cache, &req.url, &req.alts).map(|img| card(&img, req.px, scale_of(&req.key))),
             false => load(&shared.cache, &req.url, &req.alts, req.px),
@@ -184,7 +204,7 @@ fn work(shared: &Shared) {
         if pixels.is_none() {
             let mut q = shared.queue.lock().unwrap();
             q.pending.remove(&req.key);
-            q.failed.insert(req.key.clone());
+            q.failed.insert(req.key.clone(), std::time::Instant::now());
         }
         shared.done.lock().unwrap().push(Landed { key: req.key, pixels });
         let _ = slint::invoke_from_event_loop(drain);
@@ -252,7 +272,7 @@ fn scale_of(key: &str) -> f32 {
 fn request(key: &str, url: &str, alts: Vec<String>, px: u32, card: bool) {
     let Some(shared) = SHARED.get() else { return };
     let mut q = shared.queue.lock().unwrap();
-    if q.pending.contains(key) || q.failed.contains(key) {
+    if q.pending.contains(key) || q.failed.get(key).is_some_and(|at| at.elapsed() < RETRY_AFTER) {
         return;
     }
     q.pending.insert(key.to_string());
@@ -344,6 +364,8 @@ type LandedHandler = Rc<dyn Fn(bool)>;
 
 thread_local! {
     static MEMORY: RefCell<Memory> = RefCell::new(Memory::default());
+    /// What `held_cover` keeps, by place.
+    static HELD: RefCell<HashMap<&'static str, (String, Image)>> = RefCell::new(HashMap::new());
     /// Keys asked for since the last `begin_page`.
     static SHOWN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static LANDED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
@@ -387,8 +409,15 @@ fn drain() {
             false => Image::from_rgba8(buf),
         };
         MEMORY.with(|m| m.borrow_mut().put(&l.key, image, bytes));
-        shared.queue.lock().unwrap().pending.remove(&l.key);
-        LANDED.with(|s| s.borrow_mut().insert(l.key));
+        // A stand-in: the image itself is still on its way.
+        let key = match l.key.strip_prefix(STAND_IN) {
+            Some(of) => of.to_string(),
+            None => {
+                shared.queue.lock().unwrap().pending.remove(&l.key);
+                l.key
+            }
+        };
+        LANDED.with(|s| s.borrow_mut().insert(key));
         any = true;
     }
     if !any {
@@ -415,6 +444,24 @@ pub fn cover(url: &str, side: f32) -> (Image, bool) {
     let (sized, px) = request_for(url, side, scale());
     let alts = alternatives(url, &sized);
     keyed(&sized, alts, px)
+}
+
+/// `cover` for one of the places that always show one (the bar's, the big player's): what it
+/// shows stays until there is another, however many pictures pass through the cache. A page
+/// scrolled fast would drop it, and the bar go blank until it was fetched again.
+pub fn held_cover(place: &'static str, url: &str, side: f32) -> (Image, bool) {
+    let now = cover(url, side);
+    HELD.with(|h| {
+        let mut h = h.borrow_mut();
+        if now.1 {
+            h.insert(place, (url.to_string(), now.0.clone()));
+            return now;
+        }
+        match h.get(place) {
+            Some((of, image)) if of == url => (image.clone(), true),
+            _ => now,
+        }
+    })
 }
 
 fn alternatives(url: &str, sized: &str) -> Vec<String> {
@@ -465,7 +512,24 @@ fn keyed(url: &str, alts: Vec<String>, px: u32) -> (Image, bool) {
         return (img, true);
     }
     request(&key, url, alts, px, false);
-    (Image::default(), false)
+    let other = MEMORY.with(|m| {
+        let mut m = m.borrow_mut();
+        m.get(&format!("{STAND_IN}{key}")).or_else(|| same_at(&key).find_map(|k| m.get(&k)))
+    });
+    match other {
+        Some(img) => (img, true),
+        None => (Image::default(), false),
+    }
+}
+
+/// The keys the same image has at the other sizes it may be held at, sharpest first.
+fn same_at(key: &str) -> impl Iterator<Item = String> + use<> {
+    let (px, url) = key.split_once('|').map_or((0, ""), |(p, u)| (p.parse().unwrap_or(0), u));
+    let url = url.to_string();
+    (1..=8u32).rev().map(|n| n * 64).filter(move |p| *p != px).map(move |p| {
+        let (u, p) = request_for(&url, p as f32, 1.0);
+        key_of(&u, p)
+    })
 }
 
 /// A file in the fixture's folder.
@@ -501,6 +565,51 @@ pub fn backdrop(base: &Path, rel: &Option<String>) -> Image {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn until_it_is_here_a_smaller_copy_shows() {
+        let url = "https://i1.sndcdn.com/avatars-z-large.jpg";
+        assert!(!cover(url, 220.0).1, "nothing of it");
+        // A row's copy of it, as on the page before.
+        let (u, px) = request_for(url, 38.0, scale());
+        MEMORY.with(|m| m.borrow_mut().put(&key_of(&u, px), Image::from_rgba8(SharedPixelBuffer::new(3, 3)), 9));
+        let (img, has) = cover(url, 220.0);
+        assert!(has && img.size().width == 3);
+        // The image itself, once it lands, is what shows.
+        let (u, px) = request_for(url, 220.0, scale());
+        let full = Image::from_rgba8(SharedPixelBuffer::new(9, 9));
+        MEMORY.with(|m| m.borrow_mut().put(&key_of(&u, px), full, 9));
+        assert_eq!(cover(url, 220.0).0.size().width, 9);
+        assert!(!cover("https://i1.sndcdn.com/avatars-y-large.jpg", 220.0).1, "not another's");
+    }
+
+    #[test]
+    fn the_playing_songs_cover_outlives_the_cache() {
+        let (a, b) = ("https://i1.sndcdn.com/artworks-a-large.jpg", "https://i1.sndcdn.com/artworks-b-large.jpg");
+        let key = |url: &str| {
+            let (u, px) = request_for(url, 48.0, scale());
+            key_of(&u, px)
+        };
+        let img = || Image::from_rgba8(SharedPixelBuffer::new(2, 2));
+        let put = |k: &str, bytes| MEMORY.with(|m| m.borrow_mut().put(k, img(), bytes));
+        assert!(!held_cover("t-bar", a, 48.0).1, "not here yet");
+        put(&key(a), 1);
+        assert!(held_cover("t-bar", a, 48.0).1);
+        // A page's pictures go by.
+        for n in 0..3 {
+            put(&format!("page-{n}"), MEMORY_BYTES);
+        }
+        assert!(!cover(a, 48.0).1, "the cache let it go");
+        assert!(held_cover("t-bar", a, 48.0).1, "the bar didn't");
+        // Another song's isn't it, and no other place's.
+        assert!(!held_cover("t-bar", b, 48.0).1 && !held_cover("t-big", a, 48.0).1);
+        put(&key(b), 1);
+        assert!(held_cover("t-bar", b, 48.0).1);
+        for n in 0..3 {
+            put(&format!("page-{n}"), MEMORY_BYTES);
+        }
+        assert!(!held_cover("t-bar", a, 48.0).1 && held_cover("t-bar", b, 48.0).1, "only the last one is kept");
+    }
 
     #[test]
     fn the_budget_grows_with_the_cards_on_screen() {

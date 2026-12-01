@@ -597,8 +597,12 @@ fn now_playing(st: &State, ui: &AppWindow, current: Option<usize>) -> NowPlaying
         },
     };
     // The bar's 48 pt cover, and the full-screen player's 500 px one (NowPlayingView).
-    let (artwork, has_artwork) = image_sized(&st.lib, &track.artwork, 48.0);
-    let (artwork_large, has_artwork_large) = image_sized(&st.lib, &track.artwork, 500.0);
+    let held = |place, side| match &track.artwork {
+        Some(r) if art::is_remote(r) => art::held_cover(place, r, side),
+        _ => image_sized(&st.lib, &track.artwork, side),
+    };
+    let (artwork, has_artwork) = held("bar", 48.0);
+    let (artwork_large, has_artwork_large) = held("player", 500.0);
     NowPlaying {
         backdrop: backdrop_of(&st.lib, &track.artwork),
         artist_key: track.user_id.filter(|_| !track.local).map(|u| format!("user:{u}")).unwrap_or_default().into(),
