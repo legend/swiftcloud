@@ -230,6 +230,13 @@ impl ApiClient {
         }
     }
 
+    /// The site (ends with a slash); none for a client pointed at a mock, which has no
+    /// business with the real one.
+    pub fn web_base(&self) -> Option<&str> {
+        let elsewhere = self.base != API_V2 && self.web_base == WEB_BASE;
+        (!elsewhere).then_some(self.web_base.as_str())
+    }
+
     /// See [`UnauthorizedHandler`].
     pub fn set_unauthorized_handler(&self, handler: Option<UnauthorizedHandler>) {
         *self.unauthorized.write().unwrap() = handler;

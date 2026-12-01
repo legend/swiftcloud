@@ -164,6 +164,8 @@ pub fn fold_parts(records: Vec<UnavailableRecord>, mains: &HashMap<i64, MainRef>
                 let e = &mut out[i];
                 e.first_seen = e.first_seen.min(r.first_seen);
                 e.last_seen = e.last_seen.max(r.last_seen);
+                // Gone from one of them is gone.
+                e.restored_at = e.restored_at.zip(r.restored_at).map(|(a, b)| a.max(b));
                 if from_main {
                     e.reason = r.reason;
                 }
@@ -202,6 +204,7 @@ mod tests {
             reason: crate::sync_store::UnavailableReason::Removed,
             first_seen,
             last_seen: first_seen + 1,
+            restored_at: None,
         }
     }
 

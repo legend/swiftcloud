@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex};
 use serde_json::Value;
 
 use crate::api::{ApiClient, Method};
+use crate::catalog::Embed;
 use crate::catalog::{Availability, Catalog};
 use crate::dto::{urn, TrackInfo};
 use crate::error::{Error, Result};
@@ -292,6 +293,7 @@ impl LikesLibrary {
     fn perform_sync(&self) -> Result<()> {
         let store = self.catalog.store();
         let account = (self.account)();
+        let before = store.like_order();
         let (ids, complete) = liked_ids(&self.catalog)?;
         crate::diag!("likes: {} ids read; painting them", ids.len());
         // The list paints at once: the lookups that follow only decide which of these
@@ -302,7 +304,19 @@ impl LikesLibrary {
         }
         // Fresh lookup of every like (refreshes metadata, finds removed tracks); falls
         // back to hydrating only what the cache lacks.
-        let availability = self.catalog.availability(&ids);
+        // The likes known to be gone are asked for too, and, where the list can't carry
+        // taken-down tracks (the official api's), the ones that left it since last time.
+        let mut asked = ids.clone();
+        let listed: HashSet<i64> = ids.iter().copied().collect();
+        let mut lost: Vec<i64> = match complete {
+            true => Vec::new(),
+            false => before.into_iter().filter(|id| !listed.contains(id)).collect(),
+        };
+        let gone = self.unavailable.as_ref().map(|u| u.gone_likes()).unwrap_or_default();
+        asked.extend(gone.into_iter().chain(lost.iter().copied()).filter(|id| !listed.contains(id)));
+        asked.sort_unstable();
+        asked.dedup();
+        let availability = self.catalog.availability(&asked);
         // The account switched while this ran (a sync of thousands takes a while): these
         // are the old account's likes, and the cache is the new one's now.
         if (self.account)() != account {
@@ -311,7 +325,8 @@ impl LikesLibrary {
         match availability {
             Ok(result) => {
                 if let Some(u) = &self.unavailable {
-                    u.record_likes(&ids, &result, complete);
+                    lost.extend(&ids);
+                    u.record_likes(&lost, &result);
                 }
                 store.set_value(AVAILABILITY_KEY, "1");
             }
@@ -662,15 +677,32 @@ pub struct UnavailableLibrary {
     checking: Mutex<()>,
     /// Called with ids newly found unavailable (downloads keep any copy they can).
     on_found: Option<FoundCallback>,
+    /// Called with ids that are back on SoundCloud.
+    on_restored: Option<FoundCallback>,
+    /// What the embed service said of a track, and when.
+    embeds: Mutex<HashMap<i64, (std::time::Instant, UnavailableReason)>>,
 }
 
 impl UnavailableLibrary {
     pub fn new(catalog: Arc<Catalog>, account: AccountProvider) -> Self {
-        Self { catalog, account, entries: Mutex::default(), checking: Mutex::new(()), on_found: None }
+        Self {
+            catalog,
+            account,
+            entries: Mutex::default(),
+            checking: Mutex::new(()),
+            on_found: None,
+            on_restored: None,
+            embeds: Mutex::default(),
+        }
     }
 
     pub fn with_on_found(mut self, f: impl Fn(&[i64]) + Send + Sync + 'static) -> Self {
         self.on_found = Some(Box::new(f));
+        self
+    }
+
+    pub fn with_on_restored(mut self, f: impl Fn(&[i64]) + Send + Sync + 'static) -> Self {
+        self.on_restored = Some(Box::new(f));
         self
     }
 
@@ -701,25 +733,85 @@ impl UnavailableLibrary {
         self.entries.lock().unwrap().clear();
     }
 
-    /// After a likes sync: `ids` is every liked id, `result` what SoundCloud returned.
-    /// `complete`: `ids` still lists the likes SoundCloud took down (api-v2's id list
-    /// does), so a recorded like missing from it was unliked and its record goes. The
-    /// official api lists only tracks that still exist: from it, records are only
-    /// added, never pruned — otherwise every saved removed track would be forgotten.
-    pub fn record_likes(&self, ids: &[i64], result: &Availability, complete: bool) {
+    /// The likes known to be gone: looked at again with every sync, so one that returns is
+    /// noticed whether or not it is still liked.
+    pub fn gone_likes(&self) -> Vec<i64> {
+        let Some(account) = (self.account)() else { return Vec::new() };
+        self.catalog.store().unavailable_ids(account, "likes", None).into_iter().collect()
+    }
+
+    /// Why a track the api doesn't serve isn't there: `Removed`, or `Withheld` when
+    /// soundcloud.com's embed service still knows it (blocked by the rights holder or here).
+    /// Its details are kept where none are. A check that says nothing leaves what was known.
+    fn reasons(&self, account: i64, missing: &[i64]) -> Vec<(i64, UnavailableReason)> {
+        const FRESH: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+        let store = self.catalog.store();
+        let known: HashMap<i64, UnavailableReason> =
+            store.unavailable(account).into_iter().map(|r| (r.track_id, r.reason)).collect();
+        let ask: Vec<i64> = {
+            let seen = self.embeds.lock().unwrap();
+            missing.iter().copied().filter(|id| seen.get(id).is_none_or(|(at, _)| at.elapsed() > FRESH)).collect()
+        };
+        let found = self.catalog.embeds(&ask);
+        let mut seen = self.embeds.lock().unwrap();
+        for (id, embed) in found {
+            let reason = match embed {
+                Embed::There(track) => {
+                    if store.track(id).is_none() {
+                        store.upsert_tracks(std::slice::from_ref(&*track));
+                    }
+                    UnavailableReason::Withheld
+                }
+                Embed::Gone => UnavailableReason::Removed,
+                Embed::Unknown => continue,
+            };
+            seen.insert(id, (std::time::Instant::now(), reason));
+        }
+        let reason = |id: &i64| {
+            let was = known.get(id).copied().filter(|r| *r == UnavailableReason::Withheld);
+            seen.get(id).map(|(_, r)| *r).or(was).unwrap_or(UnavailableReason::Removed)
+        };
+        missing.iter().map(|id| (*id, reason(id))).collect()
+    }
+
+    fn note(&self, account: i64, missing: &[i64], source: &str, title: Option<&str>) {
+        let store = self.catalog.store();
+        let reasons = self.reasons(account, missing);
+        for reason in [UnavailableReason::Removed, UnavailableReason::Withheld] {
+            let ids: Vec<i64> = reasons.iter().filter(|r| r.1 == reason).map(|r| r.0).collect();
+            store.note_unavailable(account, &ids, source, title, reason);
+        }
+    }
+
+    fn back(&self, account: i64, ids: &[i64], source: &str) {
+        if ids.is_empty() {
+            return;
+        }
+        self.catalog.store().mark_restored(account, ids, source);
+        if let Some(f) = &self.on_restored {
+            f(ids);
+        }
+    }
+
+    /// After a likes sync: `ids` is every liked id, `result` what SoundCloud returned for
+    /// them and for `gone_likes`. Nothing recorded is ever forgotten here: what is back is
+    /// marked so, and an entry goes only when the person dismisses it.
+    pub fn record_likes(&self, ids: &[i64], result: &Availability) {
         let Some(account) = (self.account)() else { return };
         let store = self.catalog.store();
         let liked: HashSet<i64> = ids.iter().copied().collect();
+        let gone = store.unavailable_ids(account, "likes", None);
         let blocked: Vec<i64> =
             result.available.iter().filter(|t| t.is_blocked() && liked.contains(&t.id())).map(TrackInfo::id).collect();
-        let removed: Vec<i64> = result.missing.iter().copied().filter(|id| liked.contains(id)).collect();
-        store.note_unavailable(account, &removed, "likes", None, UnavailableReason::Removed);
+        let removed: Vec<i64> =
+            result.missing.iter().copied().filter(|id| liked.contains(id) || gone.contains(id)).collect();
+        self.note(account, &removed, "likes", None);
         store.note_unavailable(account, &blocked, "likes", None, UnavailableReason::Blocked);
-        let both: Vec<i64> = removed.iter().chain(blocked.iter()).copied().collect();
-        if complete {
-            store.keep_unavailable_likes(account, &both.iter().copied().collect());
-        }
+        let back: Vec<i64> =
+            result.available.iter().filter(|t| !t.is_blocked() && gone.contains(&t.id())).map(TrackInfo::id).collect();
+        self.back(account, &back, "likes");
         self.load();
+        let both: Vec<i64> = removed.into_iter().chain(blocked).collect();
         if !both.is_empty() {
             if let Some(f) = &self.on_found {
                 f(&both);
@@ -727,38 +819,50 @@ impl UnavailableLibrary {
         }
     }
 
-    /// Ids that dropped out of cached playlists: gone from SoundCloud → recorded;
-    /// still there → removed on purpose, forgotten. Unknown results stay pending.
+    /// Ids that dropped out of cached playlists: gone from SoundCloud → recorded; still
+    /// there → removed on purpose, forgotten. Unknown results stay pending. The ones
+    /// recorded before are looked at again: what is back is marked so.
     pub fn check_playlist_drops(&self) -> Result<()> {
         let Some(account) = (self.account)() else { return Ok(()) };
         let Ok(_one) = self.checking.try_lock() else { return Ok(()) };
         let store = self.catalog.store();
         let drops = store.pending_playlist_drops();
-        if drops.is_empty() {
+        let gone: Vec<(i64, String)> = store
+            .unavailable(account)
+            .into_iter()
+            .filter(|r| r.restored_at.is_none() && r.source.starts_with("playlist:"))
+            .map(|r| (r.track_id, r.source))
+            .collect();
+        let ids: HashSet<i64> = drops.iter().map(|d| d.track_id).chain(gone.iter().map(|g| g.0)).collect();
+        if ids.is_empty() {
             return Ok(());
         }
-        let ids: Vec<i64> = drops.iter().map(|d| d.track_id).collect::<HashSet<_>>().into_iter().collect();
-        let result = self.catalog.availability(&ids)?;
+        let result = self.catalog.availability(&ids.into_iter().collect::<Vec<_>>())?;
         let missing: HashSet<i64> = result.missing.iter().copied().collect();
         let alive: HashSet<i64> = result.available.iter().map(TrackInfo::id).collect();
+        let playable: HashSet<i64> = result.available.iter().filter(|t| !t.is_blocked()).map(TrackInfo::id).collect();
+        let mut found = Vec::new();
         for d in &drops {
             if missing.contains(&d.track_id) {
-                store.note_unavailable(
-                    account,
-                    &[d.track_id],
-                    &format!("playlist:{}", d.playlist_id),
-                    Some(&d.playlist_title),
-                    UnavailableReason::Removed,
-                );
+                let source = format!("playlist:{}", d.playlist_id);
+                self.note(account, &[d.track_id], &source, Some(&d.playlist_title));
                 store.clear_playlist_drop(d.playlist_id, d.track_id);
+                found.push(d.track_id);
             } else if alive.contains(&d.track_id) {
                 store.clear_playlist_drop(d.playlist_id, d.track_id);
             }
         }
+        let mut sources: HashMap<String, Vec<i64>> = HashMap::new();
+        for (id, source) in gone.into_iter().filter(|g| playable.contains(&g.0)) {
+            sources.entry(source).or_default().push(id);
+        }
+        for (source, ids) in sources {
+            self.back(account, &ids, &source);
+        }
         self.load();
-        if !missing.is_empty() {
+        if !found.is_empty() {
             if let Some(f) = &self.on_found {
-                f(&missing.into_iter().collect::<Vec<_>>());
+                f(&found);
             }
         }
         Ok(())
