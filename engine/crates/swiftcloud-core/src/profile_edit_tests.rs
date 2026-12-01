@@ -251,7 +251,7 @@ fn what_was_already_so_keeps_nothing_from_being_saved() {
 }
 
 #[test]
-fn no_city_is_null_and_a_dropped_save_is_said() {
+fn no_city_is_null_and_a_save_that_does_not_show_is_said() {
     let (s, e) = setup();
     let before = e.load().unwrap();
     let after = Profile { city: " ".into(), ..before.clone() };
@@ -262,6 +262,6 @@ fn no_city_is_null_and_a_dropped_save_is_said() {
     s.json("PUT", "me", json!({}));
     let now = e.load().unwrap();
     let err = e.save(&now, &Profile { description: "x".into(), ..now.clone() }).unwrap_err();
-    assert!(err.to_string().contains("didn't apply"), "{err}");
+    assert!(err.to_string().contains("doesn't show them"), "{err}");
     assert_eq!(s.count("PUT", "/me"), 2, "never sent again by itself");
 }

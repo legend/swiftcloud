@@ -11,7 +11,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::{imageops, RgbImage};
 use swiftcloud_core::dto::TrackInfo;
 use swiftcloud_core::error::Error;
-use swiftcloud_core::profile_edit::{Profile, ProfileEditor, BANNER_BYTES, BANNER_SIZE, DROPPED};
+use swiftcloud_core::profile_edit::{Profile, ProfileEditor, BANNER_BYTES, BANNER_SIZE, NOT_SHOWN};
 use swiftcloud_core::track_edit::{Processing, TrackEditor, TrackForm};
 
 use super::{notice, post, toast, ServiceEvent, Services};
@@ -64,7 +64,7 @@ impl From<Error> for Failure {
     fn from(e: Error) -> Self {
         let elsewhere = match &e {
             Error::BlockedByBotProtection => true,
-            Error::Message(m) => m == DROPPED,
+            Error::Message(m) => m == NOT_SHOWN,
             _ => false,
         };
         Failure { text: e.describe(), elsewhere }
@@ -75,6 +75,8 @@ impl From<Error> for Failure {
 #[derive(Clone, Debug, Default)]
 pub struct Saved {
     pub details: bool,
+    /// Accepted, but they don't show: they may still come, so the form keeps them.
+    pub pending: bool,
     pub avatar: bool,
     pub banner: bool,
     pub error: Option<Failure>,
@@ -205,8 +207,12 @@ impl Services {
             }
             let mut saved = Saved::default();
             let result = (|| -> swiftcloud_core::error::Result<()> {
-                editor.save(&before, &after)?;
-                saved.details = true;
+                match editor.save(&before, &after) {
+                    Ok(()) => saved.details = true,
+                    // The pictures are saves of their own.
+                    Err(Error::Message(m)) if m == NOT_SHOWN => saved.pending = true,
+                    Err(e) => return Err(e),
+                }
                 match &avatar {
                     Change::Keep => {}
                     Change::Set(p) => {
@@ -223,9 +229,21 @@ impl Services {
                 saved.banner = true;
                 Ok(())
             })();
-            saved.error = result.err().map(Failure::from);
+            // Only a note when nothing went wrong besides.
+            saved.error = match (result, saved.pending) {
+                (Ok(()), false) => None,
+                (Ok(()), true) => Some(Error::Message(NOT_SHOWN.into()).into()),
+                (Err(e), false) => Some(e.into()),
+                (Err(e), true) => {
+                    saved.pending = false;
+                    let f = Failure::from(e);
+                    let picture = if saved.avatar { "header image" } else { "profile picture" };
+                    let text = format!("The {picture} wasn't saved: {} The details don't show yet.", f.text);
+                    Some(Failure { text, elsewhere: true })
+                }
+            };
             // The profile as SoundCloud has it now, for the page, the sidebar and the switcher.
-            if saved.details {
+            if saved.details || saved.avatar || saved.banner {
                 if let Ok(user) = s.catalog.user(before.id, 0) {
                     if s.mine(user.id) {
                         s.adopt(&user);

@@ -88,8 +88,10 @@ Avatar, header, links and the other fields are tested against a mock only.
 
 - `PUT /me` answers 200 `{}` whatever it does. With `"city": ""` the whole request was dropped
   every time (null clears it). Setting a city went through twice and was dropped a dozen times
-  with the very same request, also after 12 minutes of quiet: the cause isn't known. So a save
-  counts only once `/me` shows it.
+  with the very same request, also after 12 minutes of quiet. At least one of those hadn't been
+  dropped: it showed up 5 to 80 minutes later, so reads can be old by far more than a save waits
+  for. A save counts as done once `/me` shows it, and until then only as not shown yet. (City and
+  country together showed at once, the one time it was tried.)
 
 - api-v2, session Bearer: `GET /me`; `PUT /me` (unwrapped JSON, exactly `username, permalink,
   first_name, last_name, city, country_code, description`); `PUT /me/profile/avatar`
