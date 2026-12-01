@@ -83,7 +83,13 @@ Do NOT guess endpoints or shapes — use this document. Raw registry: `recon/bun
 
 ### Editing the profile and tracks (from the site's own bundles and the official OpenAPI, 2026-11)
 
-Reads are verified live; the writes are tested against a mock only.
+Verified live on 2026-11-30 (and undone): track upload, edit, artwork and delete; the bio.
+Avatar, header, links and the other fields are tested against a mock only.
+
+- `PUT /me` answers 200 `{}` whatever it does. With `"city": ""` the whole request was dropped
+  every time (null clears it). Setting a city went through twice and was dropped a dozen times
+  with the very same request, also after 12 minutes of quiet: the cause isn't known. So a save
+  counts only once `/me` shows it.
 
 - api-v2, session Bearer: `GET /me`; `PUT /me` (unwrapped JSON, exactly `username, permalink,
   first_name, last_name, city, country_code, description`); `PUT /me/profile/avatar`

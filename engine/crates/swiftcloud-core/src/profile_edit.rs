@@ -4,6 +4,7 @@
 //! it is left at that (`Error::BlockedByBotProtection`): nothing is retried around it.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use base64::Engine as _;
 use serde_json::{json, Value};
@@ -79,11 +80,13 @@ impl Profile {
         })
     }
 
-    /// The fields the site saves, all seven of them.
+    /// The fields the site saves, all seven of them. No city is null: with an empty one
+    /// SoundCloud answers 200 and drops the whole request.
     fn attributes(&self) -> Value {
+        let city = Some(self.city.trim()).filter(|c| !c.is_empty());
         let country = Some(&self.country_code).filter(|c| !c.is_empty());
         json!({
-            "city": self.city.trim(),
+            "city": city,
             "country_code": country,
             "first_name": self.first_name.trim(),
             "last_name": self.last_name.trim(),
@@ -361,14 +364,21 @@ pub fn network_of(url: &str) -> &'static str {
     known.iter().find(|(_, d)| on(d)).map_or("personal", |(n, _)| *n)
 }
 
+/// SoundCloud said yes and did nothing: its own page may still do it.
+pub const DROPPED: &str = "SoundCloud accepted the changes but didn't apply them. Its website may.";
+
+/// How often a save is looked for before it counts as dropped.
+const CHECKS: usize = 6;
+
 pub struct ProfileEditor {
     client: Arc<ApiClient>,
     uploader: Uploader,
+    check_every: Duration,
 }
 
 impl ProfileEditor {
     pub fn new(client: Arc<ApiClient>) -> Self {
-        Self { client, uploader: Uploader::new() }
+        Self { client, uploader: Uploader::new(), check_every: Duration::from_secs(2) }
     }
 
     fn signed_in(&self) -> Result<()> {
@@ -429,8 +439,23 @@ impl ProfileEditor {
         }
         if after.attributes() != before.attributes() {
             self.client.put("me", Some(&after.attributes()))?;
+            return self.took(before);
         }
         Ok(())
+    }
+
+    /// Waits until the profile isn't `before` any more: the answer to a save says nothing
+    /// (200 and `{}` also when it was dropped), and it shows a few seconds later.
+    fn took(&self, before: &Profile) -> Result<()> {
+        for _ in 0..CHECKS {
+            std::thread::sleep(self.check_every);
+            // Not being able to look doesn't mean it wasn't saved.
+            let Ok(me) = self.client.get("me", &[]) else { continue };
+            if Profile::from_json(&me, Vec::new()).is_some_and(|p| p.attributes() != before.attributes()) {
+                return Ok(());
+            }
+        }
+        Err(Error::Message(DROPPED.into()))
     }
 
     fn links_json(&self, before: &Profile, p: &Profile) -> Value {

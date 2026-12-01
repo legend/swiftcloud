@@ -5,26 +5,34 @@ use crate::mock_http::{MockServer, Recorded, Reply};
 
 fn setup() -> (MockServer, ProfileEditor) {
     let s = MockServer::start();
-    s.json(
-        "GET",
-        "me",
+    let me = Arc::new(std::sync::Mutex::new(
         json!({"id": 77, "username": "Me", "permalink": "me-77", "first_name": "Ada", "last_name": "L",
             "city": "Bern", "country_code": "CH", "description": "hi", "verified": true,
             "avatar_url": "https://i1.sndcdn.com/avatars-1-large.jpg",
             "visuals": {"visuals": [{"visual_url": "https://i1.sndcdn.com/visuals-1-original.jpg"}]},
             "primary_email": "never@kept.example", "likes_count": 4}),
-    );
+    ));
+    let now = me.clone();
+    s.on("GET", "me", move |_| Reply::json(now.lock().unwrap().clone()));
     s.json(
         "GET",
         "users/soundcloud:users:77/web-profiles",
         json!([{"url": "https://x.com/me", "title": "X", "network": "twitter", "username": "me"}]),
     );
     s.on("GET", "resolve", |_| Reply::status_json(404, json!({})));
-    s.json("PUT", "me", json!({}));
+    // As SoundCloud does it: {} whatever becomes of it.
+    s.on("PUT", "me", move |r| {
+        let new = r.json();
+        if new["city"] != "" {
+            me.lock().unwrap().as_object_mut().unwrap().extend(new.as_object().unwrap().clone());
+        }
+        Reply::json(json!({}))
+    });
     s.json("POST", "users/soundcloud:users:77/web-profiles", json!([]));
     let client =
         ApiClient::new(Some("tok".into())).with_base_url(s.base()).with_client_id("cid").with_retry_delay_scale(0.0);
-    let editor = ProfileEditor::new(Arc::new(client));
+    let mut editor = ProfileEditor::new(Arc::new(client));
+    editor.check_every = Duration::from_millis(5);
     (s, editor)
 }
 
@@ -240,4 +248,20 @@ fn what_was_already_so_keeps_nothing_from_being_saved() {
     assert!(new.new_problems(&old).is_empty());
     let new = Profile { permalink: "mo".into(), ..old.clone() };
     assert_eq!(new.new_problems(&old).len(), 1);
+}
+
+#[test]
+fn no_city_is_null_and_a_dropped_save_is_said() {
+    let (s, e) = setup();
+    let before = e.load().unwrap();
+    let after = Profile { city: " ".into(), ..before.clone() };
+    e.save(&before, &after).unwrap();
+    assert_eq!(s.writes()[0].json()["city"], Value::Null);
+    assert_eq!(e.load().unwrap().city, "");
+    // An answer that says yes, and a profile that stays as it was.
+    s.json("PUT", "me", json!({}));
+    let now = e.load().unwrap();
+    let err = e.save(&now, &Profile { description: "x".into(), ..now.clone() }).unwrap_err();
+    assert!(err.to_string().contains("didn't apply"), "{err}");
+    assert_eq!(s.count("PUT", "/me"), 2, "never sent again by itself");
 }
