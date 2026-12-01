@@ -135,8 +135,9 @@ pub trait SyncStore: Send + Sync {
         source_title: Option<&str>,
         reason: UnavailableReason,
     );
-    /// The tracks are back: their entries stay, with when that was noticed.
-    fn mark_restored(&self, account: i64, ids: &[i64], source: &str);
+    /// The tracks are back: their entries stay, with when that was noticed. Returns those
+    /// that weren't known to be back.
+    fn mark_restored(&self, account: i64, ids: &[i64], source: &str) -> Vec<i64>;
     /// Those gone now (not the restored). `Removed` takes the withheld ones too.
     fn unavailable_ids(&self, account: i64, source: &str, reason: Option<UnavailableReason>) -> HashSet<i64>;
     /// Newest first.
@@ -334,14 +335,18 @@ impl SyncStore for MemoryStore {
         }
     }
 
-    fn mark_restored(&self, account: i64, ids: &[i64], source: &str) {
+    fn mark_restored(&self, account: i64, ids: &[i64], source: &str) -> Vec<i64> {
         let now = now_secs();
         let mut st = self.inner.lock().unwrap();
+        let mut back = Vec::new();
         for &id in ids {
-            if let Some(r) = st.unavailable.get_mut(&(account, id, source.to_string())) {
-                r.restored_at.get_or_insert(now);
+            let row = st.unavailable.get_mut(&(account, id, source.to_string()));
+            if let Some(r) = row.filter(|r| r.restored_at.is_none()) {
+                r.restored_at = Some(now);
+                back.push(id);
             }
         }
+        back
     }
 
     fn unavailable_ids(&self, account: i64, source: &str, reason: Option<UnavailableReason>) -> HashSet<i64> {
@@ -423,12 +428,12 @@ mod tests {
         let r = s.unavailable(1).into_iter().find(|r| r.track_id == 5).unwrap();
         assert_eq!((r.first_seen, r.reason), (first, UnavailableReason::Blocked));
         // Back: nothing is forgotten, it only isn't gone.
-        s.mark_restored(1, &[6], "likes");
+        assert_eq!(s.mark_restored(1, &[6], "likes"), [6]);
         assert_eq!(s.unavailable_ids(1, "likes", None), HashSet::from([5]));
         let back = |s: &dyn SyncStore| s.unavailable(1).into_iter().find(|r| r.track_id == 6).unwrap();
         let r = back(&*s);
         assert!(r.restored_at.is_some() && r.first_seen == first);
-        s.mark_restored(1, &[6], "likes");
+        assert!(s.mark_restored(1, &[6], "likes").is_empty(), "known");
         assert_eq!(back(&*s), r, "the first time it was noticed");
         // Gone again.
         s.note_unavailable(1, &[6], "likes", None, UnavailableReason::Withheld);

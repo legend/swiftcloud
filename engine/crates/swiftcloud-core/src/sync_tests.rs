@@ -526,6 +526,24 @@ fn playlist_drops_are_confirmed_before_recording() {
     assert!(un.entries().is_empty() && f.store.unavailable(ME).is_empty());
 }
 
+#[test]
+fn what_is_back_is_said_once_for_all_its_lists() {
+    let f = fixture(false);
+    for (ids, source) in [(&[1, 2][..], "playlist:30"), (&[2, 3], "playlist:31"), (&[4], "playlist:31")] {
+        f.store.note_unavailable(ME, ids, source, Some("P"), UnavailableReason::Removed);
+    }
+    serve_tracks(&f.s, [1, 2, 3]);
+    f.s.on("GET", "tracks/4", |_| Reply::status_json(404, json!({})));
+    let said = Arc::new(Mutex::new(Vec::new()));
+    let s = said.clone();
+    let un = UnavailableLibrary::new(f.catalog.clone(), fixed_account(Some(ME)))
+        .with_on_restored(move |ids| s.lock().unwrap().push(ids.to_vec()));
+    for _ in 0..3 {
+        un.check_playlist_drops().unwrap();
+        assert_eq!(*said.lock().unwrap(), [[1, 2, 3]]);
+    }
+}
+
 /// The official api's likes, read page by page (the items are the tracks themselves);
 /// the head takes one page.
 #[test]
