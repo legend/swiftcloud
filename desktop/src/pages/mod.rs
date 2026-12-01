@@ -87,6 +87,8 @@ pub(crate) struct Inner {
     unavailable: Vec<model::Unavailable>,
     eq: eq::EqState,
     sound: sound::Sound,
+    /// The last profile saved here, and when.
+    edit_sent: Option<(std::time::Instant, swiftcloud_core::profile_edit::Profile)>,
     /// The open confirmation dialog.
     confirm: Option<Confirm>,
     /// What the hero's play button reflects.
@@ -398,6 +400,7 @@ impl Navigator {
                 downloads: lib.downloads.active.clone(),
                 unavailable: lib.unavailable.clone(),
                 sound: Default::default(),
+                edit_sent: None,
                 eq: eq::EqState::new(lib.eq_preset.as_deref(), lib.eq_enabled),
                 confirm: None,
                 banner: None,

@@ -25,6 +25,10 @@ export global Edit {
     in property <bool> elsewhere;
     /// The details were accepted but don't show yet: a note, not an error.
     in property <bool> pending;
+    /// Saving would undo what was changed somewhere else: asked first.
+    in property <bool> conflict;
+    /// The form shows the profile from before the last save here.
+    in property <bool> late;
     /// Something was changed: only Cancel throws it away.
     in property <bool> dirty;
     in property <bool> can-save;
@@ -253,9 +257,17 @@ component Trouble inherits HorizontalLayout {
         UText {
             text: Edit.error;
             style: Theme.callout;
-            color: Edit.pending ? Theme.system-orange : Theme.system-red;
+            color: Edit.pending || Edit.conflict ? Theme.system-orange : Theme.system-red;
             wrap: word-wrap;
             horizontal-stretch: 1;
+        }
+    }
+    if Edit.conflict : VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            spacing: Theme.space-s;
+            GlassButton { label: "Load Newest"; clicked => { Edit.act("newest"); } }
+            GlassButton { label: "Save Mine"; clicked => { Edit.act("save-over"); } }
         }
     }
     if Edit.elsewhere : VerticalLayout {
@@ -305,7 +317,8 @@ component Buttons inherits HorizontalLayout {
         label: root.ok;
         prominent: true;
         tint: Look.system-accent;
-        enabled: Edit.phase == 0 && Edit.can-save;
+        // While a conflict is asked about, its own buttons answer.
+        enabled: Edit.phase == 0 && Edit.can-save && !Edit.conflict;
         clicked => { Edit.act("save"); }
     }
 }
@@ -559,6 +572,20 @@ component Changeable inherits Rectangle {
 
 export component EditProfileSheet inherits EditSheet {
     title: "Edit Profile";
+    if Edit.late && Edit.phase == 0 : HorizontalLayout {
+        spacing: Theme.space-s;
+        UText {
+            horizontal-stretch: 1;
+            text: "SoundCloud doesn't show your last save yet. This is the profile from before it, and saving it can undo that.";
+            style: Theme.callout;
+            color: Theme.system-orange;
+            wrap: word-wrap;
+        }
+        VerticalLayout {
+            alignment: center;
+            GlassButton { label: "Use Last Save"; clicked => { Edit.act("last-save"); } }
+        }
+    }
     if Edit.phase == 1 || Edit.phase == 2 : Waiting { text: "Loading your profile…"; }
     if Edit.phase == 0 || Edit.phase == 3 : Rectangle {
         height: 104px + 32px;
