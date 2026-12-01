@@ -355,7 +355,14 @@ thread_local! {
 
 /// The window's pixels per point (images are asked for at the sharpness it shows).
 pub fn set_scale(scale: f32) {
-    SCALE.with(|s| s.set(scale.max(1.0)));
+    let scale = scale.max(1.0);
+    // Known only once the window is up (it says 1 before), and another on another screen:
+    // what was made for the old one is asked for again.
+    if SCALE.with(|s| s.replace(scale)) != scale {
+        if let Some(handler) = HANDLER.with(|h| h.borrow().clone()) {
+            slint::Timer::single_shot(Duration::ZERO, move || handler(true));
+        }
+    }
 }
 
 fn scale() -> f32 {

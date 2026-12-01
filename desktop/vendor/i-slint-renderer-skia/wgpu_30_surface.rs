@@ -47,6 +47,17 @@ pub struct WGPUSurface {
     alpha_modes: Vec<wgpu::CompositeAlphaMode>,
 }
 
+fn configure(surface: &wgpu::Surface<'_>, device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) {
+    surface.configure(device, config);
+    // The pixels are sRGB, as the CPU renderer's are. wgpu leaves the layer untagged, and a
+    // wide-gamut screen then shows every colour too strong.
+    #[cfg(target_os = "macos")]
+    metal::tag_srgb(surface);
+}
+
+/// What Skia keeps on the GPU between frames.
+const GPU_CACHE_BYTES: usize = 192 * 1024 * 1024;
+
 impl WGPUSurface {
     pub fn new_with_surface(
         surface_target: impl Into<i_slint_core::graphics::wgpu_30::SurfaceTarget>,
@@ -94,16 +105,19 @@ impl WGPUSurface {
         surface_config.present_mode = wgpu::PresentMode::AutoVsync;
 
         let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-        surface.configure(device, &surface_config);
+        configure(&surface, device, &surface_config);
         if let Some(e) = spin_on::spin_on(error_scope.pop()) {
             return Err(PlatformError::from(format!("Error configuring WGPU surface: {e}")));
         }
 
         let backend = Backend::new(adapter, device)?;
 
-        let gr_context = backend
+        let mut gr_context = backend
             .make_context(adapter, device, queue)
             .ok_or_else(|| PlatformError::from("Failed to create Skia context from WGPU"))?;
+        // A screenful of covers and the page's background a few times over; the app is meant
+        // to sit beside a game.
+        gr_context.set_resource_cache_limit(GPU_CACHE_BYTES);
 
         Ok(Self {
             gr_context: gr_context.into(),
@@ -316,7 +330,7 @@ impl crate::Surface for WGPUSurface {
         surface_config.width = size.width;
         surface_config.height = size.height;
 
-        surface.configure(&self.wgpu.device, surface_config);
+        configure(surface, &self.wgpu.device, surface_config);
         Ok(())
     }
 
@@ -335,7 +349,11 @@ impl crate::Surface for WGPUSurface {
 
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) => t,
-            wgpu::CurrentSurfaceTexture::Occluded => return Ok(DrawOutcome::Occluded),
+            wgpu::CurrentSurfaceTexture::Occluded => {
+                // Nobody sees it: what isn't in use goes back.
+                gr_context.free_gpu_resources();
+                return Ok(DrawOutcome::Occluded);
+            }
             wgpu::CurrentSurfaceTexture::Timeout => return Ok(DrawOutcome::Timeout),
             wgpu::CurrentSurfaceTexture::Validation => {
                 return Err("WGPU surface validation error in get_current_texture".into());
@@ -349,7 +367,7 @@ impl crate::Surface for WGPUSurface {
                 // dropped before a new `Surface` is made"), panicking on the first frame on
                 // Wayland. Drop it first. (`Outdated`/`Lost` carry nothing → no-op.)
                 drop(stale);
-                surface.configure(&self.wgpu.device, surface_config);
+                configure(surface, &self.wgpu.device, surface_config);
                 match surface.get_current_texture() {
                     wgpu::CurrentSurfaceTexture::Success(t) => t,
                     _ => return Ok(DrawOutcome::Occluded),
@@ -484,7 +502,7 @@ impl crate::Surface for WGPUSurface {
         };
         if surface_config.alpha_mode != mode {
             surface_config.alpha_mode = mode;
-            surface.configure(&self.wgpu.device, surface_config);
+            configure(surface, &self.wgpu.device, surface_config);
         }
         Ok(())
     }

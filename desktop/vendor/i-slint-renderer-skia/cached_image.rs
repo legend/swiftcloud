@@ -140,6 +140,18 @@ fn image_buffer_to_skia_image(buffer: &SharedImageBuffer) -> Option<skia_safe::I
             opaque_or(pixels.as_bytes(), skia_safe::AlphaType::Premul),
         ),
     };
+    // The order the screen's pixels have: the CPU renderer then copies them, where it would
+    // swap every one of them in every frame.
+    let (data, color_type) = match (alpha_type, skia_safe::ColorType::N32) {
+        (skia_safe::AlphaType::Opaque | skia_safe::AlphaType::Premul, skia_safe::ColorType::BGRA8888) => {
+            let mut swapped = data.as_bytes().to_vec();
+            for px in swapped.as_chunks_mut::<4>().0 {
+                px.swap(0, 2);
+            }
+            (skia_safe::Data::new_copy(&swapped), skia_safe::ColorType::BGRA8888)
+        }
+        _ => (data, color_type),
+    };
     let image_info =
         crate::image_info(skia_safe::ISize::new(size.width as i32, size.height as i32), color_type, alpha_type);
     skia_safe::images::raster_from_data(&image_info, data, bpl)

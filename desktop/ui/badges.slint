@@ -24,8 +24,14 @@ export component BadgeCard inherits Rectangle {
     callback drag-moved(length, length);
     callback drag-ended(bool);
     property <bool> dragging;
-    property <bool> hovering: touch.has-hover || circle-touch.has-hover || pick.has-hover || heart.has-hover
-        || more-touch.has-hover;
+    // The area keeps its hover over what it holds; the heart lies beside it.
+    // The play button, in the middle of the cover. It has no area of its own: a card is
+    // dragged by its middle too.
+    property <length> circle: max(Theme.buttons-play-circle-card, floor(root.width * 0.36 / 1px) * 1px);
+    property <bool> on-circle: root.hovering
+        && pow((touch.mouse-x - root.width / 2) / 1px, 2) + pow((touch.mouse-y - root.width / 2) / 1px, 2)
+            <= pow(root.circle / 2px, 2);
+    property <bool> hovering: touch.has-hover || heart.has-hover;
     property <float> strength: track.unavailable ? 0.45 : 1;
     accessible-role: list-item;
     accessible-label: track.title + ", " + track.artist;
@@ -38,37 +44,6 @@ export component BadgeCard inherits Rectangle {
         height: root.height + 14px;
         border-radius: Theme.radius-m + 4px;
         background: track.selected ? Theme.accent-soft : root.hovering ? Theme.hover-fill : transparent;
-    }
-    touch := TouchArea {
-        double-clicked => { root.play(); }
-        pointer-event(e) => {
-            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
-                root.menu(self.mouse-x, self.mouse-y);
-            }
-            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
-                if root.dragging {
-                    root.dragging = false;
-                    root.drag-ended(true);
-                } else {
-                    root.select(e.modifiers.shift, e.modifiers.control);
-                }
-            }
-            if e.kind == PointerEventKind.cancel && root.dragging {
-                root.dragging = false;
-                root.drag-ended(false);
-            }
-        }
-        moved => {
-            if self.pressed {
-                if !root.dragging && abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 4px {
-                    root.dragging = true;
-                    root.drag-started(self.pressed-x, self.pressed-y);
-                }
-                if root.dragging {
-                    root.drag-moved(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
-                }
-            }
-        }
     }
     if root.cover.width == 0 : Artwork {
         x: 0;
@@ -95,39 +70,89 @@ export component BadgeCard inherits Rectangle {
         text: "PREVIEW";
         tint: Theme.accent;
     }
-    pick := PickBox {
-        x: Theme.space-s;
-        y: Theme.space-s;
-        // Seen on any cover.
-        background: #00000066;
-        border-radius: 5px;
-        opacity: track.picked || root.hovering ? 1 : 0;
-        state: track.picked ? 1 : 0;
-        toggled => { root.toggle-pick(); }
-        secondary(x, y) => { root.menu(self.x + x, self.y + y); }
-    }
-    play-slot := Rectangle {
-        visible: root.hovering || track.current;
-        x: root.width - self.width - Theme.space-s;
-        y: root.width - self.height - Theme.space-s;
-        width: Theme.buttons-play-circle-card;
-        height: self.width;
-        PlayCircle {
-            width: parent.width;
-            playing: track.current && track.playing;
+    property <length> title-y: root.width + Theme.space-s;
+    touch := TouchArea {
+        mouse-cursor: root.on-circle ? MouseCursor.pointer : MouseCursor.default;
+        double-clicked => { if !root.on-circle { root.play(); } }
+        pointer-event(e) => {
+            if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                root.menu(self.mouse-x, self.mouse-y);
+            }
+            if e.button == PointerEventButton.left && e.kind == PointerEventKind.up {
+                if root.dragging {
+                    root.dragging = false;
+                    root.drag-ended(true);
+                } else if root.on-circle {
+                    root.play();
+                } else {
+                    root.select(e.modifiers.shift, e.modifiers.control);
+                }
+            }
+            if e.kind == PointerEventKind.cancel && root.dragging {
+                root.dragging = false;
+                root.drag-ended(false);
+            }
         }
-        circle-touch := TouchArea {
-            mouse-cursor: pointer;
-            clicked => { root.play(); }
-            pointer-event(e) => {
-                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
-                    root.menu(play-slot.x + self.mouse-x, play-slot.y + self.mouse-y);
+        moved => {
+            if self.pressed {
+                if !root.dragging && abs(self.mouse-x - self.pressed-x) + abs(self.mouse-y - self.pressed-y) > 4px {
+                    root.dragging = true;
+                    root.drag-started(self.pressed-x, self.pressed-y);
+                }
+                if root.dragging {
+                    root.drag-moved(self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+                }
+            }
+        }
+        // What only the pointer brings exists only under it: hundreds of cards go by in a scroll.
+        if track.picked || root.hovering : pick := PickBox {
+            x: Theme.space-s;
+            y: Theme.space-s;
+            // Seen on any cover.
+            background: #00000066;
+            border-radius: 5px;
+            state: track.picked ? 1 : 0;
+            toggled => { root.toggle-pick(); }
+            secondary(x, y) => { root.menu(self.x + x, self.y + y); }
+        }
+        if root.hovering || track.current : play-slot := Rectangle {
+            property <length> d: root.circle;
+            x: (root.width - self.width) / 2;
+            y: (root.width - self.height) / 2;
+            width: self.d;
+            height: self.d;
+            PlayCircle {
+                passive: true;
+                width: parent.width;
+                playing: track.current && track.playing;
+            }
+            accessible-role: button;
+            accessible-label: "Play " + track.title;
+            accessible-action-default => { root.play(); }
+        }
+        if root.hovering : more := Rectangle {
+            x: root.width - self.width + 4px;
+            y: root.title-y + (Theme.card-title.line-height - self.height) / 2;
+            width: root.more-size;
+            height: self.width;
+            Icon {
+                width: 100%;
+                height: 100%;
+                name: "ellipsis";
+                size: 13;
+                weight: "semibold";
+                color: Theme.secondary;
+            }
+            more-touch := TouchArea {
+                clicked => { root.menu(more.x, more.y + more.height); }
+                pointer-event(e) => {
+                    if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                        root.menu(more.x + self.mouse-x, more.y + self.mouse-y);
+                    }
                 }
             }
         }
     }
-
-    property <length> title-y: root.width + Theme.space-s;
     heart := HeartButton {
         // The symbol, not its frame, lines up with the cover's edge.
         x: -6px;
@@ -137,33 +162,11 @@ export component BadgeCard inherits Rectangle {
         toggled => { root.toggle-like(); }
         secondary(x, y) => { root.menu(self.x + x, self.y + y); }
     }
-    more := Rectangle {
-        x: root.width - self.width + 4px;
-        y: root.title-y + (Theme.card-title.line-height - self.height) / 2;
-        width: Theme.track-list-ellipsis-frame;
-        height: self.width;
-        opacity: root.hovering ? 1 : 0;
-        Icon {
-            width: 100%;
-            height: 100%;
-            name: "ellipsis";
-            size: 13;
-            weight: "semibold";
-            color: Theme.secondary;
-        }
-        more-touch := TouchArea {
-            clicked => { root.menu(more.x, more.y + more.height); }
-            pointer-event(e) => {
-                if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
-                    root.menu(more.x + self.mouse-x, more.y + self.mouse-y);
-                }
-            }
-        }
-    }
+    property <length> more-size: Theme.track-list-ellipsis-frame;
     title := UText {
         x: heart.x + heart.width;
         y: root.title-y;
-        width: root.width - self.x - (root.hovering ? more.width - 4px : 0px);
+        width: root.width - self.x - (root.hovering ? root.more-size - 4px : 0px);
         height: Theme.card-title.line-height;
         text: track.title;
         style: Theme.card-title;

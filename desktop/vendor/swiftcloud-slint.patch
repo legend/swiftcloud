@@ -600,3 +600,202 @@ diff -ru i-slint-backend-winit-1.18.1/renderer/skia.rs i-slint-backend-winit/ren
      fn set_transparent(&self, transparent: bool) -> Result<(), PlatformError> {
          self.renderer.set_transparent(transparent)
      }
+diff --git a/i-slint-renderer-skia/cached_image.rs b/i-slint-renderer-skia/cached_image.rs
+index dad0841..919c159 100644
+--- a/i-slint-renderer-skia/cached_image.rs
++++ b/i-slint-renderer-skia/cached_image.rs
+@@ -140,6 +140,18 @@ fn image_buffer_to_skia_image(buffer: &SharedImageBuffer) -> Option<skia_safe::I
+             opaque_or(pixels.as_bytes(), skia_safe::AlphaType::Premul),
+         ),
+     };
++    // The order the screen's pixels have: the CPU renderer then copies them, where it would
++    // swap every one of them in every frame.
++    let (data, color_type) = match (alpha_type, skia_safe::ColorType::N32) {
++        (skia_safe::AlphaType::Opaque | skia_safe::AlphaType::Premul, skia_safe::ColorType::BGRA8888) => {
++            let mut swapped = data.as_bytes().to_vec();
++            for px in swapped.as_chunks_mut::<4>().0 {
++                px.swap(0, 2);
++            }
++            (skia_safe::Data::new_copy(&swapped), skia_safe::ColorType::BGRA8888)
++        }
++        _ => (data, color_type),
++    };
+     let image_info =
+         crate::image_info(skia_safe::ISize::new(size.width as i32, size.height as i32), color_type, alpha_type);
+     skia_safe::images::raster_from_data(&image_info, data, bpl)
+diff --git a/i-slint-renderer-skia/itemrenderer.rs b/i-slint-renderer-skia/itemrenderer.rs
+index e64bc8a..7d770b1 100644
+--- a/i-slint-renderer-skia/itemrenderer.rs
++++ b/i-slint-renderer-skia/itemrenderer.rs
+@@ -278,6 +278,21 @@ impl<'a> SkiaItemRenderer<'a> {
+         let image_info =
+             crate::image_info(image.dimensions(), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Premul);
+ 
++        // One colour: a filter on the copy. The general way below blends through two layers,
++        // for every icon that comes into view.
++        if let Brush::SolidColor(color) = colorize_brush {
++            let mut surface = self.canvas.new_surface(&image_info, None)?;
++            let canvas = surface.canvas();
++            canvas.clear(skia_safe::Color::TRANSPARENT);
++            let mut paint = skia_safe::Paint::default();
++            paint.set_color_filter(skia_safe::color_filters::blend(
++                skia_safe::Color::from_argb(color.alpha(), color.red(), color.green(), color.blue()),
++                skia_safe::BlendMode::SrcIn,
++            ));
++            canvas.draw_image(image, skia_safe::Point::default(), Some(&paint));
++            return Some(surface.image_snapshot());
++        }
++
+         Self::brush_to_shader(
+             skia_safe::Paint::default(), // Don't use the renderer's default paint because alpha is applied later
+             colorize_brush,
+@@ -395,7 +410,26 @@ impl<'a> SkiaItemRenderer<'a> {
+             } else {
+                 let transform =
+                     skia_safe::Matrix::rect_2_rect(skia_safe::Rect::from(src), dst, None).unwrap_or_default();
+-                self.canvas.concat(&transform);
++                // Made for this very size and place (within half a pixel): copied, not sampled.
++                // The CPU renderer spent most of a page of covers on smoothing nothing.
++                let near = |a: f32, b: f32| (a - b).abs() < 0.5;
++                let whole = src.left == 0
++                    && src.top == 0
++                    && near(src.width() as f32, skia_image.width() as f32)
++                    && near(src.height() as f32, skia_image.height() as f32);
++                let to_device = self.canvas.local_to_device_as_3x3();
++                let exact = whole
++                    && to_device.is_translate()
++                    && near(dst.width(), src.width() as f32)
++                    && near(dst.height(), src.height() as f32);
++                let filter_mode = if exact {
++                    let at = to_device.map_point(skia_safe::Point::new(dst.left, dst.top));
++                    self.canvas.translate((dst.left + at.x.round() - at.x, dst.top + at.y.round() - at.y));
++                    skia_safe::sampling_options::FilterMode::Nearest.into()
++                } else {
++                    self.canvas.concat(&transform);
++                    filter_mode
++                };
+                 self.canvas.draw_image_with_sampling_options(
+                     skia_image.clone(),
+                     skia_safe::Point::default(),
+diff --git a/i-slint-renderer-skia/wgpu_30_surface.rs b/i-slint-renderer-skia/wgpu_30_surface.rs
+index 4df2325..29c1fa3 100644
+--- a/i-slint-renderer-skia/wgpu_30_surface.rs
++++ b/i-slint-renderer-skia/wgpu_30_surface.rs
+@@ -47,6 +47,17 @@ pub struct WGPUSurface {
+     alpha_modes: Vec<wgpu::CompositeAlphaMode>,
+ }
+ 
++fn configure(surface: &wgpu::Surface<'_>, device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) {
++    surface.configure(device, config);
++    // The pixels are sRGB, as the CPU renderer's are. wgpu leaves the layer untagged, and a
++    // wide-gamut screen then shows every colour too strong.
++    #[cfg(target_os = "macos")]
++    metal::tag_srgb(surface);
++}
++
++/// What Skia keeps on the GPU between frames.
++const GPU_CACHE_BYTES: usize = 192 * 1024 * 1024;
++
+ impl WGPUSurface {
+     pub fn new_with_surface(
+         surface_target: impl Into<i_slint_core::graphics::wgpu_30::SurfaceTarget>,
+@@ -94,16 +105,19 @@ impl WGPUSurface {
+         surface_config.present_mode = wgpu::PresentMode::AutoVsync;
+ 
+         let error_scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
+-        surface.configure(device, &surface_config);
++        configure(&surface, device, &surface_config);
+         if let Some(e) = spin_on::spin_on(error_scope.pop()) {
+             return Err(PlatformError::from(format!("Error configuring WGPU surface: {e}")));
+         }
+ 
+         let backend = Backend::new(adapter, device)?;
+ 
+-        let gr_context = backend
++        let mut gr_context = backend
+             .make_context(adapter, device, queue)
+             .ok_or_else(|| PlatformError::from("Failed to create Skia context from WGPU"))?;
++        // A screenful of covers and the page's background a few times over; the app is meant
++        // to sit beside a game.
++        gr_context.set_resource_cache_limit(GPU_CACHE_BYTES);
+ 
+         Ok(Self {
+             gr_context: gr_context.into(),
+@@ -316,7 +330,7 @@ impl crate::Surface for WGPUSurface {
+         surface_config.width = size.width;
+         surface_config.height = size.height;
+ 
+-        surface.configure(&self.wgpu.device, surface_config);
++        configure(surface, &self.wgpu.device, surface_config);
+         Ok(())
+     }
+ 
+@@ -335,7 +349,11 @@ impl crate::Surface for WGPUSurface {
+ 
+         let frame = match surface.get_current_texture() {
+             wgpu::CurrentSurfaceTexture::Success(t) => t,
+-            wgpu::CurrentSurfaceTexture::Occluded => return Ok(DrawOutcome::Occluded),
++            wgpu::CurrentSurfaceTexture::Occluded => {
++                // Nobody sees it: what isn't in use goes back.
++                gr_context.free_gpu_resources();
++                return Ok(DrawOutcome::Occluded);
++            }
+             wgpu::CurrentSurfaceTexture::Timeout => return Ok(DrawOutcome::Timeout),
+             wgpu::CurrentSurfaceTexture::Validation => {
+                 return Err("WGPU surface validation error in get_current_texture".into());
+@@ -349,7 +367,7 @@ impl crate::Surface for WGPUSurface {
+                 // dropped before a new `Surface` is made"), panicking on the first frame on
+                 // Wayland. Drop it first. (`Outdated`/`Lost` carry nothing → no-op.)
+                 drop(stale);
+-                surface.configure(&self.wgpu.device, surface_config);
++                configure(surface, &self.wgpu.device, surface_config);
+                 match surface.get_current_texture() {
+                     wgpu::CurrentSurfaceTexture::Success(t) => t,
+                     _ => return Ok(DrawOutcome::Occluded),
+@@ -484,7 +502,7 @@ impl crate::Surface for WGPUSurface {
+         };
+         if surface_config.alpha_mode != mode {
+             surface_config.alpha_mode = mode;
+-            surface.configure(&self.wgpu.device, surface_config);
++            configure(surface, &self.wgpu.device, surface_config);
+         }
+         Ok(())
+     }
+diff --git a/i-slint-renderer-skia/wgpu_30_surface/metal.rs b/i-slint-renderer-skia/wgpu_30_surface/metal.rs
+index 0c683f5..873eeba 100644
+--- a/i-slint-renderer-skia/wgpu_30_surface/metal.rs
++++ b/i-slint-renderer-skia/wgpu_30_surface/metal.rs
+@@ -113,6 +113,33 @@ pub fn set_layer_contents_gravity(surface: &wgpu::Surface<'_>) {
+     }
+ }
+ 
++#[cfg(target_os = "macos")]
++pub fn tag_srgb(surface: &wgpu::Surface<'_>) {
++    use std::ffi::c_void;
++    #[link(name = "CoreGraphics", kind = "framework")]
++    unsafe extern "C" {
++        static kCGColorSpaceSRGB: *const c_void;
++        fn CGColorSpaceCreateWithName(name: *const c_void) -> *mut c_void;
++        fn CGColorSpaceRelease(space: *mut c_void);
++    }
++    /// `CGColorSpaceRef` as the Objective-C runtime encodes it.
++    #[repr(transparent)]
++    struct ColorSpace(*mut c_void);
++    unsafe impl objc2::Encode for ColorSpace {
++        const ENCODING: objc2::Encoding = objc2::Encoding::Pointer(&objc2::Encoding::Struct("CGColorSpace", &[]));
++    }
++    // SAFETY: the layer retains the colour space it is given; ours is released after. The hal
++    // surface is only borrowed for the call.
++    unsafe {
++        if let Some(hal_surface) = surface.as_hal::<wgpu::wgc::api::Metal>() {
++            let space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
++            let layer = hal_surface.render_layer().lock();
++            let _: () = objc2::msg_send![&**layer, setColorspace: ColorSpace(space)];
++            CGColorSpaceRelease(space);
++        }
++    }
++}
++
+ pub fn make_metal_context(device: &wgpu::Device, queue: &wgpu::Queue) -> Option<skia_safe::gpu::DirectContext> {
+     let backend = unsafe {
+         let maybe_metal_device = device.as_hal::<wgpu::wgc::api::Metal>();

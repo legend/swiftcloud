@@ -278,6 +278,21 @@ impl<'a> SkiaItemRenderer<'a> {
         let image_info =
             crate::image_info(image.dimensions(), skia_safe::ColorType::RGBA8888, skia_safe::AlphaType::Premul);
 
+        // One colour: a filter on the copy. The general way below blends through two layers,
+        // for every icon that comes into view.
+        if let Brush::SolidColor(color) = colorize_brush {
+            let mut surface = self.canvas.new_surface(&image_info, None)?;
+            let canvas = surface.canvas();
+            canvas.clear(skia_safe::Color::TRANSPARENT);
+            let mut paint = skia_safe::Paint::default();
+            paint.set_color_filter(skia_safe::color_filters::blend(
+                skia_safe::Color::from_argb(color.alpha(), color.red(), color.green(), color.blue()),
+                skia_safe::BlendMode::SrcIn,
+            ));
+            canvas.draw_image(image, skia_safe::Point::default(), Some(&paint));
+            return Some(surface.image_snapshot());
+        }
+
         Self::brush_to_shader(
             skia_safe::Paint::default(), // Don't use the renderer's default paint because alpha is applied later
             colorize_brush,
@@ -395,7 +410,26 @@ impl<'a> SkiaItemRenderer<'a> {
             } else {
                 let transform =
                     skia_safe::Matrix::rect_2_rect(skia_safe::Rect::from(src), dst, None).unwrap_or_default();
-                self.canvas.concat(&transform);
+                // Made for this very size and place (within half a pixel): copied, not sampled.
+                // The CPU renderer spent most of a page of covers on smoothing nothing.
+                let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+                let whole = src.left == 0
+                    && src.top == 0
+                    && near(src.width() as f32, skia_image.width() as f32)
+                    && near(src.height() as f32, skia_image.height() as f32);
+                let to_device = self.canvas.local_to_device_as_3x3();
+                let exact = whole
+                    && to_device.is_translate()
+                    && near(dst.width(), src.width() as f32)
+                    && near(dst.height(), src.height() as f32);
+                let filter_mode = if exact {
+                    let at = to_device.map_point(skia_safe::Point::new(dst.left, dst.top));
+                    self.canvas.translate((dst.left + at.x.round() - at.x, dst.top + at.y.round() - at.y));
+                    skia_safe::sampling_options::FilterMode::Nearest.into()
+                } else {
+                    self.canvas.concat(&transform);
+                    filter_mode
+                };
                 self.canvas.draw_image_with_sampling_options(
                     skia_image.clone(),
                     skia_safe::Point::default(),

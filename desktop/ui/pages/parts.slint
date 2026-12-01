@@ -150,7 +150,7 @@ export component TrackMenuPopup inherits PopupWindow {
     property <string> remove-entry: "Remove from “" + root.remove-from + "”";
     property <[string]> own-entries: Pages.own-entries(root.list, root.index);
     MenuCard {
-        destructive: root.own-entries.length - 1;
+        destructive: root.local ? -1 : root.own-entries.length - 1;
         entries: root.own-entries.length > 0 ? root.own-entries : root.local ? ["Play", "Play Next", "Add to Queue", "-", Pages.reveal-label]
             : Pages.downloads-enabled
             ? (root.remove-from != ""
@@ -183,8 +183,16 @@ export component RowWindow inherits Rectangle {
     // far the list is scrolled past it. The arithmetic is Rust's (src/virtual_rows.rs).
     property <RowSpan> span: Pages.row-span(root.count, root.row-height, root.top-in-window(Pages.scroll-y),
         Theme.window-toolbar-height, Pages.window-height - Theme.window-toolbar-height, root.overscan);
-    out property <int> slots: root.span.slots;
-    out property <int> first: root.span.first;
+    // Assigned, and only when they differ: as bindings they would be "changed" by every step
+    // of a scroll, and a `for` over a changed count makes all its rows anew.
+    out property <int> slots;
+    out property <int> first;
+    function take() {
+        if root.slots != root.span.slots { root.slots = root.span.slots; }
+        if root.first != root.span.first { root.first = root.span.first; }
+    }
+    changed span => { root.take(); }
+    init => { root.take(); }
     // The list's top edge in window coordinates. `absolute-position` is read fresh at every
     // call but isn't a dependency of its own: the scroll offset passed in makes the caller
     // look again when the page scrolls.
@@ -193,7 +201,7 @@ export component RowWindow inherits Rectangle {
     }
     /// The row instance `k` of `slots` shows.
     pure public function row-of(k: int) -> int {
-        return Pages.row-of(root.span.first, root.span.slots, k);
+        return Pages.row-of(root.first, root.slots, k);
     }
     // A parent's centring would otherwise move this corner.
     x: 0;
