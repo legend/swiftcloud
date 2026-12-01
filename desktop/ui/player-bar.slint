@@ -302,6 +302,26 @@ export component VolumeSlider inherits Rectangle {
     }
 }
 
+/// The tuning and speed, when they aren't a song's own: why it sounds like this.
+export component SoundChip inherits Rectangle {
+    in property <string> text;
+    in property <color> ink: Theme.accent;
+    callback clicked();
+    width: label.preferred-width + 14px;
+    height: 18px;
+    border-radius: 9px;
+    background: root.ink.with-alpha(touch.has-hover ? 0.22 : 0.13);
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+    label := UText { x: 7px; text: root.text; style: Theme.caption-medium; color: root.ink; }
+    touch := TipTouch {
+        tip: "Tuning and speed, in the Equalizer";
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 export component PlayerBar inherits Rectangle {
     in property <NowPlaying> now;
     /// The position (0…1) and the time played, apart from `now` (app.slint's now-progress).
@@ -329,6 +349,8 @@ export component PlayerBar inherits Rectangle {
     in property <bool> eq-active;
     /// The equalizer button's tooltip: "Equalizer: <preset>" or "Equalizer: off".
     in property <string> eq-tip;
+    /// The tuning and speed, when they aren't a song's own.
+    in property <string> sound;
     height: Theme.player-bar-height;
     background: Look.player-bar-background;
 
@@ -550,6 +572,15 @@ export component PlayerBar inherits Rectangle {
         }
     }
 
+    // At the start of the transport row, where there is room for it (the right cluster
+    // overflows into its end).
+    if root.sound != "" && center-w >= 400px : SoundChip {
+        x: center-x;
+        y: stack-y + (Theme.player-bar-transport-play-size - self.height) / 2;
+        text: root.sound;
+        clicked => { root.show-equalizer(); }
+    }
+
     // Elapsed · waveform · duration.
     if show-wave : Rectangle {
         x: center-x;
@@ -606,7 +637,7 @@ export component PlayerBar inherits Rectangle {
             y: (parent.height - self.height) / 2;
             symbol: "slider.vertical.3";
             on: root.eq-active;
-            tip: root.eq-tip + " (" + Tip.opt-cmd + "E)";
+            tip: root.eq-tip + (root.sound != "" ? " · " + root.sound : "") + " (" + Tip.opt-cmd + "E)";
             clicked => { root.show-equalizer(); }
         }
         BarIconButton {

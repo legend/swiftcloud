@@ -893,8 +893,9 @@ export component AppWindow inherits Window {
         toggle-mute => { root.player-toggle-mute(); }
         volume-changed(v) => { root.player-volume(v); }
         queue-shown: Pages.show-queue;
-        eq-active: root.eq-active;
+        eq-active: root.eq-active || Pages.sound.short != "";
         eq-tip: root.eq-tip;
+        sound: Pages.sound.short;
         show-queue => { Pages.show-queue = !Pages.show-queue; }
         show-equalizer => { Pages.open("equalizer"); }
         show-now-playing => { Pages.show-now-playing = root.now.present; }
@@ -913,6 +914,7 @@ export component AppWindow inherits Window {
     // beside the cover when there is room, else it is the floating panel over the player.
     property <bool> np-wide: root.width > 980px && Pages.np-queue;
     if Pages.show-now-playing : NowPlayingView {
+        sound: Pages.sound.short;
         width: root.width;
         height: root.height;
         now: root.now;
