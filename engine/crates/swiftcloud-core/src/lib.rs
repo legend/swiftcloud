@@ -78,6 +78,7 @@ pub mod stream_cache;
 mod surround_tests;
 pub mod sync;
 pub mod sync_store;
+pub mod tempo;
 #[cfg(test)]
 pub(crate) mod test_stores;
 pub mod textquery;
