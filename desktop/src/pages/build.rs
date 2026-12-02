@@ -59,7 +59,6 @@ fn empty(symbol: &str, title: &str, message: &str, action: &str) -> EmptyInfo {
 /// decides which SoundCloud size is fetched.
 pub mod side {
     pub const ROW: f32 = 38.0;
-    pub const QUEUE: f32 = 34.0;
     pub const CARD: f32 = 160.0;
     pub const HERO: f32 = 220.0;
     pub const FEED: f32 = 120.0;

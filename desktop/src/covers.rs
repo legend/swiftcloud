@@ -23,6 +23,8 @@ use crate::art;
 const ROW_SIDE: f32 = 38.0;
 /// A card's (the Badges view) is asked for as `<list>@card:<its side>:<how many there are>`.
 const CARD: &str = "@card:";
+/// Up Next's upcoming rows (`pages::queue_changed`).
+pub const QUEUE: &str = "queue";
 
 thread_local! {
     static LISTS: RefCell<HashMap<String, Rc<Vec<Option<String>>>>> = RefCell::new(HashMap::new());
@@ -53,9 +55,9 @@ pub fn set(list: &str, covers: Vec<Option<String>>) {
     LISTS.with(|l| l.borrow_mut().insert(list.to_string(), Rc::new(covers)));
 }
 
-/// A page is rebuilt: its lists go (Liked Tracks' own stays).
+/// A page is rebuilt: its lists go (Liked Tracks' own and Up Next's stay).
 pub fn clear_pages() {
-    LISTS.with(|l| l.borrow_mut().retain(|name, _| name == "likes"));
+    LISTS.with(|l| l.borrow_mut().retain(|name, _| name == "likes" || name == QUEUE));
 }
 
 /// The cover of row `row` of `list`: the decoded image once `art.rs` has it, else an empty
@@ -108,10 +110,12 @@ mod tests {
         set("likes", vec![None]);
         set("main", vec![None]);
         set("side", vec![None]);
+        set(QUEUE, vec![None]);
         clear_pages();
         LISTS.with(|l| {
             let l = l.borrow();
-            assert!(l.contains_key("likes") && !l.contains_key("main") && !l.contains_key("side"));
+            assert!(l.contains_key("likes") && l.contains_key(QUEUE));
+            assert!(!l.contains_key("main") && !l.contains_key("side"));
         });
     }
 

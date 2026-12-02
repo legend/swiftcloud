@@ -1375,26 +1375,25 @@ impl Navigator {
         let g = ui.global::<crate::Pages>();
         // A long queue (thousands of likes) shows its first 500 rows.
         const SHOWN: usize = 500;
-        let row = |inner: &mut Inner, t: &Track, current: bool| {
-            let (image, has_image) = build::art(inner, &st, &t.artwork, build::side::QUEUE);
-            QueueRow {
-                title: s(t.title.clone()),
-                artist: s(t.artist.clone()),
-                duration: s(model::time(t.duration_ms)),
-                image,
-                has_image,
-                current,
-            }
+        // The rows look their covers up as they are drawn (`covers.rs`, the current track's
+        // first): up to 500 covers asked for at each rebuild filled the image cache on their
+        // own, so a page's covers and the queue's pushed each other out and were fetched
+        // again, for ever. Nor is the queue rebuilt when a cover lands.
+        let row = |t: &Track, current: bool| QueueRow {
+            title: s(t.title.clone()),
+            artist: s(t.artist.clone()),
+            duration: s(model::time(t.duration_ms)),
+            image: Image::default(),
+            has_image: t.artwork.is_some(),
+            current,
         };
-        let now: Vec<QueueRow> =
-            transport.current().and_then(|i| st.queue.get(i)).map(|t| row(&mut inner, t, true)).into_iter().collect();
-        let next: Vec<QueueRow> = transport
-            .up_next()
-            .into_iter()
-            .take(SHOWN)
-            .filter_map(|i| st.queue.get(i))
-            .map(|t| row(&mut inner, t, false))
-            .collect();
+        let now = transport.current().and_then(|i| st.queue.get(i));
+        let upcoming: Vec<&Track> =
+            transport.up_next().into_iter().take(SHOWN).filter_map(|i| st.queue.get(i)).collect();
+        let covers = std::iter::once(now.and_then(|t| t.artwork.clone()));
+        crate::covers::set(crate::covers::QUEUE, covers.chain(upcoming.iter().map(|t| t.artwork.clone())).collect());
+        let now: Vec<QueueRow> = now.map(|t| row(t, true)).into_iter().collect();
+        let next: Vec<QueueRow> = upcoming.iter().map(|t| row(t, false)).collect();
         inner.queue_next =
             transport.up_next().into_iter().take(SHOWN).filter_map(|i| st.queue.get(i)).map(|t| t.id).collect();
         g.set_queue_now(ModelRc::new(VecModel::from(now)));

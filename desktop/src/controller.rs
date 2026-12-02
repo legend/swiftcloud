@@ -474,12 +474,12 @@ impl Controller {
         self.run(fx);
     }
 
-    /// Show the bar, the rows and Up Next again from the current state (artwork landed).
+    /// Show the bar and the rows again from the current state (artwork landed; Up Next's
+    /// covers follow `art-generation` on their own).
     pub fn redraw(&self) {
         {
             let mut inner = self.0.borrow_mut();
             inner.shown.1 = None;
-            inner.shown_queue = None;
         }
         self.render();
     }

@@ -78,7 +78,10 @@ component QueueRowView inherits Rectangle {
         y: 2px;
         width: Theme.pages-queue-row-artwork;
         height: self.width;
-        source: root.item.image;
+        // Up Next's covers (the current track's first) are looked up when drawn: a row
+        // scrolled out of the panel asks nothing, and a queue of 500 doesn't ask for 500
+        // every time a cover lands.
+        source: Pages.cover("queue", root.index + 1, Pages.art-generation);
         has-source: root.item.has-image;
         placeholder-fill: root.art-fill;
         placeholder-ink: root.art-ink;
@@ -266,6 +269,7 @@ export component QueuePanel inherits Rectangle {
             drop-shadow-color: #00000040;
             QueueRowView {
                 item: Pages.queue-next[root.drag-from];
+                index: root.drag-from;
                 fg: root.fg;
                 fg2: root.fg2;
                 fg3: root.fg3;

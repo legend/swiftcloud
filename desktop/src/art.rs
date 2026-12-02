@@ -288,7 +288,7 @@ pub fn begin_page() {
     if let Some(shared) = SHARED.get() {
         shared.queue.lock().unwrap().batch += 1;
     }
-    SHOWN.with(|s| s.borrow_mut().clear());
+    MEMORY.with(|m| m.borrow_mut().page.clear());
     RECORDING.with(|r| r.set(true));
 }
 
@@ -332,6 +332,11 @@ struct Memory {
     /// What the cards on screen take, on top of the budget: a cache smaller than the window
     /// would drop what it shows, and fetch it again, for ever.
     cards: usize,
+    /// Keys asked for since the last `begin_page`: what the page shows. They are never let
+    /// go, whatever the budget (the page holds them anyway, so dropping one frees nothing):
+    /// a page with more covers than the budget would otherwise drop one for each that
+    /// lands, show its placeholder on the next build and ask for it again, for ever.
+    page: HashSet<String>,
 }
 
 impl Memory {
@@ -350,7 +355,10 @@ impl Memory {
         }
         self.bytes += bytes;
         while self.bytes > MEMORY_BYTES + self.cards && self.images.len() > 1 {
-            let Some(oldest) = self.images.iter().min_by_key(|(_, v)| v.2).map(|(k, _)| k.clone()) else { break };
+            // A stand-in of a shown image stays too, until the image itself is here.
+            let shown = |k: &str| self.page.contains(k.strip_prefix(STAND_IN).unwrap_or(k));
+            let oldest = self.images.iter().filter(|(k, _)| !shown(k)).min_by_key(|(_, v)| v.2).map(|(k, _)| k.clone());
+            let Some(oldest) = oldest else { break };
             if let Some((_, b, _)) = self.images.remove(&oldest) {
                 self.bytes -= b;
             }
@@ -366,8 +374,6 @@ thread_local! {
     static MEMORY: RefCell<Memory> = RefCell::new(Memory::default());
     /// What `held_cover` keeps, by place.
     static HELD: RefCell<HashMap<&'static str, (String, Image)>> = RefCell::new(HashMap::new());
-    /// Keys asked for since the last `begin_page`.
-    static SHOWN: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static LANDED: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
     static HANDLER: RefCell<Option<LandedHandler>> = const { RefCell::new(None) };
     static TIMER: slint::Timer = slint::Timer::default();
@@ -432,7 +438,7 @@ fn drain() {
 
 fn refresh() {
     let landed = LANDED.with(|s| std::mem::take(&mut *s.borrow_mut()));
-    let on_page = SHOWN.with(|s| landed.iter().any(|k| s.borrow().contains(k)));
+    let on_page = MEMORY.with(|m| landed.iter().any(|k| m.borrow().page.contains(k)));
     if let Some(handler) = HANDLER.with(|h| h.borrow().clone()) {
         handler(on_page);
     }
@@ -506,7 +512,7 @@ fn banner_url(url: &str) -> String {
 fn keyed(url: &str, alts: Vec<String>, px: u32) -> (Image, bool) {
     let key = key_of(url, px);
     if RECORDING.with(Cell::get) {
-        SHOWN.with(|s| s.borrow_mut().insert(key.clone()));
+        MEMORY.with(|m| m.borrow_mut().page.insert(key.clone()));
     }
     if let Some(img) = MEMORY.with(|m| m.borrow_mut().get(&key)) {
         return (img, true);
@@ -669,13 +675,13 @@ mod tests {
     fn a_page_remembers_the_covers_it_asked_for() {
         let url = "https://i1.sndcdn.com/artworks-7-large.jpg";
         assert!(!cover(url, 38.0).1, "nothing loaded: the placeholder");
-        assert!(SHOWN.with(|s| s.borrow().is_empty()), "not building a page");
+        assert!(MEMORY.with(|m| m.borrow().page.is_empty()), "not building a page");
         begin_page();
         cover(url, 38.0);
         cover(url, 220.0);
         end_page();
         cover("https://i1.sndcdn.com/artworks-8-large.jpg", 38.0);
-        let shown = SHOWN.with(|s| s.borrow().clone());
+        let shown = MEMORY.with(|m| m.borrow().page.clone());
         assert_eq!(shown.len(), 2, "the page's two sizes, not what was asked after it");
         assert!(shown.contains(&key_of("https://i1.sndcdn.com/artworks-7-t120x120.jpg", 64)));
     }
@@ -730,6 +736,28 @@ mod tests {
         m.put("c", img(), MEMORY_BYTES / 2);
         assert!(m.get("b").is_none() && m.get("a").is_some() && m.get("c").is_some());
         assert_eq!(m.bytes, MEMORY_BYTES);
+    }
+
+    /// A page with more covers than the budget keeps them all: dropping one would show its
+    /// placeholder on the next build and fetch it again, which drops another, for ever.
+    #[test]
+    fn what_the_page_shows_is_never_dropped() {
+        let img = Image::default;
+        let mut m = Memory::default();
+        let shown: Vec<String> = (0..6).map(|n| format!("cover-{n}")).collect();
+        m.page.extend(shown.iter().cloned());
+        m.put("old", img(), MEMORY_BYTES / 4);
+        m.put(&format!("{STAND_IN}cover-0"), img(), MEMORY_BYTES / 4);
+        for k in &shown {
+            m.put(k, img(), MEMORY_BYTES / 4);
+        }
+        assert!(shown.iter().all(|k| m.get(k).is_some()), "every cover on the page");
+        assert!(m.get(&format!("{STAND_IN}cover-0")).is_some(), "and the stand-in of one");
+        assert!(m.get("old").is_none(), "what isn't on it goes");
+        // Another page: the old one's covers go as usual.
+        m.page.clear();
+        m.put("next", img(), MEMORY_BYTES / 4);
+        assert!(m.bytes <= MEMORY_BYTES && m.get("next").is_some());
     }
 
     /// The decode path on a file already in the cache folder: shrunk to the size asked,
