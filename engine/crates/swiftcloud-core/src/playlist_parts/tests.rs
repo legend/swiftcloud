@@ -87,13 +87,13 @@ fn parse_matches_the_regex() {
 
 #[test]
 fn title_and_description_round_trip() {
-    assert_eq!(title("hits", 2, 3), "hits (2 of 3 - UBC)");
+    assert_eq!(title("hits", 2, 3), "hits (2 of 3 - SC)");
     let t = parse(&title("my (old) mix", 4, 7)).unwrap();
     assert_eq!((t.base.as_str(), t.index, t.count), ("my (old) mix", 4, 7));
     let d = description("hits", 1234);
     assert_eq!(
         d,
-        "Continues “hits”: SoundCloud playlists hold 500 tracks, so SwiftCloud keeps the rest here. [ubc:main=1234]"
+        "Continues “hits”: SoundCloud playlists hold 500 tracks, so SwiftCloud keeps the rest here. [sc:main=1234]"
     );
     assert_eq!(main_id_from_description(Some(&d)), Some(1234));
 }
@@ -111,6 +111,34 @@ fn description_marker_is_the_first_regex_match() {
     assert_eq!(m("[ubc:main=٣] [ubc:main=9]"), None);
     assert_eq!(m("[ubc:main=99999999999999999999] [ubc:main=9]"), None);
     assert_eq!(m("[UBC:main=1]"), None);
+    // This app's marker and the classic app's: whichever comes first.
+    assert_eq!(m("[sc:main=3]"), Some(3));
+    assert_eq!(m("[ubc:main=4] [sc:main=3]"), Some(4));
+    assert_eq!(m("[sc:main=3] [ubc:main=4]"), Some(3));
+    assert_eq!(m("[sc:main=x] [ubc:main=4]"), Some(4));
+    assert_eq!(m("[SC:main=1]"), None);
+}
+
+#[test]
+fn parts_are_written_sc_and_read_either_way() {
+    let p = |s: &str| parse(s).map(|t| (t.base, t.index, t.count));
+    assert_eq!(p("hits (1 of 1 - SC)"), Some(("hits".into(), 1, 1)));
+    assert_eq!(p("hits (1 of 1 - UBC)"), Some(("hits".into(), 1, 1)), "the classic app's");
+    assert_eq!(p("hits (1 of 1 - sc)"), None);
+    assert_eq!(p("hits (1 of 1 - SwiftCloud)"), None);
+    // A classic part rewritten here takes the new title and description.
+    let main: Vec<i64> = (0..500).collect();
+    let ids: Vec<i64> = (0..501).collect();
+    let classic = [ExistingPart { id: 2, title: "hits (1 of 1 - UBC)".into(), track_ids: vec![500] }];
+    let plan = plan_write(1, "hits", "public", &main, &classic, &ids);
+    match &plan.ops[..] {
+        [PlaylistOp::Update { id: 2, edit }] => {
+            assert_eq!(edit.title.as_deref(), Some("hits (1 of 1 - SC)"));
+            assert_eq!(edit.description.as_deref(), Some(description("hits", 1).as_str()));
+            assert!(edit.tracks.is_none());
+        }
+        ops => panic!("{ops:?}"),
+    }
 }
 
 #[test]
@@ -187,13 +215,20 @@ fn unchanged_lists_write_nothing() {
     let main: Vec<i64> = (0..500).collect();
     assert_eq!(plan_mutate(1, "a", "public", &main, &existing, |_| {}), None);
     assert_eq!(plan_mutate(1, "a", "public", &main, &existing, |ids| add_tracks(ids, &[0])), None);
-    // A wrongly numbered part is renamed even if its tracks are right.
+    // A wrongly numbered part is renamed (and re-described) even if its tracks are right.
     let stale = [ExistingPart { id: 2, title: title("a", 1, 3), track_ids: vec![500] }];
     let ids: Vec<i64> = (0..501).collect();
     let plan = plan_write(1, "a", "public", &main, &stale, &ids);
     assert_eq!(
         plan.ops,
-        [PlaylistOp::Update { id: 2, edit: PlaylistEdit { title: Some(title("a", 1, 1)), ..Default::default() } }]
+        [PlaylistOp::Update {
+            id: 2,
+            edit: PlaylistEdit {
+                title: Some(title("a", 1, 1)),
+                description: Some(description("a", 1)),
+                ..Default::default()
+            }
+        }]
     );
 }
 
@@ -210,7 +245,7 @@ fn rename_privacy_delete_plans() {
         PlaylistOp::Update {
             id: 8,
             edit: PlaylistEdit {
-                title: Some("new (2 of 2 - UBC)".into()),
+                title: Some("new (2 of 2 - SC)".into()),
                 description: Some(description("new", 1)),
                 ..Default::default()
             }
@@ -352,8 +387,8 @@ fn live_suite_flow_against_an_in_memory_account() {
     assert_eq!(acct.lists[&main].1, "private");
     assert_eq!(
         grouped,
-        [format!("{name} (1 of 2 - UBC)"), format!("{name} (2 of 2 - UBC)")],
-        "parts named “(k of n - UBC)”"
+        [format!("{name} (1 of 2 - SC)"), format!("{name} (2 of 2 - SC)")],
+        "parts named “(k of n - SC)”"
     );
     assert_eq!(g[&main].iter().map(|p| p.id).collect::<Vec<_>>(), parts);
     assert!(
@@ -400,7 +435,7 @@ fn live_suite_flow_against_an_in_memory_account() {
     let now = group(&listing);
     let titles: Vec<&str> = now[&main].iter().map(|p| p.title.as_str()).collect();
     assert!(
-        titles == [format!("{name} (1 of 1 - UBC)")] && [acct.ids(main), acct.ids(parts[0])].concat() == keep,
+        titles == [format!("{name} (1 of 1 - SC)")] && [acct.ids(main), acct.ids(parts[0])].concat() == keep,
         "shrinking to 900 drops the empty part and renumbers: {titles:?}"
     );
     assert_eq!(parts, [before[0]]);
@@ -413,7 +448,7 @@ fn live_suite_flow_against_an_in_memory_account() {
     let listing = acct.listing();
     let g = group(&listing);
     let titles: Vec<&str> = g[&main].iter().map(|p| p.title.as_str()).collect();
-    assert_eq!(titles, [format!("{renamed} (1 of 1 - UBC)")], "renaming renames the parts");
+    assert_eq!(titles, [format!("{renamed} (1 of 1 - SC)")], "renaming renames the parts");
     assert_eq!(acct.lists[&main].0.title, renamed);
 
     // deleting removes the playlist and every part
@@ -430,7 +465,7 @@ fn growing_from_one_playlist_creates_parts_with_marker_and_sharing() {
     acct.mutate(main, &mut parts, |l| add_tracks(l, &(499..1200).collect::<Vec<_>>()));
     assert_eq!(parts.len(), 2);
     let p = &acct.lists[&parts[1]];
-    assert_eq!((p.0.title.as_str(), p.1.as_str()), ("a (2 of 2 - UBC)", "public"));
+    assert_eq!((p.0.title.as_str(), p.1.as_str()), ("a (2 of 2 - SC)", "public"));
     assert_eq!(p.0.description, Some(description("a", main)));
     // Shrinking below 500 removes every part.
     acct.mutate(main, &mut parts, |l| l.truncate(10));

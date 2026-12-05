@@ -2,8 +2,10 @@
 //! and the editing half of `PlaylistLibrary` in `Library/Libraries.swift`).
 //!
 //! The playlist itself keeps its title and holds tracks 1–500; the rest continue in "parts"
-//! titled `<title> (k of n - UBC)`, 500 tracks each (a 1,034-track "hits" is "hits" +
-//! "hits (1 of 2 - UBC)" + "hits (2 of 2 - UBC)"). SwiftCloud hides the parts and shows
+//! titled `<title> (k of n - SC)`, 500 tracks each (a 1,034-track "hits" is "hits" +
+//! "hits (1 of 2 - SC)" + "hits (2 of 2 - SC)"). The classic app titled them `- UBC` and
+//! marked them `[ubc:main=<id>]`: both are still read, and a part rewritten here takes the
+//! new title and description. SwiftCloud hides the parts and shows
 //! one playlist; soundcloud.com and the phone apps show them as they are. Parts made here
 //! also name their main playlist in the description, so two playlists with the same title
 //! never get mixed up; the title format alone is enough to merge anyone else's.
@@ -18,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 /// Tracks per SoundCloud playlist.
 pub const LIMIT: usize = 500;
 
-/// A part's title, taken apart: `(base, k, n)` of `<base> (k of n - UBC)`.
+/// A part's title, taken apart: `(base, k, n)` of `<base> (k of n - SC)` (or `- UBC`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PartTitle {
     pub base: String,
@@ -32,7 +34,7 @@ fn is_line_terminator(c: char) -> bool {
     matches!(c, '\n' | '\u{0B}' | '\u{0C}' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 
-/// `^(.*) \((\d+) of (\d+) - UBC\)$` with Swift's `Int` conversion of both numbers (so
+/// `^(.*) \((\d+) of (\d+) - (SC|UBC)\)$` with Swift's `Int` conversion of both numbers (so
 /// only ASCII digits that fit an `Int`, and both at least 1).
 pub fn parse(title: &str) -> Option<PartTitle> {
     let body = if title.ends_with(')') {
@@ -48,7 +50,8 @@ pub fn parse(title: &str) -> Option<PartTitle> {
     if base.contains(is_line_terminator) {
         return None;
     }
-    let (k, n) = body[open + 2..].strip_suffix(" - UBC)")?.split_once(" of ")?;
+    let rest = &body[open + 2..];
+    let (k, n) = rest.strip_suffix(" - SC)").or_else(|| rest.strip_suffix(" - UBC)"))?.split_once(" of ")?;
     let number = |s: &str| -> Option<usize> {
         if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -63,35 +66,38 @@ pub fn is_part_title(title: &str) -> bool {
 }
 
 pub fn title(base: &str, index: usize, count: usize) -> String {
-    format!("{base} ({index} of {count} - UBC)")
+    format!("{base} ({index} of {count} - SC)")
 }
 
-/// The description of a part made here: names its main playlist (`[ubc:main=<id>]`).
+/// The description of a part made here: names its main playlist (`[sc:main=<id>]`).
 pub fn description(base: &str, main_id: i64) -> String {
     format!(
-        "Continues “{base}”: SoundCloud playlists hold {LIMIT} tracks, so SwiftCloud keeps the rest here. [ubc:main={main_id}]"
+        "Continues “{base}”: SoundCloud playlists hold {LIMIT} tracks, so SwiftCloud keeps the rest here. [sc:main={main_id}]"
     )
 }
 
-/// The main playlist id from a part's description: the first `\[ubc:main=(\d+)\]` match,
-/// converted like Swift's `Int64(_:)` (a first match with non-ASCII digits or too many of
-/// them gives `None`, without looking further).
+/// The main playlist id from a part's description: the first `\[(sc|ubc):main=(\d+)\]`
+/// match, converted like Swift's `Int64(_:)` (a first match with non-ASCII digits or too
+/// many of them gives `None`, without looking further).
 pub fn main_id_from_description(text: Option<&str>) -> Option<i64> {
-    const OPEN: &str = "[ubc:main=";
     let text = text?;
-    let mut from = 0;
-    while let Some(at) = text[from..].find(OPEN) {
-        let digits_start = from + at + OPEN.len();
-        let rest = &text[digits_start..];
-        let digits_len: usize =
-            rest.chars().take_while(|&c| crate::unicode::is_decimal_digit(c)).map(char::len_utf8).sum();
-        if digits_len > 0 && rest[digits_len..].starts_with(']') {
-            let digits = &rest[..digits_len];
-            return if digits.is_ascii() { digits.parse().ok() } else { None };
+    // Where each marker's first well-formed match starts, and what it holds.
+    let first = |open: &str| -> Option<(usize, Option<i64>)> {
+        let mut from = 0;
+        while let Some(at) = text[from..].find(open) {
+            let digits_start = from + at + open.len();
+            let rest = &text[digits_start..];
+            let digits_len: usize =
+                rest.chars().take_while(|&c| crate::unicode::is_decimal_digit(c)).map(char::len_utf8).sum();
+            if digits_len > 0 && rest[digits_len..].starts_with(']') {
+                let digits = &rest[..digits_len];
+                return Some((from + at, if digits.is_ascii() { digits.parse().ok() } else { None }));
+            }
+            from = from + at + 1;
         }
-        from = from + at + 1;
-    }
-    None
+        None
+    };
+    [first("[sc:main="), first("[ubc:main=")].into_iter().flatten().min_by_key(|&(at, _)| at)?.1
 }
 
 /// What grouping and merging read from a playlist.
@@ -282,7 +288,8 @@ pub struct WritePlan {
 
 /// `writeGroup`: lays `ids` out over the main playlist and its parts. The main keeps the
 /// first 500; parts are updated, created or deleted to hold the rest and renumbered
-/// "(k of n - UBC)". Only what changed is written.
+/// "(k of n - SC)". Only what changed is written; a retitled part (a classic `- UBC` one
+/// included) also gets this app's description.
 pub fn plan_write(
     main_id: i64,
     title: &str,
@@ -304,9 +311,11 @@ pub fn plan_write(
         let part_title = self::title(title, i, n);
         match existing.get(i - 1) {
             Some(e) => {
+                let retitled = e.title != part_title;
                 let edit = PlaylistEdit {
                     tracks: (e.track_ids != *chunk).then(|| chunk.clone()),
-                    title: (e.title != part_title).then_some(part_title),
+                    title: retitled.then_some(part_title),
+                    description: retitled.then(|| description(title, main_id)),
                     ..Default::default()
                 };
                 if !edit.is_empty() {

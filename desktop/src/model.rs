@@ -913,7 +913,7 @@ impl PlaylistLike for Playlist {
 }
 
 /// SoundCloud playlists hold 500 tracks; longer ones continue in hidden
-/// "(k of n - UBC)" parts. Each part's tracks are appended to its main in part order
+/// "(k of n - SC)" parts. Each part's tracks are appended to its main in part order
 /// and the parts are dropped, so a 742-track playlist is one entry. The rules (which
 /// main a part belongs to: its description marker, else title and owner) are the
 /// engine's `playlist_parts`, as in the app.

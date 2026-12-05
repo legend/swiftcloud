@@ -18,7 +18,7 @@ test and stay safe is in [`AGENTS.md`](../AGENTS.md); API shapes in [`ENDPOINTS.
   row formats (`swift.rs`), folder locations and the one-time NativeCloud → SwiftCloud move
   (`library.rs`).
 - **Library**: `sync.rs` (likes, playlists, unavailable), `library_edit.rs` + `playlist_parts.rs`
-  (writes; playlists past 500 tracks continue in hidden `(k of n - UBC)` parts), `catalog.rs`
+  (writes; playlists past 500 tracks continue in hidden `(k of n - SC)` parts), `catalog.rs`
   (search, charts, feed, home, profiles, comments), `unavailable.rs`, `textquery.rs`, `shuffle.rs`,
   `playback_queue.rs`.
 - **Audio**: `stream.rs` (resolution, signed links; a downloaded or local track never asks

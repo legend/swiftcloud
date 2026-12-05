@@ -1477,7 +1477,7 @@ impl Services {
             // (Also by urn: an ordinary playlist's is its number.)
             _ => self.playlists.full(id, swiftcloud_core::sync_store::TTL_SECS)?,
         };
-        // A hidden "(k of n - UBC)" part is never shown on its own: its link (a history
+        // A hidden "(k of n - SC)" part is never shown on its own: its link (a history
         // entry, a pasted address) opens the main playlist, parts merged in.
         if let Some(main) = self.playlists.main_of_part(&p) {
             if let Ok(m) = self.playlists.full(main, swiftcloud_core::sync_store::TTL_SECS) {

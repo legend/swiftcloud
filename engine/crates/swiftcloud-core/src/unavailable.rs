@@ -136,7 +136,7 @@ pub fn resolve_drop(track_id: i64, missing: &HashSet<i64>, alive: &HashSet<i64>)
     }
 }
 
-/// The main playlist a hidden "(k of n - UBC)" part belongs to.
+/// The main playlist a hidden "(k of n - SC)" part belongs to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MainRef {
     pub id: i64,

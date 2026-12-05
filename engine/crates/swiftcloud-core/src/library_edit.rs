@@ -2,8 +2,8 @@
 //! `Library/Libraries.swift`, over `Library/PlaylistParts.swift`).
 //!
 //! SoundCloud playlists hold 500 tracks. A longer playlist keeps its title and tracks
-//! 1–500; the rest continue in hidden parts titled `<title> (k of n - UBC)`, 500 each,
-//! whose description names the main playlist (`[ubc:main=<id>]`). The listing hides
+//! 1–500; the rest continue in hidden parts titled `<title> (k of n - SC)`, 500 each,
+//! whose description names the main playlist (`[sc:main=<id>]`). The listing hides
 //! the parts and shows each main merged with them. **Every edit goes through
 //! [`PlaylistLibrary`]**, never a direct PUT: it re-reads the authoritative id lists
 //! (api-v2, raw `tracks` array, refusing to save if ids are missing), applies the edit
@@ -56,7 +56,7 @@ impl PlaylistLike for Playlist {
     }
 }
 
-/// True for a `(k of n - UBC)` part (they never list on their own).
+/// True for a `(k of n - SC)` part (they never list on their own).
 pub fn is_part(p: &Playlist) -> bool {
     parts::is_part_title(&p.title)
 }
@@ -227,7 +227,7 @@ impl PlaylistLibrary {
     }
 
     /// The main playlist a hidden part continues: the library's own record of its parts,
-    /// else the `[ubc:main=<id>]` marker in the part's description. None for anything that
+    /// else the `[sc:main=<id>]` marker in the part's description. None for anything that
     /// isn't a part. A part is never shown on its own, so a link to one opens its main.
     pub fn main_of_part(&self, p: &Playlist) -> Option<i64> {
         if !is_part(p) {
@@ -421,7 +421,7 @@ impl PlaylistLibrary {
 
     // MARK: Editing
 
-    /// Creates a playlist; past 500 tracks the rest go into `(k of n - UBC)` parts.
+    /// Creates a playlist; past 500 tracks the rest go into `(k of n - SC)` parts.
     pub fn create(&self, title: &str, is_private: bool, track_ids: &[i64]) -> Result<Playlist> {
         self.create_as(title, is_private, track_ids, None)
     }
