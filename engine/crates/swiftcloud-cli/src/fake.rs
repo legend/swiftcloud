@@ -348,7 +348,7 @@ pub struct FakePlaylist {
 }
 
 /// The account's own playlists and albums, then the liked ones (others' sets). The
-/// archive is 620 tracks: a main playlist plus one hidden "(1 of 1 - UBC)" part.
+/// archive is 620 tracks: a main playlist plus one hidden "(1 of 1 - SC)" part.
 pub fn playlists() -> (Vec<FakePlaylist>, Vec<FakePlaylist>) {
     let p = |id, title: &str, owner, ids: Vec<i64>, album, public| FakePlaylist {
         id,
@@ -360,7 +360,7 @@ pub fn playlists() -> (Vec<FakePlaylist>, Vec<FakePlaylist>) {
         description: None,
     };
     let archive: Vec<i64> = (ARCHIVE_FIRST..ARCHIVE_FIRST + ARCHIVE_LEN).collect();
-    let mut part = p(9_101, "Everything Archive (1 of 1 - UBC)", ME, archive[500..].to_vec(), false, false);
+    let mut part = p(9_101, "Everything Archive (1 of 1 - SC)", ME, archive[500..].to_vec(), false, false);
     part.description = Some(swiftcloud_core::playlist_parts::description("Everything Archive", 9_100));
     let own = vec![
         p(9_001, "Late Night Drive", ME, (70_010..70_022).collect(), false, true),

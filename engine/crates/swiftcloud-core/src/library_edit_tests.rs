@@ -281,8 +281,8 @@ fn creating_a_1034_track_playlist_makes_two_parts() {
     assert_eq!((main["title"].as_str(), main["sharing"].as_str()), (Some("hits"), Some("private")));
     assert_eq!(ids_of(&main).unwrap(), (1..=500).collect::<Vec<_>>());
     assert_eq!(main["tracks"][0], json!({"urn": "soundcloud:tracks:1"}));
-    assert_eq!(p1["title"], "hits (1 of 2 - UBC)");
-    assert_eq!(p2["title"], "hits (2 of 2 - UBC)");
+    assert_eq!(p1["title"], "hits (1 of 2 - SC)");
+    assert_eq!(p2["title"], "hits (2 of 2 - SC)");
     assert_eq!(p1["sharing"], "private", "parts share the main's privacy");
     assert_eq!(ids_of(&p2).unwrap(), (1001..=1034).collect::<Vec<_>>());
     let main_id = model.lock().unwrap().0.iter().find(|(_, p)| p.title == "hits").map(|(id, _)| *id).unwrap();
@@ -312,10 +312,15 @@ fn adding_past_500_updates_the_part_and_creates_the_next_one() {
     assert_eq!(writes(&f.s), vec![format!("PUT {PL}2"), "POST /api/playlists".into()]);
     let w = f.s.writes();
     let p1 = body(&w[0]);
-    assert_eq!(p1["title"], "Big (1 of 2 - UBC)");
+    assert_eq!(p1["title"], "Big (1 of 2 - SC)");
+    assert_eq!(
+        parts::main_id_from_description(Some(p1["description"].as_str().unwrap())),
+        Some(1),
+        "retitled: new description"
+    );
     assert_eq!(ids_of(&p1).unwrap(), (501..=1000).collect::<Vec<_>>());
     let p2 = body(&w[1]);
-    assert_eq!(p2["title"], "Big (2 of 2 - UBC)");
+    assert_eq!(p2["title"], "Big (2 of 2 - SC)");
     assert_eq!(p2["sharing"], "public");
     assert_eq!(parts::main_id_from_description(Some(p2["description"].as_str().unwrap())), Some(1));
     assert_eq!(ids_of(&p2).unwrap(), (1001..=1050).collect::<Vec<_>>());
@@ -386,7 +391,7 @@ fn rename_privacy_and_delete_cover_the_parts() {
     assert_eq!(writes(&f.s), vec![format!("PUT {PL}1"), format!("PUT {PL}2")]);
     let w = f.s.writes();
     assert_eq!(body(&w[0]), json!({"title": "Huge"}));
-    assert_eq!(body(&w[1])["title"], "Huge (1 of 1 - UBC)");
+    assert_eq!(body(&w[1])["title"], "Huge (1 of 1 - SC)");
     assert_eq!(parts::main_id_from_description(Some(body(&w[1])["description"].as_str().unwrap())), Some(1));
     assert_eq!(lib.playlist(1).unwrap().title, "Huge");
 

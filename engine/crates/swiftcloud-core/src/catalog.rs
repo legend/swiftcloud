@@ -381,7 +381,7 @@ impl Catalog {
         crate::profile_edit::links_from(&j).ok_or_else(|| Error::Decoding("web profiles".into()))
     }
 
-    /// Profile Playlists / Albums tab. Long playlists' `(k of n - UBC)` parts stay
+    /// Profile Playlists / Albums tab. Long playlists' `(k of n - SC)` parts stay
     /// hidden; opening the main merges them.
     pub fn user_playlists(&self, id: i64, albums: bool, next: Option<&str>) -> Result<Page<Playlist>> {
         let path = if albums { format!("users/{id}/albums") } else { format!("users/{id}/playlists_without_albums") };
@@ -583,7 +583,7 @@ impl Catalog {
             match j["kind"].as_str() {
                 Some("track") => out.tracks.extend(TrackInfo::from_json(j)),
                 Some("user") => out.users.extend(User::from_json(j)),
-                // "(k of n - UBC)" parts belong to a longer playlist; they never list alone.
+                // "(k of n - SC)" parts belong to a longer playlist; they never list alone.
                 Some("playlist" | "system-playlist") => {
                     out.playlists.extend(Playlist::from_json(j).filter(|p| !is_part(p)))
                 }

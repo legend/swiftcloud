@@ -430,7 +430,7 @@ impl CacheStore {
         Ok(self.ids(&format!("playlists.liked.{account}"))?.unwrap_or_default())
     }
 
-    /// Hidden "(k of n - UBC)" parts by main playlist id (`playlists.parts.<id>`).
+    /// Hidden "(k of n - SC)" parts by main playlist id (`playlists.parts.<id>`).
     pub fn playlist_parts(&self, account: i64) -> CacheResult<HashMap<i64, Vec<i64>>> {
         let raw: Option<HashMap<String, Vec<i64>>> =
             self.value(&format!("playlists.parts.{account}"))?.and_then(|v| serde_json::from_slice(v.expose()).ok());
@@ -672,7 +672,7 @@ impl CacheStore {
     }
 
     /// The Unavailable page: newest first, then in likes order, then by id. Hidden
-    /// "(k of n - UBC)" parts are folded into their main playlist (`unavailable_records`).
+    /// "(k of n - SC)" parts are folded into their main playlist (`unavailable_records`).
     pub fn unavailable_tracks(&self, account: i64) -> CacheResult<Vec<UnavailableTrack>> {
         let records = self.unavailable_records(account)?;
         let ids: Vec<i64> = records.iter().map(|r| r.track_id).collect();

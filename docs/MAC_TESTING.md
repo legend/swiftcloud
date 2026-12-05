@@ -162,7 +162,7 @@ Every command uses a fresh in-memory store and never writes to the account.
       no SF Symbol mapping, so parity mode logs one "SF render missing" line.
 - [ ] **The real database in the window.** `cd desktop && cargo run --release -- --db ~/Library/Application\ Support/NativeCloud/db.sqlite`
       (a read-only scratch copy; the app may keep running). Liked Tracks count and order,
-      sidebar playlists (500+ ones merged, no "(k of n - UBC)" rows), Unavailable groups
+      sidebar playlists (500+ ones merged, no "(k of n - SC)" rows), Unavailable groups
       and dates, Downloads (finished + queue), History, Local Files and the account match
       the Mac app; artwork comes from the app's image cache. Linux-checked only on
       `swiftcloud-cli db-fake` databases.
@@ -191,7 +191,7 @@ Every command uses a fresh in-memory store and never writes to the account.
       4. On it: Rename…, Make Public/Private, Add to Playlist… from a row menu, Remove from “…”,
          then Delete Playlist… ("This deletes it from your SoundCloud account.").
       5. A 500+ track playlist: add one track and check the Mac app / soundcloud.com still show
-         the `(k of n - UBC)` parts consistently (edits go through `PlaylistLibrary`).
+         the `(k of n - SC)` parts consistently (edits go through `PlaylistLibrary`).
       5b. **Like a playlist or album** (a page that isn't yours: from Home, search or the feed;
          the header's Like button): the button flips to "Liked" at once and a toast says
          "Added “…” to your library"; Playlists / Albums > Liked chip lists it, and so does the
@@ -309,7 +309,7 @@ Every command uses a fresh in-memory store and never writes to the account.
          only carries the first ~5 tracks): the page shows what it has, then "Loading N more
          tracks…" under the rows until the full playlist lands (api-v2 gives ids for the rest;
          they are hydrated 50 at a time, cached). A 500+ track playlist of someone else's comes
-         back merged with its hidden `(k of n - UBC)` parts, like the Mac app's page. With
+         back merged with its hidden `(k of n - SC)` parts, like the Mac app's page. With
          Wi-Fi off: "Couldn't load N tracks. Retry". The "N tracks are unavailable (removed or
          private)" note only shows once the playlist is whole. A card's hover play button loads
          the full playlist first, then plays it from the top (PlaylistCard.playAll).
@@ -364,7 +364,7 @@ ctrl+shift+f); never run on a Mac, and the pointer devices differ there.
       too): after 4 pt the row dims, a copy follows the pointer, an accent line shows the
       gap; near the top or bottom edge the page scrolls (faster at the edge); release writes
       the new order once (check the playlist on soundcloud.com / in the Mac app, and
-      that a 500+ playlist keeps its `(k of n - UBC)` parts: edits go through
+      that a 500+ playlist keeps its `(k of n - SC)` parts: edits go through
       `PlaylistLibrary.reorder`). With Wi-Fi off, drop: the old order comes back and a toast
       says why. Sorting or filtering the playlist, or a playlist that isn't yours, shows no
       drag. Two-finger scrolling over the list still scrolls (mouse-drag panning of pages is

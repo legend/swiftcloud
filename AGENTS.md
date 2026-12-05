@@ -89,8 +89,9 @@ Capture only your own window (`build/tools/winpid`, from `scripts/tools/winpid.s
   `tooltip_tests`, `row_hover_tests`, `eq_drag_tests`, `menu_tests`, `signin_sheet_tests`).
 - **Protocol names stay**: the `swiftcloud://` sign-in link and the broker's `/nativecloud/` path
   are registered with the SoundCloud OAuth app (shared with a separate bot, scbot, on the same
-  VPS: never change the broker from here); playlist parts are titled `<title> (k of n - UBC)` and
-  marked `[ubc:main=<id>]` on SoundCloud, in the user's real playlists.
+  VPS: never change the broker from here). Playlist parts are titled `<title> (k of n - SC)` and
+  marked `[sc:main=<id>]` on SoundCloud, in the user's real playlists; the classic app's
+  `- UBC` / `[ubc:main=]` parts must keep being read (a part rewritten here takes the new names).
 - **Don't bypass** SoundCloud's bot protection (DataDome) or captchas. Premium-delivery
   tracks (Go+/label) are standardized in-process by the engine's `clearaudio` module
   (grant + per-sample CENC; profile at `tools/clearaudio/pywv/profile.bin`). Don't change
