@@ -734,7 +734,7 @@ fn a_taken_down_download_plays_from_the_file_without_asking_soundcloud() {
     player.start_capture();
     player.load_id(a.id, false);
     let ready = next(&|e| matches!(e, PlayerEvent::Ready { .. }));
-    assert!(matches!(ready, PlayerEvent::Ready { track_id, duration } if track_id == a.id && duration > 1.0));
+    assert!(matches!(ready, PlayerEvent::Ready { track_id, duration, .. } if track_id == a.id && duration > 1.0));
     // The next track the way the app preloads it (id → track → set_next), for a gapless join.
     player.set_next(Some(resolver.track_for_playback(b.id).unwrap()));
     next(&|e| matches!(e, PlayerEvent::NextReady { .. }));
