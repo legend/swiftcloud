@@ -105,10 +105,12 @@ pub enum PlayerEvent {
     Loading {
         track_id: i64,
     },
-    /// Stream opened; `duration` in seconds.
+    /// Stream opened; `duration` in seconds, `start` where its audio begins (past a
+    /// skipped leading silence; what a restart goes back to).
     Ready {
         track_id: i64,
         duration: f64,
+        start: f64,
     },
     Playing,
     Paused,
@@ -137,11 +139,13 @@ pub enum PlayerEvent {
     },
     /// The output moved on to the queued track: `gapless` when it followed sample to
     /// sample; otherwise a normal load (with its own Loading/Ready/Playing events)
-    /// follows. State and position now describe the new track.
+    /// follows. State and position now describe the new track; `start` is where its
+    /// audio begins, as in [`Ready`](Self::Ready) (0 for a normal load: its `Ready` says).
     TrackChanged {
         previous: i64,
         track_id: i64,
         duration: f64,
+        start: f64,
         gapless: bool,
     },
 }
@@ -975,7 +979,7 @@ impl Engine {
         current.decoded_to = start;
         current.audio_start = start;
         self.current = Some(current);
-        self.emit(PlayerEvent::Ready { track_id: id, duration });
+        self.emit(PlayerEvent::Ready { track_id: id, duration, start });
         if let Some(t) = self.pending_seek.take() {
             // An asked-for position wins over the skipped silence.
             if !self.seek(t) {
@@ -1302,6 +1306,7 @@ impl Engine {
             previous: sw.previous,
             track_id: sw.track.id,
             duration: sw.duration,
+            start: sw.trim,
             gapless: true,
         });
     }
@@ -1398,6 +1403,7 @@ impl Engine {
                     previous: id,
                     track_id: next.track.id,
                     duration,
+                    start: 0.0,
                     gapless: false,
                 });
                 self.handle(Command::Load { id: next.track.id, track: Some(next.track), autoplay: true });

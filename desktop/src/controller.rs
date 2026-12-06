@@ -224,7 +224,7 @@ impl Backend for SimBackend {
                 self.base = 0.0;
                 self.since = None;
                 events.push(PlayerEvent::Loading { track_id: id });
-                events.push(PlayerEvent::Ready { track_id: id, duration });
+                events.push(PlayerEvent::Ready { track_id: id, duration, start: 0.0 });
                 if autoplay {
                     if std::mem::take(&mut self.warn) {
                         self.notice = Some("Playback is simulated in this window: there is no sound.".into());

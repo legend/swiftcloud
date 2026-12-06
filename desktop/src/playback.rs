@@ -18,7 +18,8 @@ use swiftcloud_core::playback_queue::RepeatMode;
 use swiftcloud_core::shuffle::{self, ShuffleRng, Shuffleable};
 use swiftcloud_core::PlayerEvent;
 
-/// Restart the track instead of going back when "previous" comes later than this.
+/// Restart the track instead of going back when "previous" comes later than this, counted
+/// from where its audio begins (so a second press right after a restart goes back).
 const RESTART_AFTER: f64 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -147,6 +148,8 @@ pub struct Transport {
     want_play: bool,
     pub status: Status,
     pub position: f64,
+    /// Where the current track's audio begins (past a skipped leading silence).
+    start: f64,
     pub duration: f64,
     pub shuffle: bool,
     pub repeat: Repeat,
@@ -188,6 +191,7 @@ impl Transport {
             want_play: false,
             status: Status::Idle,
             position: 0.0,
+            start: 0.0,
             duration: 0.0,
             shuffle: false,
             repeat: Repeat::Off,
@@ -442,6 +446,7 @@ impl Transport {
         self.want_play = autoplay;
         self.status = Status::Loading;
         self.position = 0.0;
+        self.start = 0.0;
         self.duration = self.items[i].duration;
         vec![Effect::Load { id: self.items[i].id, autoplay }]
     }
@@ -633,7 +638,7 @@ impl Transport {
     }
 
     pub fn previous(&mut self) -> Vec<Effect> {
-        if self.position > RESTART_AFTER || self.cursor.is_none() {
+        if self.position - self.start > RESTART_AFTER || self.cursor.is_none() {
             return self.restart();
         }
         let autoplay = self.want_play || self.status == Status::Playing;
@@ -726,7 +731,8 @@ impl Transport {
                 self.status = Status::Loading;
                 self.error = None;
             }
-            PlayerEvent::Ready { track_id, duration } if self.is_current(track_id) => {
+            PlayerEvent::Ready { track_id, duration, start } if self.is_current(track_id) => {
+                self.start = start;
                 if duration > 0.0 {
                     self.duration = duration;
                 }
@@ -756,10 +762,11 @@ impl Transport {
             }
             // The engine moved on to the preloaded track by itself (no `Ended`): follow it
             // without loading. Not gapless means its own Loading/Ready/Playing follow.
-            PlayerEvent::TrackChanged { previous, track_id, duration, gapless } if self.is_current(previous) => {
+            PlayerEvent::TrackChanged { previous, track_id, duration, start, gapless } if self.is_current(previous) => {
                 let Some(i) = self.items.iter().position(|it| it.id == track_id) else { return vec![] };
                 self.cursor = self.order.iter().position(|&o| o == i);
-                self.position = 0.0;
+                self.position = start;
+                self.start = start;
                 self.duration = if duration > 0.0 { duration } else { self.items[i].duration };
                 if gapless {
                     self.status = Status::Playing;
@@ -811,9 +818,16 @@ mod tests {
 
     /// Feeds the events an engine sends for a successful autoplay load.
     fn opened(t: &mut Transport, id: i64, duration: f64) {
-        for e in
-            [PlayerEvent::Loading { track_id: id }, PlayerEvent::Ready { track_id: id, duration }, PlayerEvent::Playing]
-        {
+        opened_at(t, id, duration, 0.0);
+    }
+
+    /// Opened with its audio starting at `start` (a skipped leading silence).
+    fn opened_at(t: &mut Transport, id: i64, duration: f64, start: f64) {
+        for e in [
+            PlayerEvent::Loading { track_id: id },
+            PlayerEvent::Ready { track_id: id, duration, start },
+            PlayerEvent::Playing,
+        ] {
             assert!(t.on_event(&e).is_empty());
         }
     }
@@ -899,7 +913,7 @@ mod tests {
         let mut t = Transport::new(list(3), None);
         t.play_index(0);
         t.play_index(2);
-        t.on_event(&PlayerEvent::Ready { track_id: 100, duration: 9.0 });
+        t.on_event(&PlayerEvent::Ready { track_id: 100, duration: 9.0, start: 0.0 });
         t.on_event(&PlayerEvent::Error { track_id: Some(100), message: "old".into() });
         assert_eq!((t.status, t.duration), (Status::Loading, 200.0));
         assert!(t.on_event(&PlayerEvent::Ended { track_id: 100 }).is_empty());
@@ -950,12 +964,14 @@ mod tests {
         assert_eq!(t.preload_candidate(), None, "last track, repeat off");
         // A gapless switch moves the cursor without a Load; the next follower is queued.
         t.repeat = Repeat::All;
-        let changed = PlayerEvent::TrackChanged { previous: 101, track_id: 100, duration: 180.0, gapless: true };
+        let changed =
+            PlayerEvent::TrackChanged { previous: 101, track_id: 100, duration: 180.0, start: 0.0, gapless: true };
         assert!(t.on_event(&changed).is_empty());
         assert_eq!((t.current(), t.status, t.duration, t.position), (Some(0), Status::Playing, 180.0, 0.0));
         assert_eq!(t.preload_candidate(), Some(101));
         // Stale: a switch away from a track that is no longer current is ignored.
-        let stale = PlayerEvent::TrackChanged { previous: 101, track_id: 100, duration: 1.0, gapless: true };
+        let stale =
+            PlayerEvent::TrackChanged { previous: 101, track_id: 100, duration: 1.0, start: 0.0, gapless: true };
         assert!(t.on_event(&stale).is_empty());
         assert_eq!(t.duration, 180.0);
         t.play_index(1);
@@ -982,6 +998,44 @@ mod tests {
         assert_eq!(t.current(), Some(0));
         t.cycle_repeat();
         assert_eq!(t.repeat, Repeat::Off);
+    }
+
+    /// A track whose silence was skipped starts seconds in: "previous" counts from there,
+    /// so pressing it twice goes back (it restarted every time).
+    #[test]
+    fn previous_counts_from_where_the_audio_begins() {
+        let mut t = Transport::new(list(3), None);
+        t.play_index(0);
+        opened(&mut t, 100, 200.0);
+        t.next();
+        opened_at(&mut t, 101, 200.0, 6.5);
+        t.on_event(&PlayerEvent::Seeked { position: 6.5 });
+        t.tick(7.0);
+        assert_eq!(t.previous(), vec![Effect::Load { id: 100, autoplay: true }], "early: goes back");
+        opened(&mut t, 100, 200.0);
+        t.next();
+        opened_at(&mut t, 101, 200.0, 6.5);
+        t.tick(30.0);
+        assert_eq!(t.previous(), vec![Effect::Restart], "late: restarts");
+        assert_eq!(t.previous(), vec![Effect::Load { id: 100, autoplay: true }], "a second press goes back");
+        opened(&mut t, 100, 200.0);
+        t.next();
+        opened_at(&mut t, 101, 200.0, 6.5);
+        t.tick(30.0);
+        t.previous();
+        t.on_event(&PlayerEvent::Seeked { position: 6.5 });
+        t.tick(7.5);
+        assert_eq!(t.previous(), vec![Effect::Load { id: 100, autoplay: true }], "also once the restart landed");
+        // A gapless switch carries the next track's start too.
+        t.on_event(&PlayerEvent::TrackChanged {
+            previous: 100,
+            track_id: 101,
+            duration: 200.0,
+            start: 4.0,
+            gapless: true,
+        });
+        t.tick(5.0);
+        assert_eq!(t.previous(), vec![Effect::Load { id: 100, autoplay: true }]);
     }
 
     #[test]
