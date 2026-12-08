@@ -4982,6 +4982,7 @@ dependencies = [
  "slint",
  "slint-build",
  "swiftcloud-core",
+ "url",
  "windows 0.62.2",
  "winresource",
  "zbus",

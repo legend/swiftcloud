@@ -25,6 +25,8 @@ const SKIP_SILENCE: &str = "player.skipSilence";
 const AUTO_UPDATES: &str = "updates.automatic";
 const DISCORD: &str = "discord.presence";
 const SCBOT_SHARE: &str = "scbot.share";
+const LASTFM: &str = "lastfm.scrobble";
+const APP_LINKS: &str = "links.openInApp";
 const LIKES_SORT: &str = "likes.sort";
 const LIKES_VIEW: &str = "likes.view";
 const DOWNLOADS_ROOT: &str = "offline.root";
@@ -149,6 +151,25 @@ impl Prefs {
 
     pub fn set_scbot_share(&self, on: bool) {
         self.set(SCBOT_SHARE, Some(if on { "1" } else { "0" }));
+    }
+
+    /// Settings › Playback: scrobble to the connected Last.fm account (on unless switched off).
+    pub fn lastfm(&self) -> bool {
+        self.get(LASTFM).is_none_or(|v| matches!(v.as_str(), "1" | "true" | "YES"))
+    }
+
+    pub fn set_lastfm(&self, on: bool) {
+        self.set(LASTFM, Some(if on { "1" } else { "0" }));
+    }
+
+    /// Settings › Playback: Copy Link gives a link that opens in SwiftCloud (off unless
+    /// switched on).
+    pub fn app_links(&self) -> bool {
+        self.get(APP_LINKS).is_some_and(|v| matches!(v.as_str(), "1" | "true" | "YES"))
+    }
+
+    pub fn set_app_links(&self, on: bool) {
+        self.set(APP_LINKS, Some(if on { "1" } else { "0" }));
     }
 
     /// LikesView's `@AppStorage("likes.sort")`: the sort menu's index. The Mac app stores

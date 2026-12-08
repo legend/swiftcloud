@@ -135,7 +135,7 @@ Section "Install"
   WriteRegStr HKCU "Software\${NAME}" "InstallDir" "$INSTDIR"
 
   # swiftcloud://
-  WriteRegStr HKCU "Software\Classes\${SCHEME}" "" "URL:${NAME} sign-in"
+  WriteRegStr HKCU "Software\Classes\${SCHEME}" "" "URL:${NAME}"
   WriteRegStr HKCU "Software\Classes\${SCHEME}" "URL Protocol" ""
   WriteRegStr HKCU "Software\Classes\${SCHEME}\DefaultIcon" "" "$INSTDIR\swiftcloud.ico"
   WriteRegStr HKCU "Software\Classes\${SCHEME}\shell\open\command" "" '"$INSTDIR\swiftcloud.exe" "%1"'
