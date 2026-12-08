@@ -13,6 +13,10 @@ on:
 env:
   CARGO_TERM_COLOR: always
   SWIFTCLOUD_RELEASE: "1"
+  # The app's Last.fm API account, built in (swiftcloud_core::lastfm::Credentials). Without
+  # them the build says Last.fm isn't set up.
+  SWIFTCLOUD_LASTFM_KEY: ${{ secrets.SWIFTCLOUD_LASTFM_KEY }}
+  SWIFTCLOUD_LASTFM_SECRET: ${{ secrets.SWIFTCLOUD_LASTFM_SECRET }}
 
 jobs:
   version:

@@ -153,6 +153,24 @@ answers (`now_playing.rs`, `desktop/src/scbot.rs`; Settings › Playback, `pref.
 - 1.1 instead posted every 30 s to `/swiftcloud/now-playing`. The bot still takes those; an account
   that isn't linked gets 429 with `Retry-After: 300`.
 
+## Last.fm and MusicBrainz (not SoundCloud's)
+- Last.fm (`lastfm.rs`): `https://ws.audioscrobbler.com/2.0/`, desktop auth (`auth.getToken`,
+  the person approves `last.fm/api/auth/?api_key=…&token=…` in the browser, `auth.getSession`
+  polled every 3 s for 10 min). `track.updateNowPlaying` and `track.scrobble` (POST, batches of 50,
+  `mbid` only when MusicBrainz was sure). Signed: md5 of the sorted `name value` pairs (not
+  `format`) plus the secret. A play counts at half its length or 4 min (over 30 s only). Errors
+  8/11/16/29 are sent again later; 4/9/10/26 sign out. The session key lives in the kv table
+  (`lastfm.session`), the queue under `lastfm.queue` (at most 2000).
+- MusicBrainz (`musicbrainz.rs`): `GET https://musicbrainz.org/ws/2/recording/?query=recording:"…"
+  AND artist:"…"&fmt=json&limit=10`, User-Agent `SwiftCloud/<ver> ( https://github.com/legend/swiftcloud )`,
+  at most one request per 1.1 s, one retry on 503. A match needs score ≥ 90 and the same title and
+  credited artist; answers are cached in kv `lastfm.musicbrainz` (misses asked again after 30 days).
+
+## Open-in-SwiftCloud links
+`https://legend.github.io/swiftcloud/open/#<soundcloud path>` (`site/open/`) hands the browser
+`swiftcloud://open?url=<https soundcloud.com address>`; the app opens only https addresses on
+SoundCloud's hosts, as if pasted into Search.
+
 ## Player queue semantics (from web app)
 The web client keeps its own queue; "next up" is client-side. Queue source sets are just
 collections (likes list, playlist tracks, search results, related). Our app owns the queue natively.
