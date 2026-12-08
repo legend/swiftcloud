@@ -43,7 +43,8 @@
   // from here before (remembered) only tries the app. Any other tries it and goes on to
   // SoundCloud after a few seconds, unless the visitor does anything on the page or the app
   // takes the focus (it opened). Leaving early would dismiss Chrome's "Open SwiftCloud?" prompt,
-  // hence the wait; answering the prompt with the app there takes the focus and stays here.
+  // hence the wait; answering the prompt with the app there takes the focus and stays here,
+  // and the tab closes once the browser is back in front.
   (function () {
     var WAIT = 5;
     var KEY = "swiftcloud.hasApp";
@@ -95,12 +96,34 @@
     // Only from a page that had the focus and was showing (one opened in the background
     // loses nothing when it's left).
     var watching = document.hasFocus() && !document.hidden;
+    var leftAt = 0;
     function away() {
       if (!watching) return;
       watching = false;
-      if (Date.now() - started < 4000) remember();
+      if (Date.now() - started < 4000) {
+        remember();
+        leftAt = Date.now();
+        title.textContent = "Opened in SwiftCloud";
+      }
       stop();
     }
+    // Back in the browser after the app opened: the tab has done its job. Browsers let a
+    // page close itself only when it's the tab's sole page (a link opened in a new tab);
+    // otherwise it says so. A focus back within a moment is the browser's own prompt
+    // closing, not someone returning: watch again for the app. Not in Safari, whose
+    // "can't open" alert, for anyone without the app, looks the same.
+    var safari = /^((?!chrome|chromium|crios|fxios|edg|android).)*safari/i.test(navigator.userAgent);
+    addEventListener("focus", function () {
+      if (!leftAt) return;
+      if (Date.now() - leftAt < 1500) {
+        leftAt = 0; watching = true; started = Date.now();
+        return;
+      }
+      if (!safari) window.close();
+      later.textContent = "You can close this tab.";
+      later.hidden = false;
+    });
+    open.addEventListener("click", function () { watching = true; started = Date.now(); });
     addEventListener("blur", away);
     document.addEventListener("visibilitychange", function () { if (document.hidden) away(); });
     location.href = app;
