@@ -4961,7 +4961,7 @@ dependencies = [
 
 [[package]]
 name = "swiftcloud"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "arboard",
  "block2 0.6.2",
@@ -4990,7 +4990,7 @@ dependencies = [
 
 [[package]]
 name = "swiftcloud-core"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -5016,7 +5016,7 @@ dependencies = [
 
 [[package]]
 name = "swiftcloud-dpapi"
-version = "1.4.1"
+version = "1.5.0"
 dependencies = [
  "windows-sys 0.61.2",
 ]
