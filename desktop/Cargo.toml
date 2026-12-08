@@ -1,6 +1,6 @@
 [package]
 name = "swiftcloud"
-version = "1.4.1"
+version = "1.5.0"
 edition = "2021"
 publish = false
 description = "SwiftCloud desktop UI (Slint) — first slice: Liked Tracks"
