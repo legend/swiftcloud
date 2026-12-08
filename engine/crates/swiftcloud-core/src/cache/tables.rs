@@ -381,6 +381,19 @@ impl CacheStore {
         })
     }
 
+    /// Names of accounts with at least `min` tracks in the cache: the artists the library
+    /// knows (Last.fm reads "Song - Artist" against them).
+    pub fn uploader_names(&self, min: i64) -> CacheResult<Vec<String>> {
+        self.with_conn(|c| {
+            let mut stmt = c.prepare(
+                "SELECT u.username FROM users u JOIN tracks t ON t.user_id = u.id \
+                 GROUP BY u.id HAVING count(*) >= ?",
+            )?;
+            let rows = stmt.query_map([min], |r| r.get::<_, Option<String>>(0))?;
+            Ok(rows.filter_map(|r| r.ok().flatten()).collect())
+        })
+    }
+
     pub fn delete_value(&self, key: &str) -> CacheResult<()> {
         self.with_conn(|c| c.execute("DELETE FROM kv WHERE key = ?", [key]).map(drop))
     }

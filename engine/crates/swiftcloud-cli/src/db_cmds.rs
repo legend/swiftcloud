@@ -3,7 +3,8 @@
 //!   db-summary [path]   row counts, library counts and how the JSON rows decode
 //!   db-fake <path> [--art DIR] [--media-base URL]   a new database holding the fake library (fake.rs)
 //!   scrobble-meta <tracks.json>   how each `{title, user}` would be scrobbled (prints them: keep
-//!                 the file and the output out of the repository)
+//!                 the file and the output out of the repository; SCROBBLE_META_MB=N also
+//!                 looks the first N up on MusicBrainz)
 //!
 //! The database is `path`, else `SWIFTCLOUD_DB`, else the app's default location. It
 //! is opened read-only on a scratch copy (with `SWIFTCLOUD_DB_INPLACE=1`: read-only in
@@ -236,6 +237,11 @@ pub fn scrobble_meta(path: &Path) -> Result<(), String> {
         *uploads.entry(swiftcloud_core::unicode::fold(&field(r, "user"))).or_default() += 1;
     }
     let known = |name: &str| uploads.get(&swiftcloud_core::unicode::fold(name)).is_some_and(|&n| n >= 2);
+    // --musicbrainz N: also look the first N readings up (spaced as MusicBrainz asks).
+    let mb_limit: usize = std::env::var("SCROBBLE_META_MB").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    let mut lookup =
+        (mb_limit > 0).then(|| swiftcloud_core::musicbrainz::Lookup::load(std::sync::Arc::new(MemStore::default())));
+    let mut looked = 0;
     let (mut told, mut skipped) = (0, 0);
     for r in &rows {
         let (title, user) = (field(r, "title"), field(r, "user"));
@@ -243,7 +249,17 @@ pub fn scrobble_meta(path: &Path) -> Result<(), String> {
             Some(s) => {
                 told += 1;
                 let flip = if s.swapped { " (swapped)" } else { "" };
-                println!("{title}\t{user}\t=> {} — {}{flip}", s.artist, s.scrobble_title());
+                let mut mb = String::new();
+                if let Some(l) = lookup.as_mut().filter(|_| looked < mb_limit) {
+                    looked += 1;
+                    let hit =
+                        l.find(&s.artist, &s.title).or_else(|| s.reversed().and_then(|o| l.find(&o.artist, &o.title)));
+                    mb = match hit {
+                        Some(m) => format!("\tMB: {} — {} ({})", m.artist, m.title, m.mbid),
+                        None => "\tMB: none".into(),
+                    };
+                }
+                println!("{title}\t{user}\t=> {} — {}{flip}{mb}", s.artist, s.scrobble_title());
             }
             None => {
                 skipped += 1;
@@ -279,5 +295,24 @@ mod tests {
         assert!(store.json_health().unwrap().iter().all(|h| h.undecodable == 0 && h.legacy == 0));
         drop(store);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// The scrobbler's store, in memory (nothing is kept).
+#[derive(Default)]
+struct MemStore(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
+
+impl swiftcloud_core::lastfm::Store for MemStore {
+    fn load(&self, key: &str) -> Option<Vec<u8>> {
+        self.0.lock().unwrap().get(key).cloned()
+    }
+    fn save(&self, key: &str, value: &[u8]) {
+        self.0.lock().unwrap().insert(key.into(), value.to_vec());
+    }
+    fn delete(&self, key: &str) {
+        self.0.lock().unwrap().remove(key);
+    }
+    fn known_artists(&self) -> std::collections::HashSet<String> {
+        Default::default()
     }
 }
