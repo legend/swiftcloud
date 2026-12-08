@@ -1039,6 +1039,11 @@ impl Services {
         });
     }
 
+    /// The app's database (Last.fm keeps its session and queue there).
+    pub fn store(&self) -> Arc<CacheStore> {
+        self.store.clone()
+    }
+
     /// A pasted soundcloud.com link (`Catalog.resolve`): the object it points to.
     pub fn resolve(self: &Arc<Self>, url: String) {
         self.spawn("resolve", move |s| {

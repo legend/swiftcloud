@@ -10,6 +10,8 @@ impl Navigator {
     /// `AppModel.copyLink`.
     pub(super) fn copy_link(&self, url: Option<String>) {
         let Some(url) = url else { return };
+        // A link that opens in SwiftCloud, when Settings says so (`applinks`).
+        let url = crate::applinks::copied(&url);
         if self.copy_plain(&url) {
             self.toast("Link copied");
         }
@@ -23,6 +25,14 @@ impl Navigator {
                 self.toast_error(&format!("Couldn't copy: {e}"));
                 false
             }
+        }
+    }
+
+    /// A soundcloud.com address from a `swiftcloud://open` link: opened as a pasted one.
+    pub fn open_soundcloud_link(&self, url: &str) {
+        self.search(url);
+        if let Some(ui) = self.0.ui.upgrade() {
+            crate::raise(&ui);
         }
     }
 

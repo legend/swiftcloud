@@ -1,5 +1,6 @@
-// Settings › Playback's Discord group: Rich Presence, sharing what plays with scbot, and the
-// bot's card (src/scbot.rs).
+// Settings › Playback's sharing groups: Discord (Rich Presence, sharing what plays with scbot,
+// the bot's card: src/scbot.rs), Last.fm (src/lastfm.rs) and links that open in SwiftCloud
+// (src/applinks.rs).
 import { Theme, Look } from "look.slint";
 import { UText } from "text.slint";
 import { GlassButton } from "glass.slint";
@@ -27,6 +28,103 @@ component SwitchRow inherits HorizontalLayout {
 component Line inherits Rectangle {
     height: 1px;
     background: Theme.label.with-alpha(0.06);
+}
+
+/// A grouped box, as the Discord one.
+component Group inherits Rectangle {
+    border-radius: Theme.radius-m;
+    background: Theme.label.with-alpha(0.04);
+    border-width: 1px;
+    border-color: Theme.label.with-alpha(0.06);
+    height: inner.preferred-height;
+    inner := VerticalLayout {
+        padding-left: Theme.space-m;
+        padding-right: Theme.space-m;
+        padding-top: 4px;
+        padding-bottom: 8px;
+        @children
+    }
+}
+
+component Caption inherits UText {
+    in property <length> available;
+    width: self.available - 2 * Theme.space-m;
+    style: Theme.caption;
+    color: Theme.secondary;
+    wrap: word-wrap;
+}
+
+/// Last.fm: connect (the approval opens in the browser), then the switch, what was scrobbled
+/// last and Disconnect.
+component LastfmGroup inherits VerticalLayout {
+    in property <length> available;
+    spacing: Theme.space-s;
+    UText { text: "Last.fm"; style: Theme.callout-medium; color: Theme.secondary; }
+    Group {
+        if !Pages.lastfm-available : Caption {
+            available: root.available;
+            height: self.preferred-height + 8px;
+            vertical-alignment: center;
+            text: "Last.fm isn't set up in this build of SwiftCloud.";
+        }
+        if Pages.lastfm-available && Pages.lastfm-account == "" : HorizontalLayout {
+            height: 40px;
+            spacing: Theme.space-m;
+            UText {
+                text: Pages.lastfm-connecting ? "Approve SwiftCloud on last.fm in your browser…" : "Scrobble what you play to Last.fm";
+                style: Theme.body;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            VerticalLayout {
+                alignment: center;
+                GlassButton {
+                    label: Pages.lastfm-connecting ? "Try Again" : "Connect…";
+                    clicked => { Pages.lastfm-connect(); }
+                }
+            }
+        }
+        if Pages.lastfm-available && Pages.lastfm-account != "" : SwitchRow {
+            text: "Scrobble to Last.fm as " + Pages.lastfm-account;
+            on <=> Pages.lastfm-enabled;
+            toggled(on) => { Pages.lastfm-toggled(on); }
+        }
+        if Pages.lastfm-available && Pages.lastfm-status != "" : Caption {
+            available: root.available;
+            text: Pages.lastfm-status;
+            color: Pages.lastfm-problem ? Theme.system-orange : Theme.secondary;
+        }
+        if Pages.lastfm-available : Caption {
+            available: root.available;
+            text: "Artists and titles are read from SoundCloud's titles (\"Artist - Song\", producer credits and tags left out) and checked against MusicBrainz. Local files send their own tags.";
+        }
+        if Pages.lastfm-available && Pages.lastfm-account != "" : HorizontalLayout {
+            padding-top: 6px;
+            Rectangle { horizontal-stretch: 1; }
+            GlassButton {
+                label: "Disconnect";
+                clicked => { Pages.lastfm-disconnect(); }
+            }
+        }
+    }
+}
+
+/// Copy Link: a soundcloud.com address, or one that opens in SwiftCloud.
+component LinksGroup inherits VerticalLayout {
+    in property <length> available;
+    spacing: Theme.space-s;
+    UText { text: "Links"; style: Theme.callout-medium; color: Theme.secondary; }
+    Group {
+        SwitchRow {
+            text: "Copy links that open in SwiftCloud";
+            on <=> Pages.app-links;
+            toggled(on) => { Pages.app-links-toggled(on); }
+        }
+        Caption {
+            available: root.available;
+            text: "Copy Link gives a link that opens the track, playlist or profile in SwiftCloud, for anyone who has it, and on SoundCloud for everyone else.";
+        }
+    }
 }
 
 /// The bot: its icon, what it does and the button that opens Discord's page to add it.
@@ -109,4 +207,8 @@ export component DiscordSettings inherits VerticalLayout {
             ScbotCard { }
         }
     }
+    Rectangle { height: Theme.space-s; }
+    LastfmGroup { available: root.available; }
+    Rectangle { height: Theme.space-s; }
+    LinksGroup { available: root.available; }
 }

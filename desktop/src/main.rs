@@ -61,6 +61,7 @@ mod accent;
 #[cfg(target_os = "macos")]
 mod airplay;
 mod appearance;
+mod applinks;
 mod art;
 #[cfg(windows)]
 mod backdrop;
@@ -83,6 +84,7 @@ mod engine;
 mod eq_drag_tests;
 mod focus;
 mod icons;
+mod lastfm;
 mod likes_state;
 mod local_rows;
 #[cfg(target_os = "macos")]
@@ -355,7 +357,7 @@ fn parse_args() -> Result<Options, String> {
             "--no-menu-bar" => o.menu_bar = Some(false),
             "--hide-sidebar" => o.hide_sidebar = true,
             "--handle-url" => o.handle_url = Some(args.next().ok_or("--handle-url URL")?),
-            url if signin::is_callback(url) => o.handle_url = Some(url.to_string()),
+            url if signin::is_callback(url) || applinks::is_open_link(url) => o.handle_url = Some(url.to_string()),
             "-h" | "--help" => {
                 println!("swiftcloud [--window WxH] [--sidebar-width 200..320] [--dark] [--parity] [--sidebar medium|large] [--focused|--unfocused] [--fixture PATH | --db PATH]");
                 println!("            [--native-materials|--no-native-materials]");
@@ -993,7 +995,7 @@ fn look(flag: Option<bool>, screenshot_run: bool) -> Option<bool> {
 
 /// A second launch asked for this window: out of the minimised state and to the front (the
 /// window manager may only flash it).
-fn raise(ui: &AppWindow) {
+pub(crate) fn raise(ui: &AppWindow) {
     use slint::winit_030::winit::window::UserAttentionType;
     use slint::winit_030::WinitWindowAccessor;
     let _ = ui.window().show();
@@ -1009,15 +1011,19 @@ fn raise(ui: &AppWindow) {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let opts = parse_args()?;
-    // The OS's handler for swiftcloud:// links: pass the sign-in callback on, no window.
+    // The OS's handler for swiftcloud:// links: pass the link on to the running window, no
+    // window of our own. An "open" link with no window to take it starts the app and opens
+    // there (`applinks`).
+    let mut opening = None;
     if let Some(url) = &opts.handle_url {
-        return match signin::forward(url) {
-            Ok(()) => Ok(()),
+        match signin::forward(url) {
+            Ok(()) => return Ok(()),
+            Err(_) if applinks::is_open_link(url) => opening = Some(url.clone()),
             Err(e) => {
                 swiftcloud_core::diag!("sign-in link: {e}");
                 std::process::exit(1)
             }
-        };
+        }
     }
     // One library, one process (NativeCloudApp.init): a second launch of the app itself brings
     // the first window forward and leaves. Runs on their own data (--db, the fixture, parity,
@@ -1536,20 +1542,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(p) = &presence {
         sessions.push(Box::new(discord::Shared(p.clone())));
     }
-    let scbot = scbot::Scbot::install(
-        &ui,
-        &prefs,
-        services.as_ref(),
-        scbot::Run {
-            own_library: single_instance,
-            saves: may_save && database.as_ref().is_some_and(|d| d.can_save()),
-            parity: opts.parity,
-            staged: opts.state.is_some(),
-            null_audio: opts.null_audio,
-            mock: opts.api_base.is_some(),
-        },
-    );
+    let run = scbot::Run {
+        own_library: single_instance,
+        saves: may_save && database.as_ref().is_some_and(|d| d.can_save()),
+        parity: opts.parity,
+        staged: opts.state.is_some(),
+        null_audio: opts.null_audio,
+        mock: opts.api_base.is_some(),
+    };
+    let scbot = scbot::Scbot::install(&ui, &prefs, services.as_ref(), run);
     sessions.extend(scbot.session());
+    let lastfm = lastfm::Lastfm::install(&ui, &prefs, services.as_ref(), run);
+    sessions.extend(lastfm.session());
+    // Settings › Playback › Links: Copy Link hands out links that open in SwiftCloud.
+    {
+        let g = ui.global::<Pages>();
+        applinks::set_sharing(prefs.app_links());
+        g.set_app_links(prefs.app_links());
+        let prefs = prefs.clone();
+        g.on_app_links_toggled(move |on| {
+            prefs.set_app_links(on);
+            applinks::set_sharing(on);
+        });
+    }
     match sessions.len() {
         0 => {}
         1 => player.attach_media(sessions.pop().expect("one")),
@@ -1722,6 +1737,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if !url_scheme::install(move |url| {
             if signin::is_callback(&url) {
                 on_mac.handle_callback(url);
+            } else if applinks::is_open_link(&url) {
+                applinks::deliver(url);
             }
         }) {
             swiftcloud_core::diag!("[signin] the URL handler was already installed");
@@ -1738,7 +1755,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let url_weak = ui.as_weak();
         let activate_weak = ui.as_weak();
         let on_url = move |url: String| {
-            if let Some(s) = &callbacks {
+            if applinks::is_open_link(&url) {
+                applinks::deliver(url);
+            } else if let Some(s) = &callbacks {
                 s.handle_callback(url);
             }
             // The user answered in the browser; the result (or the wait's end) belongs in
@@ -1784,6 +1803,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
     if let Some(key) = opts.open.as_deref().filter(|k| *k != "welcome") {
         pages.open_launch(key);
+    }
+    // swiftcloud://open links open what they point to, as if pasted into Search.
+    {
+        let pages = pages.clone();
+        applinks::set_handler(move |url| pages.open_soundcloud_link(&url));
+    }
+    if let Some(url) = opening.take() {
+        applinks::deliver(url);
     }
     // SWIFTCLOUD_LOG_PLAYER=1 logs the engine's events without playing anything (a restored session).
     controller::log_events(opts.play.is_some() || std::env::var_os("SWIFTCLOUD_LOG_PLAYER").is_some());
@@ -1933,6 +1960,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(target_os = "macos")]
     drop(active_timer);
     scbot.quit();
+    lastfm.quit();
     pages.save_sound();
     capture::flush_now();
     appearance::finish();

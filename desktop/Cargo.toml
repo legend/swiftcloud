@@ -23,6 +23,8 @@ arboard = { version = "3", default-features = false, features = ["wayland-data-c
 # Ink bounds of the Lucide icons (usvg, for centring a symbol's ink in a button). Slint's SVG
 # loader already builds this exact version and feature set, so nothing new is compiled.
 resvg = { version = "=0.48.1", default-features = false, features = ["text", "raster-images", "svgz"] }
+# swiftcloud://open links (src/applinks.rs): the engine's own URL parser, already in the tree.
+url = "2"
 # The engine (separate workspace in engine/): API, streams, decoding, EQ, output.
 swiftcloud-core = { path = "../engine/crates/swiftcloud-core" }
 # The window's active state on Linux/Windows (src/main.rs): the slint facade doesn't

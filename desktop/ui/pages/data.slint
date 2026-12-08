@@ -525,6 +525,21 @@ export global Pages {
     /// Settings › Playback: tell scbot (its `/sc` on Discord) what's playing (src/scbot.rs).
     in-out property <bool> scbot-share: true;
     callback scbot-share-toggled(bool);
+    /// Settings › Playback: Last.fm scrobbling (src/lastfm.rs). Available when this build has
+    /// Last.fm's API key; the account is empty until connected.
+    in property <bool> lastfm-available;
+    in property <string> lastfm-account;
+    in property <bool> lastfm-connecting;
+    in-out property <bool> lastfm-enabled: true;
+    /// The last scrobble, what waits, or the latest problem.
+    in property <string> lastfm-status;
+    in property <bool> lastfm-problem;
+    callback lastfm-connect();
+    callback lastfm-disconnect();
+    callback lastfm-toggled(bool);
+    /// Settings › Playback: Copy Link copies a link that opens in SwiftCloud (src/applinks.rs).
+    in-out property <bool> app-links;
+    callback app-links-toggled(bool);
     /// Up Next is looking for similar tracks.
     in property <bool> finding-similar;
 

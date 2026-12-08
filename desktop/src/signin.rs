@@ -67,7 +67,7 @@ fn classify(line: &str) -> Message {
     let line = line.trim();
     if line == ACTIVATE {
         Message::Activate
-    } else if is_callback(line) {
+    } else if is_callback(line) || crate::applinks::is_open_link(line) {
         Message::Callback(line.to_string())
     } else {
         Message::Unknown
@@ -185,8 +185,8 @@ mod sock {
 
     /// Hand `url` to the running window.
     pub fn forward(url: &str) -> Result<(), String> {
-        if !is_callback(url) {
-            return Err("not a swiftcloud://oauth/callback link".into());
+        if !is_callback(url) && !crate::applinks::is_open_link(url) {
+            return Err("not a swiftcloud://oauth/callback or swiftcloud://open link".into());
         }
         send(url)
     }
@@ -303,8 +303,8 @@ mod tcp {
     }
 
     pub fn forward(url: &str) -> Result<(), String> {
-        if !is_callback(url) {
-            return Err("not a swiftcloud://oauth/callback link".into());
+        if !is_callback(url) && !crate::applinks::is_open_link(url) {
+            return Err("not a swiftcloud://oauth/callback or swiftcloud://open link".into());
         }
         send(url)
     }

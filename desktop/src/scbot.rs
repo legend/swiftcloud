@@ -40,7 +40,7 @@ pub struct Run {
 }
 
 impl Run {
-    fn may_share(self) -> bool {
+    pub fn may_share(self) -> bool {
         self.own_library && self.saves && !(self.parity || self.staged || self.null_audio || self.mock)
     }
 }
