@@ -32,12 +32,21 @@
   <p id="what"></p>
   <a class="button" id="open" href="#">Open in SwiftCloud</a>
   <a class="button" id="web" href="https://soundcloud.com/">Listen on SoundCloud</a>
+  <p class="small" id="later" hidden></p>
   <p class="small">Don't have SwiftCloud? <a href="https://github.com/legend/swiftcloud/releases/latest">Get it for Mac, Windows and Linux</a>.</p>
 </main>
 <script>
   // The soundcloud.com path rides in the fragment (#artist/track), which the browser never
   // sends to a server. The app is handed swiftcloud://open?url=…; the browser asks first.
+  //
+  // A page can't tell whether an app is installed, so: a browser that has opened SwiftCloud
+  // from here before (remembered) only tries the app. Any other tries it and goes on to
+  // SoundCloud after a few seconds, unless the visitor does anything on the page or the app
+  // takes the focus (it opened). Leaving early would dismiss Chrome's "Open SwiftCloud?" prompt,
+  // hence the wait; answering the prompt with the app there takes the focus and stays here.
   (function () {
+    var WAIT = 5;
+    var KEY = "swiftcloud.hasApp";
     var raw = location.hash.slice(1);
     var path = "";
     try { path = decodeURIComponent(raw); } catch (e) { path = ""; }
@@ -51,9 +60,49 @@
     }
     var web = "https://soundcloud.com/" + path.split("/").map(encodeURIComponent).join("/");
     var app = "swiftcloud://open?url=" + encodeURIComponent(web);
+    var open = document.getElementById("open");
+    var later = document.getElementById("later");
     document.getElementById("what").textContent = "soundcloud.com/" + path;
-    document.getElementById("open").href = app;
+    open.href = app;
     document.getElementById("web").href = web;
+
+    function remember() { try { localStorage.setItem(KEY, "1"); } catch (e) {} }
+    var known = false;
+    try { known = localStorage.getItem(KEY) === "1"; } catch (e) {}
+    open.addEventListener("click", remember);
+
+    var timer = null, started = Date.now();
+    function stop() {
+      if (timer === null) return;
+      clearInterval(timer); timer = null;
+      later.hidden = true;
+    }
+    if (!known) {
+      var left = WAIT;
+      var tell = function () { later.textContent = "Going to SoundCloud in " + left + " s…"; };
+      tell(); later.hidden = false;
+      timer = setInterval(function () {
+        left -= 1;
+        if (left > 0) { tell(); return; }
+        stop();
+        location.replace(web);
+      }, 1000);
+      ["pointerdown", "keydown", "wheel", "touchstart"].forEach(function (e) {
+        addEventListener(e, stop, { once: true, passive: true });
+      });
+    }
+    // The app opening takes the focus from the browser: soon after the try, that's the app.
+    // Only from a page that had the focus and was showing (one opened in the background
+    // loses nothing when it's left).
+    var watching = document.hasFocus() && !document.hidden;
+    function away() {
+      if (!watching) return;
+      watching = false;
+      if (Date.now() - started < 4000) remember();
+      stop();
+    }
+    addEventListener("blur", away);
+    document.addEventListener("visibilitychange", function () { if (document.hidden) away(); });
     location.href = app;
   })();
 </script>
