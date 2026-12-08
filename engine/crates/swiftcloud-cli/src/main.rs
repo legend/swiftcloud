@@ -175,6 +175,10 @@ fn main() -> ExitCode {
             None => Err("expected a folder for the fake browser profiles".to_string()),
         },
         "db-summary" => db_cmds::summary(args.get(1).map(std::path::PathBuf::from)),
+        "scrobble-meta" => match args.get(1) {
+            Some(p) => db_cmds::scrobble_meta(std::path::Path::new(p)),
+            None => Err("usage: scrobble-meta <tracks.json>".into()),
+        },
         "db-fake" => match args.get(1).filter(|a| !a.starts_with("--")) {
             Some(p) => {
                 let art = flag(&args, "--art");

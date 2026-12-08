@@ -69,6 +69,7 @@ pub mod player;
 pub mod playlist_parts;
 pub mod profile_edit;
 pub mod remux;
+pub mod scrobble_meta;
 pub mod session;
 pub mod shuffle;
 pub mod source;
