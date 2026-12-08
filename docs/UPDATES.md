@@ -100,6 +100,7 @@ GitHub secrets of the repository (Settings › Secrets and variables › Actions
 | `MACOS_SIGN_IDENTITY` | `Developer ID Application: Your Name (TEAMID)` | macOS signing |
 | `NOTARY_KEY` (base64 `.p8`), `NOTARY_KEY_ID`, `NOTARY_ISSUER` | an App Store Connect API key (Users and Access › Integrations) | notarization |
 | `WINDOWS_SIGN_CMD` | a signtool command line without the file name (below) | Windows signing |
+| `SWIFTCLOUD_LASTFM_KEY`, `SWIFTCLOUD_LASTFM_SECRET` | the app's Last.fm API account (last.fm/api/account/create), built into every platform's build | Last.fm scrobbling |
 
 Without the platform secrets the release still builds, unsigned. Updates still work: the
 update key protects them. But users will see Gatekeeper and SmartScreen warnings on the first

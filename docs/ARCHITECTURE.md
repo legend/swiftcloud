@@ -29,6 +29,9 @@ test and stay safe is in [`AGENTS.md`](../AGENTS.md); API shapes in [`ENDPOINTS.
   `Files/<id>/audio.*`), `download_folders.rs` (browsable `Liked Tracks/` and `Playlists/` links:
   symlinks, hard links on Windows), `local_tracks.rs`/`local.rs`, `stream_cache.rs`,
   `waveform.rs` (SoundCloud's, else computed from the audio).
+- **Scrobbling**: `scrobble_meta.rs` (artist and title out of a SoundCloud upload: reuploader
+  channels, `[LEAK]`, `(prod. …)`, `(slowed + reverb)`), `musicbrainz.rs` (ws/2 recording
+  lookups, cached), `lastfm.rs` (track.scrobble / updateNowPlaying, the play tracker, a queue).
 - **Updates**: `update/` (the signed manifest, downloads pinned by SHA-256, and per platform how
   a new version replaces the install: `install.rs`). See [`UPDATES.md`](UPDATES.md).
 
@@ -42,6 +45,9 @@ test and stay safe is in [`AGENTS.md`](../AGENTS.md); API shapes in [`ENDPOINTS.
 - Platform: `macos.rs` (window, toolbar), `materials.rs` (NSVisualEffectViews behind the scene),
   `macos_media.rs`/`smtc.rs`/`mpris.rs` (media keys and Now Playing), `accent.rs` (system accent),
   `airplay.rs`, `dockmenu.rs`, `url_scheme.rs`.
+- `lastfm.rs` (Settings › Playback › Last.fm, the player's states to the engine's scrobbler),
+  `applinks.rs` (`swiftcloud://open?url=…` links, and Copy Link's links through the page in
+  `site/open/`, on GitHub Pages).
 - `updater.rs`: when a release build looks for updates, the ready/available capsule, and the
   swap when the app quits.
 - `ui/`: Slint. `design/generated/theme.slint` (from `design/tokens.json`) holds the design
