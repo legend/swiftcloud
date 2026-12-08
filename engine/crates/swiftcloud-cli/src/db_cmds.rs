@@ -2,6 +2,8 @@
 //!
 //!   db-summary [path]   row counts, library counts and how the JSON rows decode
 //!   db-fake <path> [--art DIR] [--media-base URL]   a new database holding the fake library (fake.rs)
+//!   scrobble-meta <tracks.json>   how each `{title, user}` would be scrobbled (prints them: keep
+//!                 the file and the output out of the repository)
 //!
 //! The database is `path`, else `SWIFTCLOUD_DB`, else the app's default location. It
 //! is opened read-only on a scratch copy (with `SWIFTCLOUD_DB_INPLACE=1`: read-only in
@@ -218,6 +220,38 @@ pub fn fake(path: &Path, art: Option<&Path>, media: Option<&str>) -> Result<(), 
     if art_count > 0 {
         println!("  artwork files        {art_count:>6}");
     }
+    Ok(())
+}
+
+/// `scrobble-meta`: every `{title, user}` of a JSON array, read as Last.fm would get it. An
+/// uploader of two or more of the tracks counts as a known artist, as the app's library does.
+pub fn scrobble_meta(path: &Path) -> Result<(), String> {
+    use std::collections::HashMap;
+    use swiftcloud_core::scrobble_meta;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let rows: Vec<serde_json::Value> = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let field = |v: &serde_json::Value, k: &str| v[k].as_str().unwrap_or_default().to_string();
+    let mut uploads: HashMap<String, usize> = HashMap::new();
+    for r in &rows {
+        *uploads.entry(swiftcloud_core::unicode::fold(&field(r, "user"))).or_default() += 1;
+    }
+    let known = |name: &str| uploads.get(&swiftcloud_core::unicode::fold(name)).is_some_and(|&n| n >= 2);
+    let (mut told, mut skipped) = (0, 0);
+    for r in &rows {
+        let (title, user) = (field(r, "title"), field(r, "user"));
+        match scrobble_meta::parse(&title, &user, &known) {
+            Some(s) => {
+                told += 1;
+                let flip = if s.swapped { " (swapped)" } else { "" };
+                println!("{title}\t{user}\t=> {} — {}{flip}", s.artist, s.scrobble_title());
+            }
+            None => {
+                skipped += 1;
+                println!("{title}\t{user}\t=> (not scrobbled)");
+            }
+        }
+    }
+    eprintln!("{told} scrobbled, {skipped} not");
     Ok(())
 }
 
