@@ -1,0 +1,6 @@
+{
+  "name": "listen-sc",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test test/" }
+}

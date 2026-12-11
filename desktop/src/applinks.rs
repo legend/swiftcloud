@@ -2,11 +2,12 @@
 //!
 //! A plain soundcloud.com link always opens SoundCloud's site: browsers never ask an app
 //! about https links. So SwiftCloud hands out its own (Settings › Playback › Links, for Copy
-//! Link): `PAGE#artist/track`, a static page (`site/open/` in the repository, on GitHub
-//! Pages) that hands the browser `swiftcloud://open?url=https%3A%2F%2Fsoundcloud.com%2F…`,
+//! Link): `listen.sc/artist/track` for `soundcloud.com/artist/track`, a page (the Worker in
+//! `listen/`) that hands the browser `swiftcloud://open?url=https%3A%2F%2Fsoundcloud.com%2F…`,
 //! which the browser offers to open in the app, and goes on to soundcloud.com for anyone
-//! without it. The soundcloud.com path rides in the fragment, which browsers never send to a
-//! server.
+//! without it. It also gives chat apps the track's title and artwork, so the link previews
+//! like SoundCloud's own. 1.5.0 handed out `LEGACY_PAGE#artist/track` (GitHub Pages), which
+//! now forwards to listen.sc.
 //!
 //! The `swiftcloud://open` link reaches the app the way the sign-in callback does: on the Mac
 //! as an Apple event (`url_scheme.rs`), elsewhere as the launch argument, passed to the
@@ -17,11 +18,14 @@
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-/// The page that hands a link to the app (`site/open/index.html`).
-pub const PAGE: &str = "https://legend.github.io/swiftcloud/open/";
+/// The share links' site (`listen/`): `SHARE_SITE` + the soundcloud.com path.
+pub const SHARE_SITE: &str = "https://listen.sc/";
+const SHARE_HOST: &str = "listen.sc";
+/// 1.5.0's share page (`site/open/`): `LEGACY_PAGE#` + the soundcloud.com path.
+const LEGACY_PAGE: &str = "https://legend.github.io/swiftcloud/open/";
 pub const SCHEME_OPEN: &str = "swiftcloud://open";
 
-/// Copy Link hands out `PAGE` links (Settings › Playback › Links).
+/// Copy Link hands out share links (Settings › Playback › Links).
 static SHARE: AtomicBool = AtomicBool::new(false);
 
 pub fn set_sharing(on: bool) {
@@ -37,14 +41,41 @@ pub fn copied(soundcloud_url: &str) -> String {
     }
 }
 
-/// `PAGE#path` for a soundcloud.com address (its query, tracking mostly, left out).
+/// `listen.sc/path` for a soundcloud.com address (its query, tracking mostly, left out).
+/// Only soundcloud.com itself: m.soundcloud.com's paths are the same, on.soundcloud.com's
+/// short links aren't.
 pub fn share_url(soundcloud_url: &str) -> Option<String> {
     let u = url::Url::parse(soundcloud_url).ok()?;
-    if u.scheme() != "https" || !is_soundcloud(u.host_str()?) {
+    let host = u.host_str()?.to_ascii_lowercase();
+    if u.scheme() != "https"
+        || !(host == "soundcloud.com" || host == "www.soundcloud.com" || host == "m.soundcloud.com")
+    {
         return None;
     }
     let path = u.path().trim_matches('/');
-    (!path.is_empty()).then(|| format!("{PAGE}#{path}"))
+    (!path.is_empty()).then(|| format!("{SHARE_SITE}{path}"))
+}
+
+/// The soundcloud.com address a share link (listen.sc, or 1.5.0's page) stands for, pasted
+/// with or without its scheme.
+pub fn from_share_link(text: &str) -> Option<String> {
+    let t = text.trim();
+    let with_scheme = if t.contains("://") { t.to_string() } else { format!("https://{t}") };
+    let u = url::Url::parse(&with_scheme).ok()?;
+    if !matches!(u.scheme(), "https" | "http") {
+        return None;
+    }
+    let path = if u.host_str()?.eq_ignore_ascii_case(SHARE_HOST) {
+        u.path().trim_matches('/').to_string()
+    } else if u.as_str().split('#').next() == Some(LEGACY_PAGE) {
+        u.fragment()?.trim_matches('/').to_string()
+    } else {
+        return None;
+    };
+    let ok = !path.is_empty()
+        && !path.contains("..")
+        && path.chars().all(|c| c.is_ascii_alphanumeric() || "._~-/%".contains(c));
+    ok.then(|| format!("https://soundcloud.com/{path}"))
 }
 
 fn is_soundcloud(host: &str) -> bool {
@@ -110,16 +141,41 @@ mod tests {
     fn share_links_carry_the_path_in_the_fragment() {
         assert_eq!(
             share_url("https://soundcloud.com/some-artist/glass-heart?utm_source=x").as_deref(),
-            Some("https://legend.github.io/swiftcloud/open/#some-artist/glass-heart")
+            Some("https://listen.sc/some-artist/glass-heart")
         );
         assert_eq!(
             share_url("https://soundcloud.com/someone/sets/mix/s-AbC123").as_deref(),
-            Some("https://legend.github.io/swiftcloud/open/#someone/sets/mix/s-AbC123"),
+            Some("https://listen.sc/someone/sets/mix/s-AbC123"),
             "a private link keeps its secret, or it wouldn't open"
         );
         assert_eq!(share_url("https://example.com/a/b"), None);
         assert_eq!(share_url("http://soundcloud.com/a/b"), None);
         assert_eq!(share_url("https://soundcloud.com/"), None);
+        assert_eq!(share_url("https://on.soundcloud.com/AbCd1"), None, "a short link's path isn't one");
+        assert_eq!(share_url("https://m.soundcloud.com/a/b").as_deref(), Some("https://listen.sc/a/b"));
+    }
+
+    #[test]
+    fn share_links_stand_for_soundcloud_addresses() {
+        for (link, sc) in [
+            ("https://listen.sc/a/b", "https://soundcloud.com/a/b"),
+            ("listen.sc/a/sets/mix/s-AbC123/", "https://soundcloud.com/a/sets/mix/s-AbC123"),
+            ("https://LISTEN.sc/a/b?si=x", "https://soundcloud.com/a/b"),
+            ("https://legend.github.io/swiftcloud/open/#a/b", "https://soundcloud.com/a/b"),
+        ] {
+            assert_eq!(from_share_link(link).as_deref(), Some(sc), "{link}");
+        }
+        for bad in [
+            "https://listen.sc/",
+            "https://listen.sc/a/%2e%2e/b/..",
+            "https://listen.sc.evil.example/a/b",
+            "https://evil.example/listen.sc/a",
+            "https://legend.github.io/swiftcloud/open/",
+            "https://legend.github.io/other/#a/b",
+            "javascript:listen.sc/a",
+        ] {
+            assert_eq!(from_share_link(bad), None, "{bad}");
+        }
     }
 
     #[test]
@@ -128,7 +184,7 @@ mod tests {
         set_sharing(false);
         assert_eq!(copied(sc), sc);
         set_sharing(true);
-        assert_eq!(copied(sc), "https://legend.github.io/swiftcloud/open/#a/b");
+        assert_eq!(copied(sc), "https://listen.sc/a/b");
         assert_eq!(copied("https://example.com/x"), "https://example.com/x");
         set_sharing(false);
     }

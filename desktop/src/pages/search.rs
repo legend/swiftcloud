@@ -69,11 +69,15 @@ pub(super) fn skip(remote: &mut super::feed::RemotePages, query: &str, scope: us
 }
 
 /// A soundcloud.com link: the URL to resolve (SearchView.run: a URL whose host ends in
-/// soundcloud.com; a pasted "soundcloud.com/…" without the scheme counts too).
+/// soundcloud.com; a pasted "soundcloud.com/…" without the scheme counts too). SwiftCloud's
+/// own share links (listen.sc) stand for theirs.
 pub fn link(query: &str) -> Option<String> {
     let q = query.trim();
     if q.is_empty() || q.contains(char::is_whitespace) {
         return None;
+    }
+    if let Some(sc) = crate::applinks::from_share_link(q) {
+        return Some(sc);
     }
     let rest = ["https://", "http://"].iter().find_map(|p| q.strip_prefix(p)).unwrap_or(q);
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -279,6 +283,13 @@ mod tests {
         }
         // Pasted without the scheme: resolved with one.
         assert_eq!(link("soundcloud.com/artist/track").as_deref(), Some("https://soundcloud.com/artist/track"));
+        // SwiftCloud's share links, new and old.
+        assert_eq!(link("https://listen.sc/artist/track").as_deref(), Some("https://soundcloud.com/artist/track"));
+        assert_eq!(link("listen.sc/artist/track").as_deref(), Some("https://soundcloud.com/artist/track"));
+        assert_eq!(
+            link("https://legend.github.io/swiftcloud/open/#artist/sets/mix").as_deref(),
+            Some("https://soundcloud.com/artist/sets/mix")
+        );
     }
 
     #[test]
