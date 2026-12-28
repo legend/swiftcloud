@@ -21,6 +21,7 @@ from here.
 | `desktop/ui` | Slint UI: `app.slint` root, `pages/`, shared components (`glass`, `track-row`, `player-bar`, `sidebar`, `overlays`…) |
 | `desktop/packaging` | macOS bundle (`bundle.sh`, `Info.plist`), Linux, Windows installer |
 | `desktop/vendor` | Three vendored crates (Slint 1.18.1 + softbuffer) with small patches (`swiftcloud-slint.patch`) |
+| `listen/` | listen.sc: the homepage (`home/`) and share links, a Node server on the user's VPS (`deploy/README.md`) |
 | `design/` | `tokens.json` (design values) → `gen.py` → `generated/theme.slint`; `icons.json` (SF Symbol → Lucide map: the Lucide SVG is a missing render's stand-in), measurements of the classic app |
 | `scripts/` | `real-copy.sh`, Linux/Windows packaging, `tools/` (window id, Now Playing probe, AX dump, SF Symbol export) |
 | `tools/` | `clearaudio/`: reference relay for premium-delivery tracks — the engine standardizes them in-process (`swiftcloud-core/src/clearaudio.rs`); the profile is `tools/clearaudio/pywv/profile.bin` |
