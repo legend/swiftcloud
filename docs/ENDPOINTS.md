@@ -170,7 +170,7 @@ answers (`now_playing.rs`, `desktop/src/scbot.rs`; Settings › Playback, `pref.
 
 ## Share links (listen.sc)
 `https://listen.sc/<soundcloud path>` stands for `https://soundcloud.com/<soundcloud path>`
-(Copy Link, with Settings › Playback › Links on). The Worker in `listen/` (Cloudflare, `cf deploy`)
+(Copy Link, with Settings › Playback › Links on). The Worker in `listen/` (Cloudflare, `npx cf deploy`)
 answers with a page that hands the browser `swiftcloud://open?url=<https soundcloud.com address>`
 (the app opens only https addresses on SoundCloud's hosts, as if pasted into Search) and goes on
 to soundcloud.com for anyone without the app, plus preview tags for chat apps from SoundCloud's
