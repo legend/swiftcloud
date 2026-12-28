@@ -618,7 +618,7 @@ impl OfflineManager {
                 return None;
             }
             let rate = (last.1 - first.1) / dt;
-            (rate > 0.000_05).then(|| (1.0 - last.1) / rate)
+            (rate > 0.000_05).then_some((1.0 - last.1) / rate)
         })
     }
 
