@@ -472,6 +472,20 @@ fn the_bot_asks_and_the_app_answers_and_says_nothing_else() {
     assert_eq!(bot.ask(43)["id"], 43);
 }
 
+/// The time allowed for opening the connection isn't the time a question may take to come.
+#[test]
+fn the_connection_outlasts_a_silence_longer_than_its_opening_may_take() {
+    let bot = Bot::start(&[101]);
+    let r = bot.reporter(&Stub::of(77, "SECRET"));
+    r.publish(playing(7, 0));
+    bot.opened();
+    settled();
+    assert_eq!(bot.ask(1)["result"]["trackId"], 7);
+    assert!(bot.seen.recv_timeout(TIMEOUT + s(1.5)).is_err(), "still there, with nothing said");
+    r.publish(playing(8, 0));
+    assert_eq!(bot.ask(2)["result"]["trackId"], 8);
+}
+
 #[test]
 fn an_unlinked_account_is_left_alone() {
     let bot = Bot::start(&[403, 101]);

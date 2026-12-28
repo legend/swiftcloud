@@ -601,6 +601,9 @@ fn settle(s: &mut Inbox, why: Refusal) {
         Refusal::Failed { status } if s.policy.failures() == 1 => {
             crate::diag!("[scbot] no connection (status {status}): trying less often");
         }
+        Refusal::Lost if s.policy.failures() == 1 => {
+            crate::diag!("[scbot] the connection ended early: trying less often");
+        }
         Refusal::NotLinked => crate::diag!("[scbot] the account isn't linked to scbot"),
         Refusal::BadToken => crate::diag!("[scbot] the login was refused"),
         _ => {}
@@ -667,8 +670,24 @@ fn read(shared: &Shared, id: u64, mut socket: WebSocket<Box<dyn Stream>>) {
     }
 }
 
-trait Stream: Read + Write + Send {}
-impl<T: Read + Write + Send> Stream for T {}
+trait Stream: Read + Write + Send {
+    /// The socket it reads from, itself: its timeouts are set here, never on a clone. On
+    /// Windows a clone's timeout doesn't reach the original: the connection would still be read
+    /// with the opening's few seconds, and be given up between two questions.
+    fn tcp(&self) -> &TcpStream;
+}
+
+impl Stream for TcpStream {
+    fn tcp(&self) -> &TcpStream {
+        self
+    }
+}
+
+impl Stream for rustls::StreamOwned<rustls::ClientConnection, TcpStream> {
+    fn tcp(&self) -> &TcpStream {
+        &self.sock
+    }
+}
 
 type Connection = (WebSocket<Box<dyn Stream>>, TcpStream);
 
@@ -701,7 +720,7 @@ fn connect(url: &str, token: &str) -> Result<Connection, Refusal> {
     let config = WebSocketConfig::default().max_message_size(Some(4096)).max_frame_size(Some(4096));
     match tungstenite::client::client_with_config(request, stream, Some(config)) {
         Ok((socket, _)) => {
-            handle.set_read_timeout(Some(SILENCE)).map_err(|_| failed)?;
+            socket.get_ref().tcp().set_read_timeout(Some(SILENCE)).map_err(|_| failed)?;
             Ok((socket, handle))
         }
         Err(HandshakeError::Failure(tungstenite::Error::Http(r))) => Err(match r.status().as_u16() {
