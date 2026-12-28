@@ -6,8 +6,6 @@
 const SOUNDCLOUD = "https://soundcloud.com/";
 const OEMBED = "https://soundcloud.com/oembed";
 const ICON = "https://legend.github.io/swiftcloud/icon.png";
-const GET_IT = "https://github.com/legend/swiftcloud/releases/latest";
-const HOME = "https://github.com/legend/swiftcloud";
 /** How long an answer is kept, here and in browsers. */
 export const TTL = 6 * 3600;
 /** And a "not there" or a failure: SoundCloud may just have been busy. */
@@ -120,7 +118,7 @@ ${tags}
   <a class="button" id="open" href="${escape(`swiftcloud://open?url=${encodeURIComponent(soundcloudUrl(path))}`)}">Open in SwiftCloud</a>
   <a class="button" id="web" href="${escape(soundcloudUrl(path))}">Listen on SoundCloud</a>
   <p class="small" id="later" hidden></p>
-  <p class="small">Don't have SwiftCloud? <a href="${GET_IT}">Get it for Mac, Windows and Linux</a>.</p>
+  <p class="small">Don't have SwiftCloud? <a href="/">Get it for Mac, Windows and Linux</a>.</p>
 </main>
 <script>${SCRIPT}</script>
 </body>
@@ -199,7 +197,6 @@ const missed = { "cache-control": `public, max-age=${MISS_TTL}` };
 export async function handle(request, fetcher = fetch) {
 	const url = new URL(request.url);
 	if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405 });
-	if (url.pathname === "/") return Response.redirect(HOME, 302);
 	if (url.pathname === "/favicon.ico") return Response.redirect(ICON, 301);
 	if (url.pathname === "/robots.txt") {
 		// Every chat app may read the pages for previews; search engines are told not to list

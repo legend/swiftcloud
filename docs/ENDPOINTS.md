@@ -176,7 +176,10 @@ answers with a page that hands the browser `swiftcloud://open?url=<https soundcl
 to soundcloud.com for anyone without the app, plus preview tags for chat apps from SoundCloud's
 public oEmbed (`GET https://soundcloud.com/oembed?format=json&url=…`: title "… by <uploader>",
 `author_name`, `thumbnail_url`), and its own `/oembed?url=<listen.sc page>` for Discord's
-uploader line. Nothing is stored; answers are kept in memory for 6 h. 1.5.0 handed out
+uploader line. Nothing is stored; answers are kept in memory for 6 h. `/` is the homepage
+(`listen/home/`, files under `/_/`); `/_/download/{mac,windows,windows-arm,linux,deb}` goes to the
+latest GitHub release's file (`GET https://api.github.com/repos/legend/swiftcloud/releases/latest`,
+kept 10 min). 1.5.0 handed out
 `https://legend.github.io/swiftcloud/open/#<path>` (`site/open/`), which pasted into Search
 still opens.
 

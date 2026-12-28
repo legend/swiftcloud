@@ -1,0 +1,222 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SwiftCloud: SoundCloud, as a real app</title>
+<meta name="description" content="A fast, native SoundCloud player for Mac, Windows and Linux. Playlists past 500 tracks, offline downloads and an equalizer you can draw on.">
+<meta name="theme-color" content="#69b0fa">
+<link rel="canonical" href="https://listen.sc/">
+<link rel="icon" href="/_/icon.png">
+<meta property="og:site_name" content="SwiftCloud">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://listen.sc/">
+<meta property="og:title" content="SoundCloud, as a real app">
+<meta property="og:description" content="A fast, native player for Mac, Windows and Linux.">
+<meta property="og:image" content="https://listen.sc/_/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="/_/fonts/bagel-fat-one.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/_/fonts/onest.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/_/style.css">
+<script type="module" src="/_/app.js"></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.6v14.8c0 .9 1 1.4 1.7.9l11-7.4c.7-.4.7-1.4 0-1.8l-11-7.4C8 3.2 7 3.7 7 4.6Z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6.5 4h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm8 0h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z" fill="currentColor"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M3 6.2v11.6c0 .8.9 1.2 1.5.7L12 12.8v5c0 .8.9 1.2 1.5.7l7.2-5.8c.500-.4.5-1.1 0-1.5l-7.2-5.7c-.6-.5-1.5-.1-1.5.7v5L4.5 5.5C3.9 5 3 5.4 3 6.2Z" fill="currentColor"/></symbol>
+  <symbol id="i-shuffle" viewBox="0 0 24 24"><path d="M3 7h3.5c1.3 0 2.5.700 3.2 1.8l4.1 6.4A3.8 3.8 0 0 0 17 17h4m0 0-3-3m3 3-3 3M3 17h3.5c1.3 0 2.5-.7 3.2-1.8M21 7h-4c-1.3 0-2.5.700-3.2 1.8M21 7l-3-3m3 3-3 3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.5S3.5 15.3 3.5 9.2A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.6c0 6.1-8.5 11.3-8.5 11.3Z" fill="var(--heart,none)" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-saved" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor"/><path d="M12 7v8m0 0-3.3-3.3M12 15l3.3-3.3" fill="none" stroke="var(--panel)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1Zm8 0v5h5M10 17a1.5 1.5 0 1 1-1.5-1.5H10Zm0 0v-5l4-1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"/></symbol>
+</svg>
+
+<canvas id="sky" aria-hidden="true"></canvas>
+
+<header class="top">
+  <a class="brand" href="/"><img src="/_/icon.png" alt="" width="34" height="34"> SwiftCloud</a>
+  <nav>
+    <a class="plain" href="https://github.com/legend/swiftcloud">GitHub</a>
+    <a class="button small" href="#get">Download</a>
+  </nav>
+</header>
+
+<main>
+  <section class="stop hero" id="top" data-name="Intro" data-say="hi! grab the waveform, or just scroll">
+    <div class="words">
+      <h1>SoundCloud, as&nbsp;a real&nbsp;app.</h1>
+      <p class="lede">A fast little player for Mac, Windows and Linux. Your library lives on your computer, so every page opens right away.</p>
+      <div class="actions">
+        <a class="button" data-download href="https://github.com/legend/swiftcloud/releases/latest"><svg><use href="#i-down"/></svg><span>Download SwiftCloud</span></a>
+        <a class="plain" href="#get" data-others>All downloads</a>
+      </div>
+      <ul class="facts">
+        <li><b>&lt;100 MB</b> of memory</li>
+        <li><b>0% CPU</b> in the background</li>
+        <li><b>No</b> web view</li>
+      </ul>
+    </div>
+    <div class="show">
+      <canvas class="cloudling perched" data-cloudling aria-hidden="true"></canvas>
+      <div class="win player" id="player" aria-label="A small working SwiftCloud" role="group">
+        <div class="bar"><i></i><i></i><i></i><span>Liked Tracks</span></div>
+        <div class="side" aria-hidden="true">
+          <small>Discover</small><span>Home</span><span>Feed</span><span>Charts</span>
+          <small>Library</small><span class="on">Liked Tracks</span><span>Playlists</span><span>Albums</span><span>History</span><span>Unavailable</span>
+          <small>On this computer</small><span>Downloads</span><span>Local Files</span><span>Equalizer</span>
+        </div>
+        <div class="list">
+          <div class="head"><h2>Liked Tracks</h2><button type="button" class="pill" id="shuffle"><svg><use href="#i-shuffle"/></svg>Shuffle</button></div>
+          <ol id="songs"></ol>
+        </div>
+        <div class="deck">
+          <canvas class="art" id="deck-art" aria-hidden="true"></canvas>
+          <div class="what"><b id="deck-title"></b><span id="deck-artist"></span></div>
+          <div class="keys">
+            <button type="button" data-skip="-1" aria-label="Previous song"><svg class="back"><use href="#i-next"/></svg></button>
+            <button type="button" class="go" data-toggle aria-label="Play"><svg><use href="#i-play"/></svg></button>
+            <button type="button" data-skip="1" aria-label="Next song"><svg><use href="#i-next"/></svg></button>
+          </div>
+          <div class="scrub"><time id="deck-now">0:00</time><canvas id="deck-wave" role="slider" tabindex="0" aria-label="Position in the song" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"></canvas><time id="deck-long"></time></div>
+        </div>
+      </div>
+      <p class="note">Press play, it works. The songs are made up, by your browser, as they go.</p>
+    </div>
+  </section>
+
+  <section class="stop" id="playlists" data-name="Long playlists" data-say="…501, 502, 503">
+    <div class="words">
+      <h2>Playlists that don't stop at&nbsp;500.</h2>
+      <p>SoundCloud won't let a playlist grow past 500 tracks. SwiftCloud just keeps adding. You see one long list, and your account gets it in parts that stay in sync.</p>
+    </div>
+    <div class="show">
+      <div class="win parts">
+        <div class="bar"><i></i><i></i><i></i><span>Playlists</span></div>
+        <div class="body">
+          <div class="head"><canvas class="art big" id="parts-art" aria-hidden="true"></canvas><div><h3>hits</h3><p><output id="parts-count" for="parts-range">1,034</output> tracks</p></div></div>
+          <canvas id="parts-blocks" aria-hidden="true"></canvas>
+          <label class="range"><span>Drag to add tracks</span><input id="parts-range" type="range" min="100" max="2000" step="1" value="1034"></label>
+          <div class="behind"><h4>On your SoundCloud account</h4><ul id="parts-list" aria-live="off"></ul></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="stop flip" id="gone" data-name="Vanished tracks" data-say="hey, where did that one go?">
+    <div class="words">
+      <h2>It notices when a track disappears.</h2>
+      <p>Tracks get taken down all the time, and the website never says which. SwiftCloud writes down what it was and when it went. If you'd downloaded it, it still plays.</p>
+    </div>
+    <div class="show">
+      <div class="win gone">
+        <div class="bar"><i></i><i></i><i></i><span>Liked Tracks</span></div>
+        <div class="body">
+          <ul id="gone-list"></ul>
+          <div class="foot"><button type="button" class="pill strong" id="gone-go">Take one down</button><span id="gone-say" role="status">6 tracks, all still there</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="stop wide" id="equalizer" data-name="Equalizer" data-say="more bass. trust me">
+    <div class="words">
+      <h2>An equalizer you can draw&nbsp;on.</h2>
+      <p>Start from a preset or drag the points wherever you like. A limiter keeps loud tracks from clipping. This one is hooked up to the music on this page, so go on.</p>
+    </div>
+    <div class="show">
+      <div class="win eq">
+        <div class="bar"><i></i><i></i><i></i><span>Equalizer</span></div>
+        <div class="body">
+          <div class="head"><div class="presets" id="presets" role="group" aria-label="Presets"></div><button type="button" class="pill strong" data-toggle data-words><svg><use href="#i-play"/></svg><span>Play something</span></button></div>
+          <div class="graph" id="graph"><canvas id="spectrum" aria-hidden="true"></canvas><svg id="curve" viewBox="0 0 1000 320" preserveAspectRatio="none" aria-hidden="true"></svg><div id="points"></div></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="dusk" id="dusk" data-say="ooh, golden hour"></div>
+
+  <section class="stop" id="offline" data-name="Offline" data-say="airplane mode, headphones on">
+    <div class="words">
+      <h2>Take it all with&nbsp;you.</h2>
+      <p>Save a playlist, an album or every like in one click. They're ordinary audio files in ordinary folders, and they play with the Wi-Fi off.</p>
+    </div>
+    <div class="show pair">
+      <div class="win offline">
+        <div class="bar"><i></i><i></i><i></i><span>Liked Tracks</span></div>
+        <div class="body">
+          <div class="head"><button type="button" class="pill strong" id="save-all"><svg><use href="#i-down"/></svg><span>Download all</span></button><label class="switch"><input type="checkbox" role="switch" id="wifi" checked><span></span>Wi-Fi</label></div>
+          <ul id="save-list"></ul>
+        </div>
+      </div>
+      <div class="win folder">
+        <div class="bar"><i></i><i></i><i></i><span>Downloads / Liked Tracks</span></div>
+        <ul class="body" id="files" aria-label="Files on disk"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="stop flip" id="links" data-name="Links" data-say="send it to the group chat">
+    <div class="words">
+      <h2>Links that open in the&nbsp;app.</h2>
+      <p>Swap <code>soundcloud.com</code> for <code>listen.sc</code> in any link. It opens in SwiftCloud, or on SoundCloud for anyone who doesn't have it, and shows up properly in Discord.</p>
+      <form id="swap" novalidate>
+        <label for="swap-in">Try one of yours</label>
+        <div class="field"><input id="swap-in" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://soundcloud.com/artist/track"><button class="button small" type="submit">Swap it</button></div>
+        <p id="swap-say" role="status"></p>
+      </form>
+    </div>
+    <div class="show">
+      <div class="chat" aria-label="A group chat" role="group">
+        <div class="msg"><canvas class="face" data-face="1" aria-hidden="true"></canvas><div>
+          <b>you</b>
+          <p><a id="embed-link" href="https://listen.sc/forss/flickermood">https://listen.sc/forss/flickermood</a></p>
+          <div class="embed"><small>SwiftCloud</small><span id="embed-by">Forss</span><strong id="embed-title">Flickermood</strong><em id="embed-more">Listen in SwiftCloud</em><img id="embed-art" alt="" hidden></div>
+        </div></div>
+        <div class="msg"><img class="face" src="/_/scbot.png" alt="" width="40" height="40"><div>
+          <b>scbot</b> <span class="tag">app</span>
+          <p class="cmd">you used <span>/sc</span></p>
+          <div class="embed row"><div><small id="sc-state">Last played</small><strong id="sc-title"></strong><span id="sc-artist"></span></div><canvas class="art big" id="sc-art" aria-hidden="true"></canvas></div>
+        </div></div>
+      </div>
+      <p class="note">scbot is our Discord bot. Use /sc and it shows what SwiftCloud is playing.</p>
+    </div>
+  </section>
+
+  <section class="stop more" id="more" data-name="Everything else" data-say="there's more, too">
+    <h2>And the little things.</h2>
+    <dl>
+      <div><dt>Instant shuffle</dt><dd>Thousands of likes, and it starts right away.</dd></div>
+      <div><dt>Several accounts</dt><dd>Stay signed in to all of them. Switch in a click.</dd></div>
+      <div><dt>Your own files</dt><dd>FLAC, WAV, ALAC, MP3 and more, next to your SoundCloud tracks.</dd></div>
+      <div><dt>Last.fm</dt><dd>Scrobbles what you play, with the messy titles tidied up.</dd></div>
+      <div><dt>Bulk adding</dt><dd>Select as many tracks as you like, add them in one go.</dd></div>
+      <div><dt>Gapless playback</dt><dd>Albums sound like albums.</dd></div>
+      <div><dt>Media keys</dt><dd>They work, along with your system's Now Playing.</dd></div>
+      <div><dt>Quiet updates</dt><dd>It keeps itself current and asks before restarting.</dd></div>
+    </dl>
+  </section>
+
+  <section class="stop get" id="get" data-name="Download" data-say="zzz">
+    <h2>Get SwiftCloud.</h2>
+    <div class="doors">
+      <a class="button" data-os="mac" href="/_/download/mac"><b>Mac</b><small>Apple Silicon and Intel</small></a>
+      <a class="button" data-os="windows" href="/_/download/windows"><b>Windows</b><small>64-bit installer</small></a>
+      <a class="button" data-os="linux" href="/_/download/linux"><b>Linux</b><small>AppImage</small></a>
+    </div>
+    <p class="also">Also for <a href="/_/download/windows-arm">Windows on ARM</a>, <a href="/_/download/deb">Debian and Ubuntu</a> and <a href="https://github.com/legend/swiftcloud/releases/latest">everything else</a>.</p>
+    <div class="nap"><canvas class="cloudling" data-cloudling="asleep" aria-hidden="true"></canvas><span class="z" aria-hidden="true"><i>z</i><i>z</i><i>z</i></span></div>
+    <footer><a href="https://github.com/legend/swiftcloud">Source on GitHub</a><span>Made by <a href="https://github.com/legend">legend</a>. Not affiliated with SoundCloud.</span></footer>
+  </section>
+</main>
+
+<div class="dock" id="dock">
+  <button type="button" class="sound" data-toggle aria-label="Play"><svg><use href="#i-play"/></svg></button>
+  <div class="where" aria-hidden="true"><b id="where"></b><span id="where-song"></span></div>
+  <nav class="track" id="track" aria-label="On this page"><canvas id="wave" aria-hidden="true"></canvas><div class="rider" id="rider" aria-hidden="true"><span class="bubble" id="bubble"></span><canvas class="cloudling" data-cloudling></canvas></div></nav>
+</div>
+</body>
+</html>

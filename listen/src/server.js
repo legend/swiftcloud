@@ -2,10 +2,11 @@
 import { createServer } from "node:http";
 import { pathToFileURL } from "node:url";
 
+import { homepage } from "./home.js";
 import { handle, MISS_TTL, TTL } from "./index.js";
 
 const ORIGIN = "https://listen.sc";
-const PORT = 8741;
+const PORT = Number(process.env.PORT) || 8741;
 /** Addresses remembered, and looked up at SoundCloud at the same time. */
 const KEEP = 5000;
 const AT_ONCE = 16;
@@ -42,12 +43,14 @@ export function remembering(fetcher = fetch, now = Date.now) {
 	};
 }
 
-export function serve(fetcher = remembering()) {
+export function serve(fetcher = remembering(), home = homepage()) {
 	return createServer(async (req, res) => {
 		try {
 			// The address is ours whatever the Host header says.
 			const path = req.url.startsWith("/") ? req.url : "/";
-			const r = await handle(new Request(ORIGIN + path, { method: req.method }), fetcher);
+			const request = new Request(ORIGIN + path, { method: req.method });
+			const reads = req.method === "GET" || req.method === "HEAD";
+			const r = (reads && (await home(new URL(request.url)))) || (await handle(request, fetcher));
 			const body = Buffer.from(await r.arrayBuffer());
 			res.writeHead(r.status, { ...Object.fromEntries(r.headers), "content-length": body.length });
 			res.end(req.method === "HEAD" ? undefined : body);

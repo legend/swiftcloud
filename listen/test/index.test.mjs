@@ -62,7 +62,6 @@ test("a gone or private track still opens, with a plain card", async () => {
 });
 
 test("the rest", async () => {
-	assert.equal((await get("/", fake(200, oembed))).status, 302);
 	assert.equal((await get("/a/<b>", fake(200, oembed))).status, 404);
 	assert.match(await (await get("/robots.txt", fake(200, oembed))).text(), /^User-agent: \*\nAllow: \/\n$/);
 	assert.equal((await handle(new Request(`${ORIGIN}/a/b`, { method: "POST" }), fake(200, oembed))).status, 405);
