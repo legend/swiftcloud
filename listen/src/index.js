@@ -10,6 +10,8 @@ const GET_IT = "https://github.com/legend/swiftcloud/releases/latest";
 const HOME = "https://github.com/legend/swiftcloud";
 /** How long an answer is kept, at Cloudflare and in browsers. */
 const TTL = 6 * 3600;
+/** And a "not there" or a failure: SoundCloud may just have been busy. */
+const MISS_TTL = 60;
 
 /** The soundcloud.com path a listen.sc path stands for, or null. The same rule as the page's. */
 export function soundcloudPath(pathname) {
@@ -33,7 +35,9 @@ export async function describe(path, fetcher = fetch) {
 	const url = `${OEMBED}?format=json&url=${encodeURIComponent(soundcloudUrl(path))}`;
 	let r;
 	try {
-		r = await fetcher(url, { cf: { cacheTtl: TTL, cacheEverything: true } });
+		r = await fetcher(url, {
+			cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": TTL, "404": MISS_TTL, "400-403": -1, "405-599": -1 } },
+		});
 	} catch {
 		return null;
 	}
@@ -192,6 +196,7 @@ function notFound() {
 }
 
 const cached = { "cache-control": `public, max-age=${TTL}` };
+const missed = { "cache-control": `public, max-age=${MISS_TTL}` };
 
 export async function handle(request, fetcher = fetch) {
 	const url = new URL(request.url);
@@ -199,8 +204,9 @@ export async function handle(request, fetcher = fetch) {
 	if (url.pathname === "/") return Response.redirect(HOME, 302);
 	if (url.pathname === "/favicon.ico") return Response.redirect(ICON, 301);
 	if (url.pathname === "/robots.txt") {
-		// Chat apps read the pages for previews; search engines shouldn't list them.
-		return new Response("User-agent: *\nDisallow: /\n\nUser-agent: Discordbot\nAllow: /\n", {
+		// Every chat app may read the pages for previews; search engines are told not to list
+		// them by the pages themselves (noindex).
+		return new Response("User-agent: *\nAllow: /\n", {
 			headers: { "content-type": "text/plain", ...cached },
 		});
 	}
@@ -237,7 +243,7 @@ export async function handle(request, fetcher = fetch) {
 			"content-type": "text/html; charset=utf-8",
 			"referrer-policy": "no-referrer",
 			"x-content-type-options": "nosniff",
-			...cached,
+			...(meta ? cached : missed),
 		},
 	});
 }

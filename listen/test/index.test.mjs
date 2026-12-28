@@ -54,6 +54,7 @@ test("Discord's oEmbed: the uploader line and SwiftCloud as the site", async () 
 test("a gone or private track still opens, with a plain card", async () => {
 	const r = await get("/someone/deleted", fake(404, {}));
 	assert.equal(r.status, 200);
+	assert.equal(r.headers.get("cache-control"), "public, max-age=60", "asked again soon");
 	const html = await r.text();
 	assert.ok(html.includes('content="Open in SwiftCloud"'));
 	assert.ok(html.includes('<meta name="twitter:card" content="summary">'));
@@ -63,7 +64,7 @@ test("a gone or private track still opens, with a plain card", async () => {
 test("the rest", async () => {
 	assert.equal((await get("/", fake(200, oembed))).status, 302);
 	assert.equal((await get("/a/<b>", fake(200, oembed))).status, 404);
-	assert.match(await (await get("/robots.txt", fake(200, oembed))).text(), /Discordbot\nAllow/);
+	assert.match(await (await get("/robots.txt", fake(200, oembed))).text(), /^User-agent: \*\nAllow: \/\n$/);
 	assert.equal((await handle(new Request(`${ORIGIN}/a/b`, { method: "POST" }), fake(200, oembed))).status, 405);
 });
 
