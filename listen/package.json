@@ -3,11 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "start": "node src/server.js",
     "test": "node --test test/"
-  },
-  "devDependencies": {
-    "@cloudflare/vite-plugin": "^2.2.3",
-    "cf": "^1.4.0",
-    "vite": "^8.4.6"
   }
 }

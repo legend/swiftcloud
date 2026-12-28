@@ -8,10 +8,10 @@ const OEMBED = "https://soundcloud.com/oembed";
 const ICON = "https://legend.github.io/swiftcloud/icon.png";
 const GET_IT = "https://github.com/legend/swiftcloud/releases/latest";
 const HOME = "https://github.com/legend/swiftcloud";
-/** How long an answer is kept, at Cloudflare and in browsers. */
-const TTL = 6 * 3600;
+/** How long an answer is kept, here and in browsers. */
+export const TTL = 6 * 3600;
 /** And a "not there" or a failure: SoundCloud may just have been busy. */
-const MISS_TTL = 60;
+export const MISS_TTL = 60;
 
 /** The soundcloud.com path a listen.sc path stands for, or null. The same rule as the page's. */
 export function soundcloudPath(pathname) {
@@ -35,9 +35,7 @@ export async function describe(path, fetcher = fetch) {
 	const url = `${OEMBED}?format=json&url=${encodeURIComponent(soundcloudUrl(path))}`;
 	let r;
 	try {
-		r = await fetcher(url, {
-			cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": TTL, "404": MISS_TTL, "400-403": -1, "405-599": -1 } },
-		});
+		r = await fetcher(url);
 	} catch {
 		return null;
 	}
@@ -247,9 +245,3 @@ export async function handle(request, fetcher = fetch) {
 		},
 	});
 }
-
-export default {
-	fetch(request) {
-		return handle(request);
-	},
-};

@@ -170,13 +170,13 @@ answers (`now_playing.rs`, `desktop/src/scbot.rs`; Settings › Playback, `pref.
 
 ## Share links (listen.sc)
 `https://listen.sc/<soundcloud path>` stands for `https://soundcloud.com/<soundcloud path>`
-(Copy Link, with Settings › Playback › Links on). The Worker in `listen/` (Cloudflare, `npx cf deploy`)
+(Copy Link, with Settings › Playback › Links on). The small Node server in `listen/` (`listen/deploy/`)
 answers with a page that hands the browser `swiftcloud://open?url=<https soundcloud.com address>`
 (the app opens only https addresses on SoundCloud's hosts, as if pasted into Search) and goes on
 to soundcloud.com for anyone without the app, plus preview tags for chat apps from SoundCloud's
 public oEmbed (`GET https://soundcloud.com/oembed?format=json&url=…`: title "… by <uploader>",
 `author_name`, `thumbnail_url`), and its own `/oembed?url=<listen.sc page>` for Discord's
-uploader line. Nothing is stored; answers are cached 6 h. 1.5.0 handed out
+uploader line. Nothing is stored; answers are kept in memory for 6 h. 1.5.0 handed out
 `https://legend.github.io/swiftcloud/open/#<path>` (`site/open/`), which pasted into Search
 still opens.
 

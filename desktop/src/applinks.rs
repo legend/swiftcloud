@@ -2,7 +2,7 @@
 //!
 //! A plain soundcloud.com link always opens SoundCloud's site: browsers never ask an app
 //! about https links. So SwiftCloud hands out its own (Settings › Playback › Links, for Copy
-//! Link): `listen.sc/artist/track` for `soundcloud.com/artist/track`, a page (the Worker in
+//! Link): `listen.sc/artist/track` for `soundcloud.com/artist/track`, a page (the server in
 //! `listen/`) that hands the browser `swiftcloud://open?url=https%3A%2F%2Fsoundcloud.com%2F…`,
 //! which the browser offers to open in the app, and goes on to soundcloud.com for anyone
 //! without it. It also gives chat apps the track's title and artwork, so the link previews

@@ -1,0 +1,31 @@
+# /etc/systemd/system/listen-sc.service
+[Unit]
+Description=listen.sc, SwiftCloud's share links
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=/usr/bin/node --max-old-space-size=64 /opt/listen-sc/src/server.js
+DynamicUser=yes
+Restart=always
+RestartSec=3
+# Sandbox: a loopback listener and outbound HTTPS, nothing writable. (No
+# MemoryDenyWriteExecute: V8 compiles at run time.)
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+MemoryMax=192M
+TasksMax=64
+
+[Install]
+WantedBy=multi-user.target
