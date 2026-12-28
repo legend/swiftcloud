@@ -13,7 +13,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use slint::ComponentHandle;
-use swiftcloud_core::now_playing::{self, Metadata, Reporter, Snapshot, State};
+use swiftcloud_core::now_playing::{self, Link, Metadata, Reporter, Snapshot, State};
 
 use crate::media::{MediaSession, MediaState, MediaStatus, MediaTrack};
 use crate::prefs::Prefs;
@@ -91,7 +91,16 @@ impl Scbot {
         let reporter = services.filter(|_| run.may_share()).and_then(|s| {
             let login = s.official();
             let url = now_playing::endpoint(login.broker())?;
-            Some(Rc::new(Reporter::start(url, login, prefs.scbot_share())))
+            let weak = ui.as_weak();
+            let on_link = move |link| {
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        show(&ui, link);
+                    }
+                });
+            };
+            Some(Rc::new(Reporter::start(url, login, prefs.scbot_share(), on_link)))
         });
         let g = ui.global::<crate::Pages>();
         g.set_scbot_share(prefs.scbot_share());
@@ -128,6 +137,35 @@ impl Scbot {
 thread_local! {
     /// The app's one, for the Add to Discord actions.
     static ACTIVE: RefCell<Weak<Reporter>> = const { RefCell::new(Weak::new()) };
+}
+
+/// The card's line on the link, and whether something is to be done about it.
+fn link_line(link: Link) -> (&'static str, bool) {
+    match link {
+        Link::Unknown => ("", false),
+        Link::Linked => ("Connected to scbot.", false),
+        Link::NotLinked => (
+            "The SoundCloud account signed in here isn't connected to scbot. Use /connect on Discord and pick this account; SwiftCloud notices by itself.",
+            true,
+        ),
+        Link::NoLogin => ("scbot can't recognise you until you connect SwiftCloud to your SoundCloud account.", true),
+        Link::Unreachable => ("scbot can't be reached right now. SwiftCloud keeps trying while something plays.", true),
+    }
+}
+
+fn show(ui: &crate::AppWindow, link: Link) {
+    let g = ui.global::<crate::Pages>();
+    let (line, problem) = link_line(link);
+    g.set_scbot_status(line.into());
+    g.set_scbot_problem(problem);
+    g.set_scbot_connect(link == Link::NoLogin);
+}
+
+/// The settings are being opened: they say whether the account is linked.
+pub fn check() {
+    if let Some(r) = ACTIVE.with(|a| a.borrow().upgrade()) {
+        r.check();
+    }
 }
 
 /// Discord's page is being opened: the account may be linked in a moment.
@@ -239,6 +277,27 @@ mod tests {
     #[test]
     fn the_add_link_is_discords_authorize_page() {
         assert_eq!(ADD_URL, "https://discord.com/oauth2/authorize?client_id=1526099169440301178");
+    }
+
+    /// Settings say why /sc doesn't show SwiftCloud, and nothing before anything is known.
+    #[test]
+    fn the_card_says_how_the_link_stands() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = crate::AppWindow::new().unwrap();
+        let g = ui.global::<crate::Pages>();
+        for (link, has, problem) in [
+            (Link::NotLinked, "/connect", true),
+            (Link::NoLogin, "connect SwiftCloud", true),
+            (Link::Unreachable, "reached", true),
+            (Link::Linked, "Connected", false),
+        ] {
+            show(&ui, link);
+            assert!(g.get_scbot_status().contains(has), "{link:?}");
+            assert_eq!(g.get_scbot_problem(), problem, "{link:?}");
+            assert_eq!(g.get_scbot_connect(), link == Link::NoLogin, "{link:?}");
+        }
+        show(&ui, Link::Unknown);
+        assert_eq!((g.get_scbot_status().as_str(), g.get_scbot_problem()), ("", false));
     }
 
     /// The switch in Settings saves, and is on until someone switches it off.

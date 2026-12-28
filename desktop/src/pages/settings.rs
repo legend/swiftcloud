@@ -146,6 +146,7 @@ impl Navigator {
     /// Settings… (the footer's menu, ⌘,).
     pub(super) fn open_settings(&self) {
         self.sheet(3);
+        crate::scbot::check();
         self.settings_refresh();
     }
 
@@ -446,6 +447,8 @@ impl Navigator {
                 crate::scbot::adding();
                 self.open_link(Some(crate::scbot::ADD_URL.to_string()))
             }
+            // scbot knows someone by the official connection (a browser's session isn't one).
+            "connect-official" => self.connect_official(),
             "report-problem" => self.open_link(Some(report_url())),
             "show-log" => match swiftcloud_core::applog::path() {
                 Some(path) => {

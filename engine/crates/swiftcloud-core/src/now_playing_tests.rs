@@ -109,7 +109,7 @@ fn the_switch_ends_it_at_once_and_silences_it() {
 }
 
 #[test]
-fn an_unlinked_account_is_asked_about_every_half_hour() {
+fn an_unlinked_account_is_asked_about_every_other_minute() {
     let t = Instant::now();
     let mut p = connected(t);
     p.refused(t, Refusal::NotLinked, 0.5);
@@ -141,6 +141,73 @@ fn add_to_discord_looks_sooner_for_a_while() {
     assert_eq!(p.due(), Some(t + BACKOFF));
 }
 
+/// The bot is added, then `/connect` is run on Discord: noticed though nothing plays.
+#[test]
+fn a_link_being_made_is_noticed_with_nothing_playing() {
+    let t = Instant::now();
+    let mut p = Policy::new(true, t);
+    assert_eq!((p.due(), p.link()), (None, Link::Unknown));
+    p.nudge(t);
+    assert!(p.should_open(t));
+    p.opening(t);
+    p.refused(t, Refusal::NotLinked, 0.0);
+    assert_eq!((p.link(), p.due()), (Link::NotLinked, Some(t + NUDGED_RECHECK)));
+    p.opening(t + NUDGED_RECHECK);
+    p.opened();
+    assert_eq!(p.link(), Link::Linked);
+    // Nothing plays: it was only a look.
+    assert!(p.should_close(t + STOP_KEEPS));
+    p.closed();
+    assert_eq!((p.link(), p.due()), (Link::Linked, None));
+    // Not linked in the end: no more looking once the while is over.
+    let mut p = Policy::new(true, t);
+    p.nudge(t);
+    p.opening(t + NUDGE - s(1.0));
+    p.refused(t + NUDGE - s(1.0), Refusal::NotLinked, 0.0);
+    assert_eq!(p.due(), None);
+}
+
+#[test]
+fn looking_at_the_settings_checks_the_link_but_not_too_often() {
+    let t = Instant::now();
+    let mut p = connected(t);
+    p.refused(t, Refusal::NotLinked, 0.0);
+    p.observe(t, snap(7, 0, State::Paused));
+    assert_eq!(p.due(), None);
+    p.check(t + s(1.0));
+    assert_eq!(p.due(), Some(t + CHECK_SPACING));
+    p.opening(t + CHECK_SPACING);
+    p.refused(t + CHECK_SPACING, Refusal::NotLinked, 0.0);
+    assert_eq!(p.due(), None, "once");
+    // An open connection knows already; switched off, nothing is asked or said.
+    let mut p = connected(t);
+    p.check(t);
+    assert_eq!(p.due(), None);
+    p.set_enabled(false, t);
+    p.closed();
+    p.check(t);
+    assert_eq!((p.due(), p.link()), (None, Link::Unknown));
+}
+
+#[test]
+fn the_last_word_on_the_link_is_kept() {
+    let t = Instant::now();
+    for (why, link) in [
+        (Refusal::NotLinked, Link::NotLinked),
+        (Refusal::NoToken, Link::NoLogin),
+        (Refusal::BadToken, Link::NoLogin),
+        (Refusal::Failed { status: 502 }, Link::Unreachable),
+        (Refusal::Lost, Link::Linked),
+        (Refusal::NotHere, Link::Linked),
+    ] {
+        let mut p = connected(t);
+        p.refused(t, why, 0.0);
+        assert_eq!(p.link(), link, "{why:?}");
+        p.login_renewed(t + s(20.0));
+        assert_eq!(p.should_open(t + s(20.0)), link == Link::NoLogin, "{why:?}");
+    }
+}
+
 #[test]
 fn failures_wait_longer_each_time_up_to_the_cap() {
     let t = Instant::now();
@@ -156,7 +223,7 @@ fn failures_wait_longer_each_time_up_to_the_cap() {
     assert!(p.due().unwrap() <= t + BACKOFF_CAP.mul_f64(1.25));
     p.opening(t);
     p.refused(t, Refusal::NotHere, 0.0);
-    assert_eq!((p.failures(), p.due()), (0, Some(t + RECHECK)));
+    assert_eq!((p.failures(), p.due()), (0, Some(t + NOT_HERE)));
 }
 
 #[test]
@@ -206,11 +273,16 @@ fn the_answer_is_where_playback_is_now() {
 // ---------------------------------------------------------------- over a socket
 
 #[derive(Default)]
-struct Stub(Mutex<Option<(i64, String)>>);
+struct Stub(Mutex<Option<(i64, String)>>, Mutex<Option<String>>);
 
 impl Stub {
     fn of(account: i64, token: &str) -> Arc<Self> {
-        Arc::new(Self(Mutex::new(Some((account, token.into())))))
+        Arc::new(Self(Mutex::new(Some((account, token.into()))), Mutex::default()))
+    }
+
+    /// What renewing a refused token gives, once.
+    fn renews_to(&self, token: &str) {
+        *self.1.lock().unwrap() = Some(token.into());
     }
 
     fn set(&self, who: Option<(i64, &str)>) {
@@ -225,6 +297,13 @@ impl Login for Stub {
 
     fn token(&self) -> Option<(i64, String)> {
         self.0.lock().unwrap().clone()
+    }
+
+    fn renewed(&self, _refused: &str) -> Option<(i64, String)> {
+        let new = self.1.lock().unwrap().take()?;
+        let mut who = self.0.lock().unwrap();
+        who.as_mut()?.1 = new;
+        who.clone()
     }
 }
 
@@ -342,7 +421,16 @@ impl Bot {
     }
 
     fn reporter(&self, login: &Arc<Stub>) -> Reporter {
-        Reporter::start(self.url.clone(), login.clone(), true)
+        Reporter::start(self.url.clone(), login.clone(), true, |_| {})
+    }
+
+    /// And what it says of the link.
+    fn reporter_telling(&self, login: &Arc<Stub>) -> (Reporter, Receiver<Link>) {
+        let (tx, links) = channel();
+        let r = Reporter::start(self.url.clone(), login.clone(), true, move |l| {
+            let _ = tx.send(l);
+        });
+        (r, links)
     }
 }
 
@@ -441,6 +529,50 @@ fn a_refused_token_is_offered_once_and_a_redirect_is_not_followed() {
 }
 
 #[test]
+fn a_token_refused_before_its_time_is_renewed_and_tried_once() {
+    let bot = Bot::start(&[401, 101]);
+    let login = Stub::of(77, "OLD");
+    login.renews_to("NEW");
+    let (r, links) = bot.reporter_telling(&login);
+    r.publish(playing(7, 0));
+    assert_eq!(bot.token(), "OAuth OLD");
+    assert_eq!(bot.token(), "OAuth NEW");
+    settled();
+    assert_eq!(bot.ask(1)["result"]["trackId"], 7);
+    assert_eq!(links.try_iter().collect::<Vec<_>>(), [Link::Linked]);
+
+    // The renewed one refused as well: that was all.
+    let bot = Bot::start(&[401]);
+    let login = Stub::of(77, "OLD");
+    login.renews_to("NEW");
+    let (r, links) = bot.reporter_telling(&login);
+    r.publish(playing(7, 0));
+    assert_eq!((bot.token(), bot.token()), ("OAuth OLD".into(), "OAuth NEW".into()));
+    bot.quiet();
+    assert_eq!(links.try_iter().collect::<Vec<_>>(), [Link::NoLogin]);
+}
+
+/// Settings with nothing playing: the link is looked up, said, and let go of again.
+#[test]
+fn a_look_says_whether_the_account_is_linked() {
+    for (status, link) in [(101, Link::Linked), (403, Link::NotLinked), (502, Link::Unreachable)] {
+        let bot = Bot::start(Box::leak(Box::new([status])));
+        let (r, links) = bot.reporter_telling(&Stub::of(77, "A"));
+        bot.quiet();
+        r.check();
+        bot.opened();
+        assert_eq!(links.recv_timeout(Duration::from_secs(5)), Ok(link));
+        r.set_enabled(false);
+        assert_eq!(links.recv_timeout(Duration::from_secs(5)), Ok(Link::Unknown));
+    }
+    let bot = Bot::start(&[101]);
+    let (r, links) = bot.reporter_telling(&Arc::new(Stub::default()));
+    r.check();
+    assert_eq!(links.recv_timeout(Duration::from_secs(5)), Ok(Link::NoLogin));
+    bot.quiet();
+}
+
+#[test]
 fn signed_out_nothing_is_opened_and_a_sign_in_is_noticed() {
     let bot = Bot::start(&[101]);
     let login = Arc::new(Stub::default());
@@ -530,7 +662,7 @@ fn live() {
         println!("refused: {why:?}");
         return;
     }
-    let r = Reporter::start(url, Stub::of(42, &token), true);
+    let r = Reporter::start(url, Stub::of(42, &token), true, |l| println!("{l:?}"));
     for i in 0..var("SWIFTCLOUD_RPC_SECS").parse().unwrap_or(5) * 4 {
         r.publish(playing(7, 60_000 + i * 250));
         std::thread::sleep(Duration::from_millis(250));

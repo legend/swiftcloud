@@ -135,9 +135,9 @@ answers (`now_playing.rs`, `desktop/src/scbot.rs`; Settings › Playback, `pref.
   `Authorization: OAuth <official access token>` on the opening request (never the api-v2 session
   token, never in the URL, redirects not followed). The host is the broker's, so
   `SWIFTCLOUD_AUTH_BROKER` moves it too; https, or loopback.
-- Refused before it opens: 403 not linked to scbot (asked again every 30 min while playing; every
-  2 min for 10 min after Add to Discord) · 401 bad token (not offered again) · 404 not there
-  (30 min) · 429/503 (backoff 30 s doubling to 10 min).
+- Refused before it opens: 403 not linked to scbot (asked again every 2 min while playing; every
+  15 s for 10 min after Add to Discord, playing or not) · 401 bad token (renewed and tried once
+  more; not offered again) · 404 not there (10 min) · 429/503 (backoff 30 s doubling to 10 min).
 - Bot: `{"v":1,"id":n,"method":"now-playing"}`. App: `{"v":1,"id":n,"result":{"trackId":int,
   "positionMs":int,"durationMs":int,"state":"playing"|"paused"|"stopped"}}` (stopped: `trackId` 0).
   No title or artist: the bot looks the track up itself, and shows no private one. It waits 1.5 s.
@@ -145,6 +145,8 @@ answers (`now_playing.rs`, `desktop/src/scbot.rs`; Settings › Playback, `pref.
   {"title","artist","artworkUrl":string|null,"positionMs","durationMs","state"}` beside an outer
   `stopped`, which is all an older bot reads.
   Nothing else is ever sent but the bot's ping every 60 s and its pong.
+- Opening Settings looks the link up once (at most every 10 s), playing or not, and Settings ›
+  Playback says how it stands.
 - Opened by playing, kept 10 min through a pause and 1 min through a stop. The bot closes with 4003
   when the link ends, 4008 for the oldest of more than four, 1012 when it restarts or after 12 h
   (the app comes back within 30 s, spread out).

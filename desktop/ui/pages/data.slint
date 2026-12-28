@@ -525,6 +525,11 @@ export global Pages {
     /// Settings › Playback: tell scbot (its `/sc` on Discord) what's playing (src/scbot.rs).
     in-out property <bool> scbot-share: true;
     callback scbot-share-toggled(bool);
+    /// Whether the account is linked to scbot, or why it can't be asked ("" until known).
+    in property <string> scbot-status;
+    in property <bool> scbot-problem;
+    /// The official connection is missing: a Connect button beside the line.
+    in property <bool> scbot-connect;
     /// Settings › Playback: Last.fm scrobbling (src/lastfm.rs). Available when this build has
     /// Last.fm's API key; the account is empty until connected.
     in property <bool> lastfm-available;

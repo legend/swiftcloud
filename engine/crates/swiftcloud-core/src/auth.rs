@@ -681,6 +681,17 @@ impl OfficialSession {
         Some((t.user_id()?, access))
     }
 
+    /// The same once SoundCloud refused `refused` before its time (its session was ended
+    /// elsewhere): a renewed one, unless someone renewed it meanwhile.
+    pub fn renewed_token(&self, refused: &str) -> Option<(i64, String)> {
+        let now = self.connected_token()?;
+        if now.1 != refused {
+            return Some(now);
+        }
+        self.access_token(true).ok()?;
+        self.connected_token()
+    }
+
     fn revoke(&self) {
         let mut st = self.state.lock().unwrap();
         if let Some(id) = st.token.as_ref().and_then(StoredToken::user_id).or(st.account) {

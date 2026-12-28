@@ -555,6 +555,18 @@ impl Navigator {
         true
     }
 
+    /// The official API's sign-in, in the browser.
+    pub(super) fn connect_official(&self) {
+        let services = self.0.inner.borrow().services.clone();
+        if let Some(services) = services {
+            services.connect(false);
+            // Where the connection's progress shows: the account sheet's button
+            // for the signed-in account, the sign-in sheet otherwise.
+            let state = services.account_state();
+            self.sheet(if state.signed_in && !state.expired { 2 } else { 1 });
+        }
+    }
+
     /// The toast's button ("Connect", "Open on SoundCloud").
     pub fn toast_action(&self) {
         if let Some(ui) = self.0.ui.upgrade() {
@@ -563,15 +575,7 @@ impl Navigator {
         }
         let what = self.0.inner.borrow_mut().toast_do.take().unwrap_or(ToastDo::Connect);
         match what {
-            ToastDo::Connect => {
-                if let Some(services) = self.0.inner.borrow().services.clone() {
-                    services.connect(false);
-                    // Where the connection's progress shows: the account sheet's button
-                    // for the signed-in account, the sign-in sheet otherwise.
-                    let state = services.account_state();
-                    self.sheet(if state.signed_in && !state.expired { 2 } else { 1 });
-                }
-            }
+            ToastDo::Connect => self.connect_official(),
             ToastDo::Open(url) => self.open_link(Some(url)),
             ToastDo::ReadBrowser(fallback) => {
                 if let Some(services) = self.0.inner.borrow().services.clone() {

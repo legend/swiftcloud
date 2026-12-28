@@ -29,11 +29,16 @@ const PROTOCOL: &str = "swiftcloud-rpc.1";
 pub const PAUSE_KEEPS: Duration = Duration::from_secs(600);
 /// So does a stop, or a track that isn't told (a local file between two others).
 pub const STOP_KEEPS: Duration = Duration::from_secs(60);
-/// An account that isn't linked to scbot is looked up again this often, while playing.
-pub const RECHECK: Duration = Duration::from_secs(1800);
-/// After "Add to Discord" was clicked, for a while: this often.
-pub const NUDGED_RECHECK: Duration = Duration::from_secs(120);
+/// An account that isn't linked to scbot is looked up again this often, while playing: the
+/// link is made on Discord (`/connect`), which nobody tells the app about.
+pub const RECHECK: Duration = Duration::from_secs(120);
+/// After "Add to Discord" was clicked, for a while: this often, playing or not.
+pub const NUDGED_RECHECK: Duration = Duration::from_secs(15);
 pub const NUDGE: Duration = Duration::from_secs(600);
+/// A bot that doesn't know the connection, or has enough others of the account's.
+pub const NOT_HERE: Duration = Duration::from_secs(600);
+/// Someone looking at the settings has it checked, but not more often than this.
+pub const CHECK_SPACING: Duration = Duration::from_secs(10);
 /// Nobody to speak for, or only with a token that was refused.
 pub const NO_TOKEN: Duration = Duration::from_secs(300);
 /// The first wait after a failure; each further one doubles it.
@@ -158,6 +163,21 @@ pub enum Refusal {
     Lost,
 }
 
+/// What is known of the account's link to scbot, for the settings.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Link {
+    /// Not asked yet, or switched off.
+    #[default]
+    Unknown,
+    /// scbot took the connection the last time.
+    Linked,
+    NotLinked,
+    /// Nobody is signed in to the official API, or SoundCloud refuses the login.
+    NoLogin,
+    /// No answer from the bot, or not a yes or no.
+    Unreachable,
+}
+
 /// Decides when to be connected. Fed with every state the player publishes.
 pub struct Policy {
     enabled: bool,
@@ -167,9 +187,12 @@ pub struct Policy {
     /// When the connection (or the attempt at one) began.
     open: Option<Instant>,
     next_try: Instant,
-    /// The last word was "not linked".
-    unlinked: bool,
+    /// The last word on the link.
+    link: Link,
     nudged_until: Option<Instant>,
+    /// The link is to be looked up once, even with nothing playing.
+    look: bool,
+    last_try: Option<Instant>,
     failures: u32,
 }
 
@@ -181,8 +204,10 @@ impl Policy {
             since: now,
             open: None,
             next_try: now,
-            unlinked: false,
+            link: Link::Unknown,
             nudged_until: None,
+            look: false,
+            last_try: None,
             failures: 0,
         }
     }
@@ -207,8 +232,34 @@ impl Policy {
     /// "Add to Discord": the account may be linked in a moment.
     pub fn nudge(&mut self, now: Instant) {
         self.nudged_until = Some(now + NUDGE);
-        if self.unlinked {
-            self.next_try = self.next_try.min(now + NUDGED_RECHECK);
+        match self.link {
+            Link::NotLinked => self.next_try = self.next_try.min(now + NUDGED_RECHECK),
+            _ => self.look = true,
+        }
+    }
+
+    /// Someone looks at the link's state: it is looked up now, playing or not.
+    pub fn check(&mut self, now: Instant) {
+        if self.open.is_none() {
+            self.look = true;
+            let soonest = self.last_try.map_or(now, |at| (at + CHECK_SPACING).max(now));
+            self.next_try = self.next_try.min(soonest);
+        }
+    }
+
+    /// The account signed in again: a login that was refused may be good now.
+    pub fn login_renewed(&mut self, now: Instant) {
+        if self.link == Link::NoLogin {
+            self.check(now);
+        }
+    }
+
+    /// What the settings say of the link.
+    pub fn link(&self) -> Link {
+        if self.enabled {
+            self.link
+        } else {
+            Link::Unknown
         }
     }
 
@@ -220,7 +271,8 @@ impl Policy {
 
     fn fresh(&mut self, now: Instant) {
         self.next_try = now;
-        self.unlinked = false;
+        self.link = Link::Unknown;
+        self.look = true;
         self.failures = 0;
     }
 
@@ -233,9 +285,16 @@ impl Policy {
         }
     }
 
+    /// Whether there is a reason to connect at `next_try`: something plays (a track that never
+    /// played here isn't one: the launch's restored one), the link is to be looked up, or it is
+    /// about to be made ("Add to Discord").
+    fn wanted(&self) -> bool {
+        let linking = self.link == Link::NotLinked && self.nudged_until.is_some_and(|t| self.next_try < t);
+        self.enabled && (self.seen.0.state == State::Playing || self.look || linking)
+    }
+
     pub fn should_open(&self, now: Instant) -> bool {
-        // A track that never played here isn't a reason (the launch's restored one).
-        self.enabled && self.open.is_none() && self.seen.0.state == State::Playing && now >= self.next_try
+        self.open.is_none() && self.wanted() && now >= self.next_try
     }
 
     pub fn should_close(&self, now: Instant) -> bool {
@@ -246,16 +305,18 @@ impl Policy {
     pub fn due(&self) -> Option<Instant> {
         match self.open {
             Some(_) => self.ends(),
-            None => (self.enabled && self.seen.0.state == State::Playing).then_some(self.next_try),
+            None => self.wanted().then_some(self.next_try),
         }
     }
 
     pub fn opening(&mut self, now: Instant) {
         self.open = Some(now);
+        self.last_try = Some(now);
+        self.look = false;
     }
 
     pub fn opened(&mut self) {
-        self.unlinked = false;
+        self.link = Link::Linked;
     }
 
     /// We ended it.
@@ -266,12 +327,19 @@ impl Policy {
     /// It couldn't be opened, or ended. `spread` (0…1) keeps everyone from coming back at once.
     pub fn refused(&mut self, now: Instant, why: Refusal, spread: f64) {
         let held = self.open.take().is_some_and(|at| now.saturating_duration_since(at) >= HELD);
-        self.unlinked = why == Refusal::NotLinked;
+        self.link = match why {
+            Refusal::NotLinked => Link::NotLinked,
+            Refusal::BadToken | Refusal::NoToken => Link::NoLogin,
+            Refusal::Failed { .. } => Link::Unreachable,
+            // It was there: nothing new is known.
+            Refusal::Lost | Refusal::NotHere => self.link,
+        };
         let failed = matches!(why, Refusal::Failed { .. }) || (why == Refusal::Lost && !held);
         self.failures = if failed { self.failures + 1 } else { 0 };
         let wait = match why {
             Refusal::NotLinked if self.nudged_until.is_some_and(|t| now < t) => NUDGED_RECHECK,
-            Refusal::NotLinked | Refusal::NotHere => RECHECK,
+            Refusal::NotLinked => RECHECK,
+            Refusal::NotHere => NOT_HERE,
             Refusal::BadToken | Refusal::NoToken => NO_TOKEN,
             Refusal::Lost if held => RECONNECT.mul_f64(spread),
             Refusal::Lost | Refusal::Failed { .. } => {
@@ -301,6 +369,8 @@ pub trait Login: Send + Sync {
     fn account(&self) -> Option<i64>;
     /// It and a live access token.
     fn token(&self) -> Option<(i64, String)>;
+    /// The same after `refused`, which SoundCloud no longer takes though it hasn't expired.
+    fn renewed(&self, refused: &str) -> Option<(i64, String)>;
 }
 
 impl Login for OfficialSession {
@@ -310,6 +380,10 @@ impl Login for OfficialSession {
 
     fn token(&self) -> Option<(i64, String)> {
         self.connected_token()
+    }
+
+    fn renewed(&self, refused: &str) -> Option<(i64, String)> {
+        self.renewed_token(refused)
     }
 }
 
@@ -345,8 +419,9 @@ pub struct Reporter {
 }
 
 impl Reporter {
-    /// `url`: `endpoint`'s.
-    pub fn start(url: String, login: Arc<dyn Login>, enabled: bool) -> Self {
+    /// `url`: `endpoint`'s. `on_link` hears every change of what is known of the link, on the
+    /// worker's thread; it must not wait for anything.
+    pub fn start(url: String, login: Arc<dyn Login>, enabled: bool, on_link: impl Fn(Link) + Send + 'static) -> Self {
         let inbox = Inbox {
             policy: Policy::new(enabled, Instant::now()),
             live: None,
@@ -356,7 +431,9 @@ impl Reporter {
         };
         let shared: Arc<Shared> = Arc::new((Mutex::new(inbox), Condvar::new()));
         let theirs = shared.clone();
-        let _ = std::thread::Builder::new().name("swiftcloud-scbot".into()).spawn(move || run(&theirs, &url, &*login));
+        let _ = std::thread::Builder::new()
+            .name("swiftcloud-scbot".into())
+            .spawn(move || run(&theirs, &url, &*login, &on_link));
         Self { shared }
     }
 
@@ -397,6 +474,14 @@ impl Reporter {
         });
     }
 
+    /// The settings are being looked at: the link is looked up.
+    pub fn check(&self) {
+        self.post(|s, now| {
+            s.policy.check(now);
+            true
+        });
+    }
+
     /// The app is closing (the system would end the connection anyway).
     pub fn quit(&self) {
         self.post(|s, _| {
@@ -413,11 +498,12 @@ impl Drop for Reporter {
     }
 }
 
-fn run(shared: &Arc<Shared>, url: &str, login: &dyn Login) {
+fn run(shared: &Arc<Shared>, url: &str, login: &dyn Login, on_link: &dyn Fn(Link)) {
     let (lock, wake) = &**shared;
     let mut refused: Option<String> = None;
     let mut account = login.account();
     let mut id = 0;
+    let mut told = Link::Unknown;
     let mut s = lock.lock().unwrap();
     while !s.quitting {
         if std::mem::take(&mut s.account_event) {
@@ -430,6 +516,8 @@ fn run(shared: &Arc<Shared>, url: &str, login: &dyn Login) {
                 account = current;
                 s.hang_up();
                 s.policy.account_changed(Instant::now());
+            } else {
+                s.policy.login_renewed(Instant::now());
             }
         }
         if let Some((ended, why)) = s.ended.take() {
@@ -447,15 +535,7 @@ fn run(shared: &Arc<Shared>, url: &str, login: &dyn Login) {
         if s.policy.should_open(now) {
             s.policy.opening(now);
             drop(s);
-            let result = match login.token() {
-                Some((_, token)) if refused.as_ref() == Some(&token) => Err(Refusal::NoToken),
-                None => Err(Refusal::NoToken),
-                Some((who, token)) => connect(url, &token).map(|c| (who, c)).inspect_err(|e| {
-                    if *e == Refusal::BadToken {
-                        refused = Some(token);
-                    }
-                }),
-            };
+            let result = open(url, login, &mut refused);
             let current = login.account();
             s = lock.lock().unwrap();
             match result {
@@ -476,6 +556,11 @@ fn run(shared: &Arc<Shared>, url: &str, login: &dyn Login) {
             }
             continue;
         }
+        let link = s.policy.link();
+        if link != told {
+            told = link;
+            on_link(link);
+        }
         // Whatever was posted since the checks above was posted before this wait.
         s = match s.policy.due() {
             Some(at) => wake.wait_timeout(s, at.saturating_duration_since(Instant::now())).unwrap().0,
@@ -483,6 +568,30 @@ fn run(shared: &Arc<Shared>, url: &str, login: &dyn Login) {
         };
     }
     s.hang_up();
+}
+
+/// Connects as whoever is signed in. A token the bot refuses (SoundCloud ended it before its
+/// time) is renewed once and tried again; one refused already isn't offered a second time.
+fn open(url: &str, login: &dyn Login, refused: &mut Option<String>) -> Result<(i64, Connection), Refusal> {
+    let Some((who, token)) = login.token() else {
+        // Signed in, but the token couldn't be renewed just now: no word on the login.
+        return Err(if login.account().is_some() { Refusal::Failed { status: 0 } } else { Refusal::NoToken });
+    };
+    if refused.as_ref() == Some(&token) {
+        return Err(Refusal::NoToken);
+    }
+    match connect(url, &token) {
+        Err(Refusal::BadToken) => {}
+        other => return other.map(|c| (who, c)),
+    }
+    let renewed = login.renewed(&token).filter(|(_, new)| *new != token);
+    *refused = Some(token);
+    let Some((who, token)) = renewed else { return Err(Refusal::BadToken) };
+    let result = connect(url, &token);
+    if matches!(result, Err(Refusal::BadToken)) {
+        *refused = Some(token);
+    }
+    result.map(|c| (who, c))
 }
 
 fn settle(s: &mut Inbox, why: Refusal) {

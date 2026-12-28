@@ -195,12 +195,23 @@ export component DiscordSettings inherits VerticalLayout {
                 on <=> Pages.scbot-share;
                 toggled(on) => { Pages.scbot-share-toggled(on); }
             }
-            UText {
-                width: root.available - 2 * Theme.space-m;
-                text: "When you use /sc on Discord, scbot asks SwiftCloud what's playing. Nothing is sent otherwise. Local files are never sent and private tracks never shown.";
-                style: Theme.caption;
-                color: Theme.secondary;
-                wrap: word-wrap;
+            if Pages.scbot-share && Pages.scbot-status != "" : Caption {
+                available: root.available;
+                text: Pages.scbot-status;
+                color: Pages.scbot-problem ? Theme.system-orange : Theme.secondary;
+            }
+            if Pages.scbot-share && Pages.scbot-connect : HorizontalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                Rectangle { horizontal-stretch: 1; }
+                GlassButton {
+                    label: "Connect…";
+                    clicked => { Pages.action("connect-official"); }
+                }
+            }
+            Caption {
+                available: root.available;
+                text: "When you use /sc on Discord, scbot asks SwiftCloud what's playing. Nothing is sent otherwise. Of a local file, only its title and artist; private tracks are never shown.";
             }
             Rectangle { height: 8px; }
             Line { }
