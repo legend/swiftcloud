@@ -5,6 +5,8 @@ engine (`engine/`) and a Slint 1.18 UI (`desktop/`) that looks like a SwiftUI ap
 first, then `docs/ARCHITECTURE.md` for how the pieces fit and `docs/ENDPOINTS.md` before
 touching any API call. Releases and self-update: `docs/UPDATES.md`.
 
+**listen.sc** (the homepage and share links) is a Node server in its own repo, `../listen.sc`.
+
 The **classic SwiftUI app** (UnboundCloud, formerly NativeCloud) lives in its own repo,
 `../NativeCloud` (override with `SWIFTCLOUD_CLASSIC`). It is the visual and behavioural
 reference: comments citing `NativeCloud/...swift` or `CoreKit/...` point there. Don't edit it
@@ -21,7 +23,6 @@ from here.
 | `desktop/ui` | Slint UI: `app.slint` root, `pages/`, shared components (`glass`, `track-row`, `player-bar`, `sidebar`, `overlays`…) |
 | `desktop/packaging` | macOS bundle (`bundle.sh`, `Info.plist`), Linux, Windows installer |
 | `desktop/vendor` | Three vendored crates (Slint 1.18.1 + softbuffer) with small patches (`swiftcloud-slint.patch`) |
-| `listen/` | listen.sc: the homepage (`home/`) and share links, a Node server on the user's VPS (`deploy/README.md`) |
 | `design/` | `tokens.json` (design values) → `gen.py` → `generated/theme.slint`; `icons.json` (SF Symbol → Lucide map: the Lucide SVG is a missing render's stand-in), measurements of the classic app |
 | `scripts/` | `real-copy.sh`, Linux/Windows packaging, `tools/` (window id, Now Playing probe, AX dump, SF Symbol export) |
 | `tools/` | `clearaudio/`: reference relay for premium-delivery tracks — the engine standardizes them in-process (`swiftcloud-core/src/clearaudio.rs`); the profile is `tools/clearaudio/pywv/profile.bin` |

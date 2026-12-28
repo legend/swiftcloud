@@ -46,8 +46,8 @@ test and stay safe is in [`AGENTS.md`](../AGENTS.md); API shapes in [`ENDPOINTS.
   `macos_media.rs`/`smtc.rs`/`mpris.rs` (media keys and Now Playing), `accent.rs` (system accent),
   `airplay.rs`, `dockmenu.rs`, `url_scheme.rs`.
 - `lastfm.rs` (Settings › Playback › Last.fm, the player's states to the engine's scrobbler),
-  `applinks.rs` (`swiftcloud://open?url=…` links, and Copy Link's listen.sc links: the
-  server in `listen/`, which also gives chat apps the track's title and artwork).
+  `applinks.rs` (`swiftcloud://open?url=…` links, and Copy Link's listen.sc links: that
+  server, in its own repository, also gives chat apps the track's title and artwork).
 - `updater.rs`: when a release build looks for updates, the ready/available capsule, and the
   swap when the app quits.
 - `ui/`: Slint. `design/generated/theme.slint` (from `design/tokens.json`) holds the design
