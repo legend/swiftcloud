@@ -271,6 +271,25 @@ pub fn scrobble_meta(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// The scrobbler's store, in memory (nothing is kept).
+#[derive(Default)]
+struct MemStore(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
+
+impl swiftcloud_core::lastfm::Store for MemStore {
+    fn load(&self, key: &str) -> Option<Vec<u8>> {
+        self.0.lock().unwrap().get(key).cloned()
+    }
+    fn save(&self, key: &str, value: &[u8]) {
+        self.0.lock().unwrap().insert(key.into(), value.to_vec());
+    }
+    fn delete(&self, key: &str) {
+        self.0.lock().unwrap().remove(key);
+    }
+    fn known_artists(&self) -> std::collections::HashSet<String> {
+        Default::default()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use swiftcloud_core::cache::{CacheStore, Library};
@@ -295,24 +314,5 @@ mod tests {
         assert!(store.json_health().unwrap().iter().all(|h| h.undecodable == 0 && h.legacy == 0));
         drop(store);
         let _ = std::fs::remove_dir_all(&dir);
-    }
-}
-
-/// The scrobbler's store, in memory (nothing is kept).
-#[derive(Default)]
-struct MemStore(std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>);
-
-impl swiftcloud_core::lastfm::Store for MemStore {
-    fn load(&self, key: &str) -> Option<Vec<u8>> {
-        self.0.lock().unwrap().get(key).cloned()
-    }
-    fn save(&self, key: &str, value: &[u8]) {
-        self.0.lock().unwrap().insert(key.into(), value.to_vec());
-    }
-    fn delete(&self, key: &str) {
-        self.0.lock().unwrap().remove(key);
-    }
-    fn known_artists(&self) -> std::collections::HashSet<String> {
-        Default::default()
     }
 }
